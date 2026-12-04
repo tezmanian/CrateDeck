@@ -78,6 +78,8 @@ pub struct Track {
     pub rating: u8,
     /// Separated stems are stored in the stem cache.
     pub stems_cached: bool,
+    /// Separator that produced the cached stems ("KI: …" or "RustDeck DSP").
+    pub stems_source: String,
     /// Integrated loudness (EBU R128) in LUFS for Auto-Gain.
     pub loudness: Option<f64>,
     /// Lower-cased search text (not stored).

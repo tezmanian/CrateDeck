@@ -189,6 +189,24 @@ fn toolbar(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 .size(11.5)
                 .color(theme::TEXT_DIM),
         );
+        let has_a = super::browser::deck_a_key(app).is_some();
+        if ui
+            .add_enabled(
+                has_a,
+                egui::SelectableLabel::new(app.browser.filter_compat, "Passt zu Deck A"),
+            )
+            .on_hover_text("Nur Tracks, deren Tonart harmonisch zu Deck A passt")
+            .clicked()
+        {
+            app.browser.filter_compat = !app.browser.filter_compat;
+        }
+        if ui
+            .selectable_label(app.browser.filter_stems, "Nur mit Stems")
+            .on_hover_text("Nur Tracks mit vorberechneten Stems")
+            .clicked()
+        {
+            app.browser.filter_stems = !app.browser.filter_stems;
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.button("📁 Ordner importieren …").clicked() {
                 super::import_folder_dialog(app, ctx);
@@ -300,18 +318,71 @@ fn header_cell(app: &mut RustDeckApp, ui: &mut egui::Ui, label: &str, col: SortC
     }
 }
 
-/// Key of the deck that is currently audible (for harmonic hints).
-fn master_key(app: &RustDeckApp) -> Option<String> {
-    let sh = &app.engine.shared;
-    (0..NUM_DECKS)
-        .filter(|&d| sh.deck_status[d].playing.get())
-        .find_map(|d| app.decks[d].loaded.as_ref().map(|l| l.key.clone()))
+/// Key of the track on deck A (reference for the harmonic hints).
+pub fn deck_a_key(app: &RustDeckApp) -> Option<String> {
+    app.decks[0]
+        .loaded
+        .as_ref()
+        .map(|l| l.key.clone())
         .filter(|k| !k.is_empty())
+}
+
+/// Stem status chip for a library row.
+fn stem_cell(app: &RustDeckApp, ui: &mut egui::Ui, t: &library::Track) {
+    let pink = super::deck::AI_PINK;
+    let (txt, col, tip) = if app
+        .stem_batch
+        .current
+        .load(std::sync::atomic::Ordering::Relaxed)
+        == t.id
+    {
+        (
+            format!("{:.0} %", app.stem_batch.current_progress() * 100.0),
+            theme::CUE,
+            "Stems werden gerade berechnet".to_string(),
+        )
+    } else if app
+        .stem_batch
+        .waiting
+        .lock()
+        .is_ok_and(|w| w.contains(&t.id))
+    {
+        (
+            "wartet".into(),
+            theme::TEXT_DIM,
+            "In der Warteschlange".into(),
+        )
+    } else if t.stems_cached {
+        if t.stems_source.starts_with("KI") {
+            (
+                "KI".into(),
+                pink,
+                format!(
+                    "Vorberechnet mit {}",
+                    t.stems_source.trim_start_matches("KI: ")
+                ),
+            )
+        } else {
+            ("DSP".into(), theme::TEXT_DIM, "Vorberechnet (DSP)".into())
+        }
+    } else {
+        return;
+    };
+    egui::Frame::new()
+        .fill(col.gamma_multiply(0.18))
+        .stroke(Stroke::new(1.0_f32, col.gamma_multiply(0.7)))
+        .corner_radius(3)
+        .inner_margin(egui::Margin::symmetric(4, 0))
+        .show(ui, |ui| {
+            ui.label(RichText::new(txt).size(10.5).strong().color(col))
+        })
+        .response
+        .on_hover_text(tip);
 }
 
 fn table(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let view = app.browser.view.clone();
-    let mkey = master_key(app);
+    let mkey = deck_a_key(app);
     let scroll_to = if app.browser.scroll_to_selected {
         app.browser.scroll_to_selected = false;
         app.browser
@@ -334,7 +405,9 @@ fn table(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         .resizable(true)
         .sense(Sense::click_and_drag())
         .cell_layout(Layout::left_to_right(Align::Center))
+        .column(Column::exact(40.0))
         .column(Column::exact(44.0))
+        .column(Column::exact(56.0))
         .column(Column::initial(300.0).at_least(80.0).clip(true))
         .column(Column::initial(200.0).at_least(60.0).clip(true))
         .column(Column::initial(64.0).at_least(44.0))
@@ -348,6 +421,22 @@ fn table(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     builder
         .header(22.0, |mut h| {
             h.col(|ui| header_cell(app, ui, "#", SortColumn::Index));
+            h.col(|ui| {
+                ui.label(
+                    RichText::new("Deck")
+                        .strong()
+                        .size(12.0)
+                        .color(theme::TEXT_DIM),
+                );
+            });
+            h.col(|ui| {
+                ui.label(
+                    RichText::new("Stems")
+                        .strong()
+                        .size(12.0)
+                        .color(theme::TEXT_DIM),
+                );
+            });
             h.col(|ui| header_cell(app, ui, "Titel", SortColumn::Title));
             h.col(|ui| header_cell(app, ui, "Artist", SortColumn::Artist));
             h.col(|ui| header_cell(app, ui, "BPM", SortColumn::Bpm));
@@ -366,33 +455,28 @@ fn table(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 let loaded_on: Option<usize> = (0..NUM_DECKS)
                     .find(|&d| app.decks[d].loaded.as_ref().is_some_and(|l| l.id == id));
                 let dim = theme::TEXT_DIM;
+                let _ = stems_cached;
                 row.col(|ui| {
-                    let txt = match loaded_on {
-                        Some(d) => RichText::new(format!("▶{}", deck_letter(d)))
-                            .color(theme::deck_color(d))
-                            .strong(),
-                        None => RichText::new(format!("{}", i + 1)).color(dim).size(11.5),
-                    };
-                    ui.label(txt);
+                    ui.label(RichText::new(format!("{}", i + 1)).color(dim).size(11.5));
                 });
                 row.col(|ui| {
-                    if stems_cached {
-                        // Small badge: stems are pre-computed for this track.
+                    if let Some(d) = loaded_on {
+                        let c = theme::deck_color(d);
                         egui::Frame::new()
-                            .fill(egui::Color32::from_rgb(236, 92, 160).gamma_multiply(0.25))
+                            .fill(c)
                             .corner_radius(3)
-                            .inner_margin(egui::Margin::symmetric(3, 0))
+                            .inner_margin(egui::Margin::symmetric(6, 0))
                             .show(ui, |ui| {
                                 ui.label(
-                                    RichText::new("STEMS")
-                                        .size(9.0)
+                                    RichText::new(deck_letter(d).to_string())
                                         .strong()
-                                        .color(egui::Color32::from_rgb(236, 92, 160)),
+                                        .color(theme::BG),
                                 )
-                            })
-                            .response
-                            .on_hover_text("Stems sind vorberechnet und gespeichert");
+                            });
                     }
+                });
+                row.col(|ui| stem_cell(app, ui, t));
+                row.col(|ui| {
                     ui.add(
                         egui::Label::new(RichText::new(&t.title).color(theme::TEXT))
                             .truncate()

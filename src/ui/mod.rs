@@ -51,7 +51,7 @@ pub fn draw(app: &mut RustDeckApp, ctx: &egui::Context) {
 
     egui::TopBottomPanel::bottom("library")
         .resizable(true)
-        .default_height(290.0)
+        .default_height(340.0)
         .height_range(140.0..=700.0)
         .frame(
             egui::Frame::new()
@@ -300,6 +300,7 @@ fn waves(app: &mut RustDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
                 seconds: s,
             });
         }
+        wave_info(app, ui, rect, d);
         // Waveforms accept dropped tracks too.
         let resp = ui.interact(rect, ui.id().with(("wave_drop", d)), egui::Sense::hover());
         if let Some(id) = resp.dnd_release_payload::<library::TrackId>() {
@@ -549,4 +550,56 @@ fn fixed_label(ui: &mut egui::Ui, width: f32, text: RichText) -> egui::Response 
         },
     )
     .inner
+}
+
+/// Info chip on a detail waveform: BPM, key and sync state of the deck.
+fn wave_info(app: &RustDeckApp, ui: &egui::Ui, rect: egui::Rect, d: usize) {
+    let Some(t) = app.decks[d].loaded.as_ref() else {
+        return;
+    };
+    let st = &app.engine.shared.deck_status[d];
+    let bpm = st.bpm.get();
+    let mut parts: Vec<(String, Color32)> = Vec::new();
+    if bpm > 0.0 {
+        parts.push((format!("{bpm:.2} BPM"), theme::TEXT));
+    }
+    if !t.key.is_empty() {
+        let other = (0..NUM_DECKS)
+            .filter(|&o| o != d)
+            .find_map(|o| app.decks[o].loaded.as_ref().map(|l| l.key.clone()));
+        parts.push((
+            key_text(&t.key, app.cfg.camelot),
+            key_color(&t.key, other.as_deref()),
+        ));
+    }
+    if st.sync.get() {
+        let label = if st.leader.get() { "MASTER" } else { "SYNC" };
+        parts.push((label.to_string(), theme::deck_color(d)));
+    }
+    if parts.is_empty() {
+        return;
+    }
+    let painter = ui.painter_at(rect);
+    let font = theme::semibold(12.0);
+    // Measure, then draw right-aligned with a translucent backing.
+    let galleys: Vec<_> = parts
+        .iter()
+        .map(|(s, c)| painter.layout_no_wrap(s.clone(), font.clone(), *c))
+        .collect();
+    let gap = 10.0;
+    let width: f32 =
+        galleys.iter().map(|g| g.size().x).sum::<f32>() + gap * (galleys.len() as f32 - 1.0);
+    let h = galleys.iter().map(|g| g.size().y).fold(0.0, f32::max);
+    let top_right = rect.right_top() + vec2(-8.0, 6.0);
+    let bg = egui::Rect::from_min_max(
+        egui::pos2(top_right.x - width - 12.0, top_right.y - 2.0),
+        egui::pos2(top_right.x + 4.0, top_right.y + h + 2.0),
+    );
+    painter.rect_filled(bg, 4.0, Color32::from_black_alpha(170));
+    let mut x = bg.left() + 8.0;
+    for g in galleys {
+        let w = g.size().x;
+        painter.galley(egui::pos2(x, top_right.y), g, theme::TEXT);
+        x += w + gap;
+    }
 }

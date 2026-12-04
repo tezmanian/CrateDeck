@@ -212,6 +212,8 @@ pub struct DeckStatus {
     pub beat_phase: AtomicF32,
     /// Stems are available for the loaded track.
     pub stems_ready: Flag,
+    /// Stem peak levels since the GUI last read them (vocals, drums, bass, melody).
+    pub stem_peak: [AtomicF32; 4],
     /// Seqlock counter guarding `position` + `pos_stamp_ns` + `speed` (odd = writing).
     pub pos_seq: AtomicU64Cell,
     /// Time of the last position update in ns since [`Shared::epoch`].
@@ -240,6 +242,7 @@ impl Default for DeckStatus {
             cue_revision: AtomicU64Cell::new(0),
             beat_phase: AtomicF32::new(0.0),
             stems_ready: Flag::new(false),
+            stem_peak: Default::default(),
             pos_seq: AtomicU64Cell::new(0),
             pos_stamp_ns: AtomicU64Cell::new(0),
             speed: AtomicF64::new(0.0),

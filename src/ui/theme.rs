@@ -71,6 +71,7 @@ pub fn rgb(c: u32) -> Color32 {
 
 /// Install the global style.
 pub fn apply(ctx: &egui::Context) {
+    install_fonts(ctx);
     let mut style = (*ctx.style()).clone();
     let v = &mut style.visuals;
     *v = egui::Visuals::dark();
@@ -121,4 +122,57 @@ pub fn apply(ctx: &egui::Context) {
     style.spacing.item_spacing = egui::vec2(6.0, 5.0);
     style.spacing.button_padding = egui::vec2(8.0, 3.0);
     ctx.set_style(style);
+}
+
+/// Named font family for semibold UI text (titles, BPM).
+pub const SEMIBOLD: &str = "semibold";
+
+/// Semibold proportional font of a given size.
+pub fn semibold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(SEMIBOLD.into()))
+}
+
+/// Embed Inter (UI text) and JetBrains Mono (numbers, times). Both are
+/// licensed under the SIL Open Font License (see `assets/fonts`). egui's
+/// default fonts stay behind them as fallback for symbols and emoji.
+fn install_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let add = |fonts: &mut egui::FontDefinitions, name: &str, data: &'static [u8]| {
+        fonts.font_data.insert(
+            name.to_owned(),
+            std::sync::Arc::new(egui::FontData::from_static(data)),
+        );
+    };
+    add(
+        &mut fonts,
+        "inter",
+        include_bytes!("../../assets/fonts/Inter-Regular.ttf"),
+    );
+    add(
+        &mut fonts,
+        "inter-semibold",
+        include_bytes!("../../assets/fonts/Inter-SemiBold.ttf"),
+    );
+    add(
+        &mut fonts,
+        "jetbrains-mono",
+        include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf"),
+    );
+    let fallback_prop = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(f) = fonts.families.get_mut(&FontFamily::Proportional) {
+        f.insert(0, "inter".to_owned());
+    }
+    if let Some(f) = fonts.families.get_mut(&FontFamily::Monospace) {
+        f.insert(0, "jetbrains-mono".to_owned());
+    }
+    let mut semi = vec!["inter-semibold".to_owned()];
+    semi.extend(fallback_prop);
+    fonts
+        .families
+        .insert(FontFamily::Name(SEMIBOLD.into()), semi);
+    ctx.set_fonts(fonts);
 }

@@ -42,11 +42,20 @@ pub struct DeckUi {
     pub stem_source: Option<String>,
     /// Auto-Gain applied to this deck: (dB, track loudness in LUFS).
     pub auto_gain: Option<(f64, f64)>,
+    /// Selected mode of the 2×4 pad grid.
+    pub pad_mode: crate::ui::deck::PadMode,
+    /// Smoothed stem meters (vocals, drums, bass, melody).
+    pub stem_meter: [f32; 4],
     /// Cancels the running stem separation of this deck.
     pub stem_cancel: Arc<std::sync::atomic::AtomicBool>,
     /// Phase-locked display clock of this deck.
     pub playhead: crate::playhead::Playhead,
 }
+
+/// Library browser state.
+/// Inputs that define the current browser view (source, query, sort,
+/// direction, filters, deck-A key).
+type ViewKey = (Source, String, SortColumn, bool, bool, bool, Option<String>);
 
 /// Library browser state.
 pub struct BrowserState {
@@ -60,7 +69,7 @@ pub struct BrowserState {
     pub ascending: bool,
     /// Current result.
     pub view: Vec<TrackId>,
-    view_key: Option<(Source, String, SortColumn, bool)>,
+    view_key: Option<ViewKey>,
     view_rev: u64,
     last_refresh: Option<Instant>,
     /// Selected track.
@@ -71,6 +80,10 @@ pub struct BrowserState {
     pub focus_search: bool,
     /// List being renamed.
     pub renaming: Option<(u64, String)>,
+    /// Show only tracks harmonically compatible with deck A.
+    pub filter_compat: bool,
+    /// Show only tracks with pre-computed stems.
+    pub filter_stems: bool,
 }
 
 impl Default for BrowserState {
@@ -88,6 +101,8 @@ impl Default for BrowserState {
             scroll_to_selected: false,
             focus_search: false,
             renaming: None,
+            filter_compat: false,
+            filter_stems: false,
         }
     }
 }
@@ -571,8 +586,11 @@ impl RustDeckApp {
                         self.apply_auto_gain(deck, lufs);
                     }
                 }
-                WorkerMsg::StemsCached { track } => {
-                    let _ = self.library.update(track, |t| t.stems_cached = true);
+                WorkerMsg::StemsCached { track, source } => {
+                    let _ = self.library.update(track, |t| {
+                        t.stems_cached = true;
+                        t.stems_source = source;
+                    });
                 }
                 WorkerMsg::LoadFailed { deck, gen, error } => {
                     if self.decks[deck].gen == gen {
@@ -1095,6 +1113,13 @@ impl RustDeckApp {
             let v = sh.master.peak[ch].take();
             self.master_meter[ch] = v.max(self.master_meter[ch] * decay);
         }
+        for d in 0..NUM_DECKS {
+            for k in 0..4 {
+                let v = sh.deck_status[d].stem_peak[k].take();
+                let m = &mut self.decks[d].stem_meter[k];
+                *m = v.max(*m * decay);
+            }
+        }
         let c = sh.master.cue_peak.take();
         self.cue_meter = c.max(self.cue_meter * decay);
         // Jog-wheel bend decays back to zero.
@@ -1111,11 +1136,15 @@ impl RustDeckApp {
 
     /// Refresh the browser view if inputs changed.
     pub fn refresh_view(&mut self) {
+        let ref_key = crate::ui::browser::deck_a_key(self);
         let key = (
             self.browser.source,
             self.browser.query.clone(),
             self.browser.sort,
             self.browser.ascending,
+            self.browser.filter_compat,
+            self.browser.filter_stems,
+            ref_key.clone(),
         );
         let rev = self.library.revision();
         let key_changed = self.browser.view_key.as_ref() != Some(&key);
@@ -1133,12 +1162,37 @@ impl RustDeckApp {
             } else {
                 self.browser.sort
             };
-            self.browser.view = self.library.query(
+            let mut view = self.library.query(
                 self.browser.source,
                 &self.browser.query,
                 sort,
                 self.browser.ascending,
             );
+            // Filters: harmonically compatible with deck A / stems available.
+            let reference = ref_key.as_deref().and_then(analysis::MusicalKey::parse);
+            if self.browser.filter_stems || (self.browser.filter_compat && reference.is_some()) {
+                use analysis::key::Compatibility;
+                view.retain(|id| {
+                    let Some(t) = self.library.get(*id) else {
+                        return false;
+                    };
+                    if self.browser.filter_stems && !t.stems_cached {
+                        return false;
+                    }
+                    if self.browser.filter_compat {
+                        if let Some(r) = reference {
+                            return analysis::MusicalKey::parse(&t.key).is_some_and(|k| {
+                                matches!(
+                                    r.compatibility(&k),
+                                    Compatibility::Perfect | Compatibility::Compatible
+                                )
+                            });
+                        }
+                    }
+                    true
+                });
+            }
+            self.browser.view = view;
             self.browser.view_key = Some(key);
             self.browser.view_rev = rev;
             self.browser.last_refresh = Some(Instant::now());
@@ -1327,6 +1381,7 @@ impl RustDeckApp {
                 }
             }
             self.decks[deck].loaded = Some(info);
+            self.decks[deck].stem_source = Some("RustDeck DSP, live".into());
         }
         let sh = &self.engine.shared;
         sh.mixer.crossfader.set(-0.35);

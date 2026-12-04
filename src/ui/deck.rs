@@ -1,7 +1,16 @@
-//! Deck panel: track info, overview, transport, pitch, hot cues, loops.
+//! Deck component: one reusable view for every deck, drawn mirrored for the
+//! right-hand side (pitch fader always on the outer edge, like a controller).
+//!
+//! Layout, top to bottom:
+//! * one header line: badge, title – artist, key, BPM, tempo, remaining time
+//! * overview waveform with cue/hot-cue markers, elapsed time + bar counter
+//! * transport (CUE, PLAY, SYNC/KEYLOCK, PFL/EJECT)
+//! * a 2×4 pad grid with mode switches: Hot Cues, Loop, Stems, Beatjump
+//! * stems as four mini channels (meter + mute) with a source badge
 
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, FontId, Layout, Rect, RichText, Sense, Stroke, StrokeKind,
+    self, pos2, vec2, Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke,
+    StrokeKind,
 };
 
 use core_audio::{Command, NUM_DECKS};
@@ -9,8 +18,54 @@ use core_audio::{Command, NUM_DECKS};
 use super::widgets::{self, ButtonStyle, Icon};
 use super::{theme, waveform};
 use crate::app::RustDeckApp;
-use crate::control::{Ctl, LOOP_SIZES};
+use crate::control::Ctl;
 use crate::shortcuts::{deck_letter, Action, DeckAction};
+
+/// Modes of the pad grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PadMode {
+    /// Eight hot cues.
+    #[default]
+    HotCues,
+    /// Auto loops 1/4 … 32 beats.
+    Loop,
+    /// Stem mutes and presets.
+    Stems,
+    /// Beat jumps −16 … +16.
+    BeatJump,
+}
+
+impl PadMode {
+    const ALL: [PadMode; 4] = [
+        PadMode::HotCues,
+        PadMode::Loop,
+        PadMode::Stems,
+        PadMode::BeatJump,
+    ];
+    fn label(self) -> &'static str {
+        match self {
+            PadMode::HotCues => "HOT CUE",
+            PadMode::Loop => "LOOP",
+            PadMode::Stems => "STEMS",
+            PadMode::BeatJump => "JUMP",
+        }
+    }
+}
+
+/// Stem names and colours (vocals, drums, bass, melody).
+const STEM_NAMES: [&str; 4] = ["V", "D", "B", "M"];
+const STEM_LONG: [&str; 4] = ["Vocals", "Drums", "Bass", "Melodie"];
+/// Colour of a stem.
+pub fn stem_color(k: usize) -> Color32 {
+    [
+        Color32::from_rgb(236, 92, 160),
+        Color32::from_rgb(250, 190, 60),
+        Color32::from_rgb(80, 150, 255),
+        Color32::from_rgb(110, 220, 150),
+    ][k % 4]
+}
+/// Pink badge colour for AI stems.
+pub const AI_PINK: Color32 = Color32::from_rgb(236, 92, 160);
 
 /// Press/release tracking for momentary buttons.
 fn momentary(resp: &egui::Response, held: &mut bool) -> Option<bool> {
@@ -35,125 +90,224 @@ pub fn beats_label(b: f64) -> String {
     }
 }
 
-/// Draw one deck.
+/// Badge text + colour for the stems of a deck ("KI · vorberechnet" …).
+pub fn stem_badge(source: Option<&str>, progress: Option<f32>) -> Option<(String, Color32)> {
+    if let Some(p) = progress {
+        return Some((format!("berechnet … {:.0} %", p * 100.0), theme::CUE));
+    }
+    let s = source?;
+    let ki = s.starts_with("KI");
+    let pre = s.contains("gespeichert");
+    let txt = format!(
+        "{} · {}",
+        if ki { "KI" } else { "DSP" },
+        if pre { "vorberechnet" } else { "live" }
+    );
+    Some((txt, if ki { AI_PINK } else { theme::TEXT_DIM }))
+}
+
+/// A deck view. `mirrored` puts the pitch fader on the right.
+pub struct DeckView {
+    /// Deck index.
+    pub deck: usize,
+    /// Mirror the layout (right-hand deck).
+    pub mirrored: bool,
+}
+
+/// Draw deck `d` (left decks normal, right decks mirrored).
 pub fn deck_panel(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctx: &egui::Context) {
-    let sh = app.engine.shared.clone();
-    let st = &sh.deck_status[d];
-    let p = &sh.decks[d];
-    let color = theme::deck_color(d);
-    let ctl: Ctl = app.ctl.clone();
-    let frame = egui::Frame::new()
-        .fill(theme::PANEL)
-        .stroke(Stroke::new(1.0_f32, theme::BORDER))
-        .corner_radius(6)
-        .inner_margin(egui::Margin::same(8));
-    let inner = frame.show(ui, |ui| {
-        ui.set_min_size(ui.available_size());
+    DeckView {
+        deck: d,
+        mirrored: d % 2 == 1,
+    }
+    .show(app, ui, ctx);
+}
+
+impl DeckView {
+    /// Draw the deck into the available space.
+    pub fn show(&self, app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let d = self.deck;
+        let color = theme::deck_color(d);
+        let frame = egui::Frame::new()
+            .fill(theme::PANEL)
+            .stroke(Stroke::new(1.0_f32, theme::BORDER))
+            .corner_radius(6)
+            .inner_margin(egui::Margin::same(8));
+        let inner = frame.show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            ui.spacing_mut().item_spacing.y = 5.0;
+            self.header(app, ui);
+            self.overview(app, ui);
+            let avail = ui.available_size();
+            let pitch_w = 66.0;
+            ui.horizontal_top(|ui| {
+                if !self.mirrored {
+                    pitch_column(app, ui, d, pitch_w, avail.y);
+                }
+                let w = (ui.available_width() - if self.mirrored { pitch_w + 8.0 } else { 0.0 })
+                    .max(200.0);
+                ui.allocate_ui_with_layout(vec2(w, avail.y), Layout::top_down(Align::Min), |ui| {
+                    let ctl = app.ctl.clone();
+                    transport(app, ui, d, &ctl);
+                    pads(app, ui, d, &ctl);
+                    stem_channels(app, ui, d);
+                });
+                if self.mirrored {
+                    pitch_column(app, ui, d, pitch_w, avail.y);
+                }
+            });
+        });
+        // The whole deck is a drop target for library tracks.
+        if let Some(id) = inner.response.dnd_release_payload::<library::TrackId>() {
+            app.load_track(d, *id, ctx);
+        }
+        if egui::DragAndDrop::has_payload_of_type::<library::TrackId>(ctx)
+            && inner.response.contains_pointer()
+        {
+            ui.painter().rect_stroke(
+                inner.response.rect,
+                6.0,
+                Stroke::new(2.0_f32, color),
+                StrokeKind::Inside,
+            );
+        }
+    }
+
+    /// Single header line: badge, title – artist | key, BPM, tempo, remaining.
+    fn header(&self, app: &mut RustDeckApp, ui: &mut egui::Ui) {
+        let d = self.deck;
+        let sh = app.engine.shared.clone();
+        let st = &sh.deck_status[d];
+        let color = theme::deck_color(d);
         let loaded = app.decks[d].loaded.clone();
         let other_key = (0..NUM_DECKS)
             .filter(|&o| o != d)
             .find_map(|o| app.decks[o].loaded.as_ref().map(|l| l.key.clone()));
-        // ---- header ---------------------------------------------------------
         ui.horizontal(|ui| {
-            let (badge, _) = ui.allocate_exact_size(vec2(26.0, 38.0), Sense::hover());
+            let (badge, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
             ui.painter().rect_filled(badge, 4.0, color);
             ui.painter().text(
                 badge.center(),
                 Align2::CENTER_CENTER,
                 deck_letter(d),
-                FontId::proportional(20.0),
+                theme::semibold(15.0),
                 theme::BG,
             );
-            let right_w = 150.0;
+            let right_w = 250.0;
             let text_w = (ui.available_width() - right_w).max(60.0);
-            ui.allocate_ui_with_layout(vec2(text_w, 38.0), Layout::top_down(Align::Min), |ui| {
-                match &loaded {
-                    Some(t) => {
-                        ui.add(
-                            egui::Label::new(RichText::new(&t.title).size(16.0).strong())
-                                .truncate(),
-                        );
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(&t.artist).size(12.5).color(theme::TEXT_DIM),
-                            )
-                            .truncate(),
-                        );
-                    }
-                    None => {
-                        let msg = app.decks[d]
-                            .loading
-                            .clone()
-                            .map(|l| format!("Lade {l} …"))
-                            .unwrap_or_else(|| "Kein Track geladen".into());
-                        ui.label(RichText::new(msg).size(15.0).color(theme::TEXT_DIM));
-                        ui.label(
-                            RichText::new(
-                                "Track hierher ziehen oder Doppelklick in der Bibliothek",
-                            )
-                            .size(11.0)
-                            .color(theme::TEXT_DIM),
-                        );
+            ui.allocate_ui_with_layout(
+                vec2(text_w, 24.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    let text = match &loaded {
+                        Some(t) => {
+                            let mut job = egui::text::LayoutJob::default();
+                            job.append(
+                                &t.title,
+                                0.0,
+                                egui::TextFormat::simple(theme::semibold(15.0), theme::TEXT),
+                            );
+                            if !t.artist.is_empty() {
+                                job.append(
+                                    &format!("  {}", t.artist),
+                                    0.0,
+                                    egui::TextFormat::simple(
+                                        FontId::proportional(13.0),
+                                        theme::TEXT_DIM,
+                                    ),
+                                );
+                            }
+                            job
+                        }
+                        None => {
+                            let msg = app.decks[d]
+                                .loading
+                                .clone()
+                                .map(|l| format!("Lade {l} …"))
+                                .unwrap_or_else(|| {
+                                    "Kein Track – aus der Bibliothek hierher ziehen".into()
+                                });
+                            let mut job = egui::text::LayoutJob::default();
+                            job.append(
+                                &msg,
+                                0.0,
+                                egui::TextFormat::simple(
+                                    FontId::proportional(13.5),
+                                    theme::TEXT_DIM,
+                                ),
+                            );
+                            job
+                        }
+                    };
+                    ui.add(egui::Label::new(text).truncate());
+                },
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                // Remaining time (red in the last 30 s).
+                let pos = app.decks[d].disp_pos;
+                let dur = st.duration.get();
+                let remaining = (dur - pos).max(0.0);
+                let warn = loaded.is_some() && remaining < 30.0 && st.playing.get();
+                ui.label(
+                    RichText::new(format!("-{}", widgets::format_time(remaining)))
+                        .size(14.0)
+                        .monospace()
+                        .color(if warn { theme::RED } else { theme::TEXT_DIM }),
+                );
+                let tempo = (st.tempo.get() - 1.0) * 100.0;
+                ui.label(
+                    RichText::new(format!("{tempo:+.1}%"))
+                        .size(11.5)
+                        .monospace()
+                        .color(theme::TEXT_DIM),
+                );
+                let bpm = st.bpm.get();
+                ui.label(
+                    RichText::new(if bpm > 0.0 {
+                        format!("{bpm:.2}")
+                    } else {
+                        "—.—".into()
+                    })
+                    .font(theme::semibold(20.0))
+                    .color(if st.sync.get() { color } else { theme::TEXT }),
+                );
+                if let Some(t) = &loaded {
+                    if !t.key.is_empty() {
+                        let kc = super::key_color(&t.key, other_key.as_deref());
+                        egui::Frame::new()
+                            .fill(kc.gamma_multiply(0.18))
+                            .stroke(Stroke::new(1.0_f32, kc))
+                            .corner_radius(3)
+                            .inner_margin(egui::Margin::symmetric(5, 0))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(super::key_text(&t.key, app.cfg.camelot))
+                                        .size(12.0)
+                                        .strong()
+                                        .color(kc),
+                                )
+                            })
+                            .response
+                            .on_hover_text("Tonart – grün: harmonisch passend zum anderen Deck");
                     }
                 }
             });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let bpm = st.bpm.get();
-                let tempo = (st.tempo.get() - 1.0) * 100.0;
-                ui.vertical(|ui| {
-                    ui.with_layout(Layout::top_down(Align::Max), |ui| {
-                        let bpm_txt = if bpm > 0.0 {
-                            format!("{bpm:.2}")
-                        } else {
-                            "—.—".into()
-                        };
-                        ui.label(
-                            RichText::new(bpm_txt)
-                                .size(22.0)
-                                .strong()
-                                .monospace()
-                                .color(if st.sync.get() { color } else { theme::TEXT }),
-                        );
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(format!("{tempo:+.2}%"))
-                                    .size(11.5)
-                                    .monospace()
-                                    .color(theme::TEXT_DIM),
-                            );
-                            if let Some(t) = &loaded {
-                                if !t.key.is_empty() {
-                                    let kc = super::key_color(&t.key, other_key.as_deref());
-                                    let txt = super::key_text(&t.key, app.cfg.camelot);
-                                    egui::Frame::new()
-                                        .fill(kc.gamma_multiply(0.18))
-                                        .stroke(Stroke::new(1.0_f32, kc))
-                                        .corner_radius(3)
-                                        .inner_margin(egui::Margin::symmetric(5, 0))
-                                        .show(ui, |ui| {
-                                            ui.label(
-                                                RichText::new(txt).size(12.0).strong().color(kc),
-                                            )
-                                        })
-                                        .response
-                                        .on_hover_text(
-                                            "Tonart – grün: harmonisch passend zum anderen Deck",
-                                        );
-                                }
-                            }
-                        });
-                    });
-                });
-            });
         });
-        ui.add_space(2.0);
-        // ---- overview -------------------------------------------------------
+    }
+
+    /// Overview waveform plus elapsed time and bar counter.
+    fn overview(&self, app: &mut RustDeckApp, ui: &mut egui::Ui) {
+        let d = self.deck;
+        let sh = app.engine.shared.clone();
+        let st = &sh.deck_status[d];
+        let color = theme::deck_color(d);
+        let loaded = app.decks[d].loaded.clone();
         let mut wst = waveform::WaveState::from_status(st);
         wst.pos = app.decks[d].disp_pos;
         let colors = app.hot_colors[d];
         if let Some(s) = waveform::overview(
             ui,
-            44.0,
+            40.0,
             d,
             loaded.as_ref(),
             &wst,
@@ -165,118 +319,64 @@ pub fn deck_panel(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctx: &egui
                 seconds: s,
             });
         }
-        // ---- time + beat indicator -----------------------------------------
         ui.horizontal(|ui| {
             let pos = app.decks[d].disp_pos;
-            let dur = st.duration.get();
             ui.label(
                 RichText::new(widgets::format_time(pos))
-                    .size(15.0)
-                    .monospace()
-                    .strong(),
+                    .size(13.0)
+                    .monospace(),
             );
-            let remaining = dur - pos;
-            let warn = loaded.is_some() && remaining < 30.0 && st.playing.get();
-            // Steady colour instead of blinking: easier on the eyes.
-            let blink = warn;
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(
-                    RichText::new(format!("-{}", widgets::format_time(remaining)))
-                        .size(15.0)
-                        .monospace()
-                        .strong()
-                        .color(if blink { theme::RED } else { theme::TEXT_DIM }),
-                );
-                // Beat counter (position in the bar).
-                // Calm display: the bar fills up beat by beat (no flashing
-                // single light) and a steady "bar.beat" number next to it.
-                let beat_no = loaded.as_ref().and_then(|t| {
-                    if t.bpm > 0.0 {
-                        let beat = 60.0 / t.bpm;
-                        Some(((pos - t.grid_offset) / beat).floor() as i64)
-                    } else {
-                        None
-                    }
-                });
-                let (r, _) = ui.allocate_exact_size(vec2(4.0 * 16.0, 8.0), Sense::hover());
-                let in_bar = beat_no.map(|b| b.rem_euclid(4) as usize);
-                for i in 0..4 {
-                    let br = Rect::from_min_size(
-                        pos2(r.left() + i as f32 * 16.0, r.top()),
-                        vec2(13.0, 6.0),
-                    );
-                    let fill = match in_bar {
-                        Some(cur) if i < cur => color.gamma_multiply(0.45),
-                        Some(cur) if i == cur => color,
-                        _ => theme::TRACK,
-                    };
-                    ui.painter().rect_filled(br, 2.0, fill);
-                }
-                if let Some(b) = beat_no.filter(|b| *b >= 0) {
-                    ui.label(
-                        RichText::new(format!("{:>3}.{}", b / 4 + 1, b % 4 + 1))
-                            .size(12.0)
-                            .monospace()
-                            .color(theme::TEXT_DIM),
-                    );
-                }
-                if st.leader.get() {
-                    ui.label(RichText::new("MASTER").size(10.5).strong().color(color));
-                }
+            let beat_no = loaded.as_ref().and_then(|t| {
+                (t.bpm > 0.0).then(|| ((pos - t.grid_offset) / (60.0 / t.bpm)).floor() as i64)
             });
-        });
-        ui.add_space(2.0);
-        // ---- main area: controls + pitch -----------------------------------
-        let avail = ui.available_size();
-        let pitch_w = 74.0;
-        ui.horizontal_top(|ui| {
-            if d == 0 {
-                pitch_column(app, ui, d, pitch_w, avail.y);
+            if let Some(b) = beat_no.filter(|b| *b >= 0) {
+                ui.label(
+                    RichText::new(format!("{}.{}", b / 4 + 1, b % 4 + 1))
+                        .size(12.0)
+                        .monospace()
+                        .color(theme::TEXT_DIM),
+                );
             }
-            let controls_w =
-                (ui.available_width() - if d == 0 { 0.0 } else { pitch_w + 8.0 }).max(180.0);
-            ui.allocate_ui_with_layout(
-                vec2(controls_w, avail.y),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    controls(app, ui, d, &ctl, ctx);
-                },
-            );
-            if d != 0 {
-                pitch_column(app, ui, d, pitch_w, avail.y);
+            // Bar fills up beat by beat (calm, no flashing).
+            let (r, _) = ui.allocate_exact_size(vec2(4.0 * 14.0, 8.0), Sense::hover());
+            let in_bar = beat_no.map(|b| b.rem_euclid(4) as usize);
+            for i in 0..4 {
+                let br =
+                    Rect::from_min_size(pos2(r.left() + i as f32 * 14.0, r.top()), vec2(11.0, 6.0));
+                let fill = match in_bar {
+                    Some(cur) if i < cur => color.gamma_multiply(0.45),
+                    Some(cur) if i == cur => color,
+                    _ => theme::TRACK,
+                };
+                ui.painter().rect_filled(br, 2.0, fill);
+            }
+            if st.leader.get() {
+                ui.label(RichText::new("MASTER").size(10.5).strong().color(color));
             }
         });
-        let _ = p;
-    });
-    // The whole deck is a drop target for library tracks.
-    if let Some(id) = inner.response.dnd_release_payload::<library::TrackId>() {
-        app.load_track(d, *id, ctx);
-    }
-    if egui::DragAndDrop::has_payload_of_type::<library::TrackId>(ctx)
-        && inner.response.contains_pointer()
-    {
-        ui.painter().rect_stroke(
-            inner.response.rect,
-            6.0,
-            Stroke::new(2.0_f32, color),
-            StrokeKind::Inside,
-        );
     }
 }
 
-fn controls(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl, ctx: &egui::Context) {
+fn small(color: Color32, active: bool) -> ButtonStyle {
+    ButtonStyle {
+        color,
+        active,
+        text_size: 11.0,
+    }
+}
+
+fn transport(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
     let sh = app.engine.shared.clone();
     let st = &sh.deck_status[d];
     let p = &sh.decks[d];
     let color = theme::deck_color(d);
     let w = ui.available_width();
-    // Transport.
     ui.horizontal(|ui| {
-        let bw = ((w - 3.0 * 6.0) / 4.0).clamp(54.0, 96.0);
+        let bw = ((w - 3.0 * 6.0) / 4.0).clamp(54.0, 110.0);
         let cue = widgets::transport_button(
             ui,
             Icon::Cue,
-            vec2(bw, 46.0),
+            vec2(bw, 44.0),
             ButtonStyle {
                 color: theme::CUE,
                 active: app.decks[d].cue_mouse,
@@ -291,7 +391,7 @@ fn controls(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl, ctx: 
         let play = widgets::transport_button(
             ui,
             Icon::PlayPause,
-            vec2(bw, 46.0),
+            vec2(bw, 44.0),
             ButtonStyle {
                 color: theme::PLAY,
                 active: playing,
@@ -303,67 +403,33 @@ fn controls(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl, ctx: 
             ctl.perform(Action::Deck(d, DeckAction::Play), true);
         }
         ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
             let sync = st.sync.get();
-            if widgets::dj_button(
-                ui,
-                "SYNC",
-                vec2(bw, 21.0),
-                ButtonStyle {
-                    color,
-                    active: sync,
-                    text_size: 12.0,
-                },
-            )
-            .on_hover_text("Tempo und Phase an das andere Deck angleichen")
-            .clicked()
+            if widgets::dj_button(ui, "SYNC", vec2(bw, 21.0), small(color, sync))
+                .on_hover_text("Tempo und Phase an das andere Deck angleichen")
+                .clicked()
             {
                 app.engine.send(Command::SetSync { deck: d, on: !sync });
             }
             let kl = p.keylock.get();
-            if widgets::dj_button(
-                ui,
-                "KEYLOCK",
-                vec2(bw, 21.0),
-                ButtonStyle {
-                    color: theme::CUE,
-                    active: kl,
-                    text_size: 11.0,
-                },
-            )
-            .on_hover_text("Tonhöhe bei Tempoänderung beibehalten")
-            .clicked()
+            if widgets::dj_button(ui, "KEYLOCK", vec2(bw, 21.0), small(theme::CUE, kl))
+                .on_hover_text("Tonhöhe bei Tempoänderung beibehalten")
+                .clicked()
             {
                 p.keylock.toggle();
             }
         });
         ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
             let pfl = p.pfl.get();
-            if widgets::dj_button(
-                ui,
-                "🎧 CUE",
-                vec2(bw, 21.0),
-                ButtonStyle {
-                    color: theme::CUE,
-                    active: pfl,
-                    text_size: 11.0,
-                },
-            )
-            .on_hover_text("Im Kopfhörer vorhören")
-            .clicked()
+            if widgets::dj_button(ui, "🎧 CUE", vec2(bw, 21.0), small(theme::CUE, pfl))
+                .on_hover_text("Im Kopfhörer vorhören")
+                .clicked()
             {
                 p.pfl.toggle();
             }
-            if widgets::dj_button(
-                ui,
-                "⏏ EJECT",
-                vec2(bw, 21.0),
-                ButtonStyle {
-                    color: theme::TEXT_DIM,
-                    active: false,
-                    text_size: 11.0,
-                },
-            )
-            .clicked()
+            if widgets::dj_button(ui, "⏏ EJECT", vec2(bw, 21.0), small(theme::TEXT_DIM, false))
+                .clicked()
             {
                 if st.playing.get() {
                     app.set_status("Deck spielt – zum Auswerfen erst stoppen", true);
@@ -374,217 +440,299 @@ fn controls(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl, ctx: 
             }
         });
     });
-    ui.add_space(4.0);
-    // Hot cues: 2 rows × 4 pads.
-    widgets::caption(ui, "HOT CUES  (Rechtsklick löscht)");
+}
+
+/// Draw one pad. `fill` = lit colour (None = unlit outline in `accent`).
+fn pad(
+    ui: &mut egui::Ui,
+    size: egui::Vec2,
+    label: &str,
+    accent: Color32,
+    lit: bool,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let painter = ui.painter();
+    if lit {
+        let c = if resp.hovered() {
+            accent
+        } else {
+            accent.gamma_multiply(0.85)
+        };
+        painter.rect_filled(rect, 5.0, c);
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            theme::semibold(13.0),
+            theme::BG,
+        );
+    } else {
+        painter.rect_filled(
+            rect,
+            5.0,
+            if resp.hovered() {
+                theme::BUTTON_HOVER
+            } else {
+                theme::BUTTON
+            },
+        );
+        painter.rect_stroke(
+            rect,
+            5.0,
+            Stroke::new(1.0_f32, accent.gamma_multiply(0.5)),
+            StrokeKind::Inside,
+        );
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(12.5),
+            accent.gamma_multiply(0.8),
+        );
+    }
+    resp
+}
+
+/// Mode switches + 2×4 pad grid + one mode-specific row.
+fn pads(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
+    let sh = app.engine.shared.clone();
+    let st = &sh.deck_status[d];
+    let p = &sh.decks[d];
+    let w = ui.available_width();
+    let mode = app.decks[d].pad_mode;
+    // Mode switches (segmented).
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        let mw = (w - 9.0) / 4.0;
+        for m in PadMode::ALL {
+            if widgets::dj_button(ui, m.label(), vec2(mw, 20.0), small(theme::TEXT, mode == m))
+                .clicked()
+            {
+                app.decks[d].pad_mode = m;
+            }
+        }
+    });
     let pad_w = ((w - 3.0 * 6.0) / 4.0).max(30.0);
+    let pad_h = 34.0;
+    let ready = st.stems_ready.get();
+    let gains: [f32; 4] = std::array::from_fn(|i| p.stems[i].get());
     for row in 0..2 {
         ui.horizontal(|ui| {
             for col in 0..4 {
                 let i = row * 4 + col;
-                let set = st.hot_cues[i].get() >= 0.0;
-                let c = app.hot_colors[d][i];
-                let (rect, resp) = ui.allocate_exact_size(vec2(pad_w, 26.0), Sense::click());
-                let painter = ui.painter();
-                if set {
-                    painter.rect_filled(
-                        rect,
-                        4.0,
-                        if resp.hovered() {
-                            c
+                match mode {
+                    PadMode::HotCues => {
+                        let set = st.hot_cues[i].get() >= 0.0;
+                        let r = pad(
+                            ui,
+                            vec2(pad_w, pad_h),
+                            &format!("{}", i + 1),
+                            app.hot_colors[d][i],
+                            set,
+                        )
+                        .on_hover_text("Klick: setzen/springen · Rechtsklick: löschen");
+                        let shift = ui.input(|inp| inp.modifiers.shift);
+                        if r.secondary_clicked() || (r.clicked() && shift) {
+                            app.engine.send(Command::DeleteHotCue { deck: d, index: i });
+                        } else if r.clicked() {
+                            app.engine.send(Command::HotCue { deck: d, index: i });
+                        }
+                    }
+                    PadMode::Loop => {
+                        const SIZES: [f64; 8] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
+                        let b = SIZES[i];
+                        let len = st.loop_out.get() - st.loop_in.get();
+                        let bpm = app.decks[d].loaded.as_ref().map(|t| t.bpm).unwrap_or(0.0);
+                        let active = st.loop_active.get()
+                            && bpm > 0.0
+                            && (len - b * 60.0 / bpm).abs() < 0.01;
+                        if pad(ui, vec2(pad_w, pad_h), &beats_label(b), theme::LOOP, active)
+                            .on_hover_text(format!(
+                                "Auto-Loop {} Beats (nochmal: beenden)",
+                                beats_label(b)
+                            ))
+                            .clicked()
+                        {
+                            ctl.state.loop_beats[d].set(b);
+                            app.engine.send(Command::AutoLoop { deck: d, beats: b });
+                        }
+                    }
+                    PadMode::Stems => {
+                        if i < 4 {
+                            let on = ready && gains[i] > 0.5;
+                            if pad(ui, vec2(pad_w, pad_h), STEM_LONG[i], stem_color(i), on)
+                                .on_hover_text("Stem stumm schalten / einschalten")
+                                .clicked()
+                                && ready
+                            {
+                                p.stems[i].set(if gains[i] > 0.5 { 0.0 } else { 1.0 });
+                            }
                         } else {
-                            c.gamma_multiply(0.85)
-                        },
-                    );
-                    painter.text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        format!("{}", i + 1),
-                        FontId::proportional(13.0),
-                        theme::BG,
-                    );
-                } else {
-                    painter.rect_filled(
-                        rect,
-                        4.0,
-                        if resp.hovered() {
-                            theme::BUTTON_HOVER
+                            let (label, preset): (&str, [f32; 4]) = match i {
+                                4 => ("ACAPELLA", [1.0, 0.0, 0.0, 0.0]),
+                                5 => ("INSTR.", [0.0, 1.0, 1.0, 1.0]),
+                                6 => ("DRUMS", [0.0, 1.0, 0.0, 0.0]),
+                                _ => ("ALLE", [1.0; 4]),
+                            };
+                            let active = ready && gains == preset && i != 7;
+                            if pad(ui, vec2(pad_w, pad_h), label, theme::TEXT, active).clicked()
+                                && ready
+                            {
+                                let target = if active { [1.0; 4] } else { preset };
+                                for (k, g) in target.iter().enumerate() {
+                                    p.stems[k].set(*g);
+                                }
+                            }
+                        }
+                    }
+                    PadMode::BeatJump => {
+                        const JUMPS: [f64; 8] = [-16.0, -8.0, -4.0, -1.0, 1.0, 4.0, 8.0, 16.0];
+                        let b = JUMPS[i];
+                        let label = if b > 0.0 {
+                            format!("+{}", b as i32)
                         } else {
-                            theme::BUTTON
-                        },
-                    );
-                    painter.rect_stroke(
-                        rect,
-                        4.0,
-                        Stroke::new(1.0_f32, c.gamma_multiply(0.5)),
-                        StrokeKind::Inside,
-                    );
-                    painter.text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        format!("{}", i + 1),
-                        FontId::proportional(12.0),
-                        c.gamma_multiply(0.7),
-                    );
-                }
-                let shift = ui.input(|inp| inp.modifiers.shift);
-                if resp.secondary_clicked() || (resp.clicked() && shift) {
-                    app.engine.send(Command::DeleteHotCue { deck: d, index: i });
-                } else if resp.clicked() {
-                    app.engine.send(Command::HotCue { deck: d, index: i });
+                            format!("{}", b as i32)
+                        };
+                        if pad(
+                            ui,
+                            vec2(pad_w, pad_h),
+                            &label,
+                            theme::DECK_A.gamma_multiply(0.9),
+                            false,
+                        )
+                        .on_hover_text(format!("{} Beats springen", b as i32))
+                        .clicked()
+                        {
+                            app.engine.send(Command::BeatJump { deck: d, beats: b });
+                        }
+                    }
                 }
             }
         });
     }
-    ui.add_space(4.0);
-    // Loops.
-    widgets::caption(ui, "LOOP");
-    let loop_active = st.loop_active.get();
-    let beats = ctl.state.loop_beats[d].get();
+    // Mode-specific secondary row (same height in every mode).
     ui.horizontal(|ui| {
-        let small = vec2(26.0, 24.0);
-        if widgets::dj_button(
-            ui,
-            "◀",
-            small,
-            ButtonStyle {
-                color: theme::LOOP,
-                active: false,
-                text_size: 11.0,
-            },
-        )
-        .clicked()
-        {
-            ctl.perform(Action::Deck(d, DeckAction::LoopHalve), true);
-        }
-        let (r, _) = ui.allocate_exact_size(vec2(38.0, 24.0), Sense::hover());
-        ui.painter().rect_filled(r, 3.0, theme::WAVE_BG);
-        ui.painter().text(
-            r.center(),
-            Align2::CENTER_CENTER,
-            beats_label(beats),
-            FontId::monospace(13.0),
-            theme::LOOP,
-        );
-        if widgets::dj_button(
-            ui,
-            "▶",
-            small,
-            ButtonStyle {
-                color: theme::LOOP,
-                active: false,
-                text_size: 11.0,
-            },
-        )
-        .clicked()
-        {
-            ctl.perform(Action::Deck(d, DeckAction::LoopDouble), true);
-        }
-        if widgets::dj_button(
-            ui,
-            "AUTO",
-            vec2(48.0, 24.0),
-            ButtonStyle {
-                color: theme::LOOP,
-                active: loop_active,
-                text_size: 12.0,
-            },
-        )
-        .on_hover_text("Auto-Loop mit der gewählten Länge (1/32 – 32 Beats)")
-        .clicked()
-        {
-            ctl.perform(Action::Deck(d, DeckAction::AutoLoop), true);
-        }
-        for (label, a) in [
-            ("IN", DeckAction::LoopIn),
-            ("OUT", DeckAction::LoopOut),
-            ("RELOOP", DeckAction::Reloop),
-        ] {
-            let wdt = if label == "RELOOP" { 56.0 } else { 34.0 };
-            if widgets::dj_button(
-                ui,
-                label,
-                vec2(wdt, 24.0),
-                ButtonStyle {
-                    color: theme::LOOP,
-                    active: false,
-                    text_size: 11.0,
-                },
-            )
-            .clicked()
-            {
-                ctl.perform(Action::Deck(d, a), true);
+        ui.spacing_mut().item_spacing.x = 3.0;
+        match mode {
+            PadMode::Loop => {
+                let bw = (w - 12.0) / 5.0;
+                for (label, a) in [
+                    ("IN", DeckAction::LoopIn),
+                    ("OUT", DeckAction::LoopOut),
+                    ("RELOOP", DeckAction::Reloop),
+                    ("½", DeckAction::LoopHalve),
+                    ("2×", DeckAction::LoopDouble),
+                ] {
+                    if widgets::dj_button(ui, label, vec2(bw, 20.0), small(theme::LOOP, false))
+                        .clicked()
+                    {
+                        ctl.perform(Action::Deck(d, a), true);
+                    }
+                }
+            }
+            _ => {
+                let hint = match mode {
+                    PadMode::HotCues => "Leeres Pad setzt · Rechtsklick löscht",
+                    PadMode::Stems if !ready => "Stems werden nach dem Laden getrennt",
+                    PadMode::Stems => "Pads schalten Stems stumm",
+                    _ => "Springt im Beatgrid (Loop wandert mit)",
+                };
+                let (r, _) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
+                ui.painter().text(
+                    r.left_center(),
+                    Align2::LEFT_CENTER,
+                    hint,
+                    FontId::proportional(11.0),
+                    theme::TEXT_DIM,
+                );
             }
         }
     });
-    // Beat jump.
+}
+
+/// Stems as four mini channels: level meter + mute, with a source badge.
+fn stem_channels(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize) {
+    let sh = app.engine.shared.clone();
+    let st = &sh.deck_status[d];
+    let p = &sh.decks[d];
+    let ready = st.stems_ready.get();
+    let badge = stem_badge(
+        app.decks[d].stem_source.as_deref(),
+        app.decks[d].stem_progress,
+    );
+    let w = ui.available_width();
     ui.horizontal(|ui| {
-        let jb = ctl.state.jump_beats[d].get();
-        if widgets::dj_button(
-            ui,
-            "◀◀",
-            vec2(40.0, 24.0),
-            ButtonStyle {
-                color: theme::TEXT,
-                active: false,
-                text_size: 11.0,
-            },
-        )
-        .on_hover_text("Beat Jump zurück")
-        .clicked()
-        {
-            ctl.perform(Action::Deck(d, DeckAction::JumpBack), true);
-        }
-        egui::ComboBox::from_id_salt(("jump", d))
-            .width(64.0)
-            .selected_text(format!("{} Beats", beats_label(jb)))
-            .show_ui(ui, |ui| {
-                for b in [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0] {
-                    if ui
-                        .selectable_label(
-                            (jb - b).abs() < 1e-9,
-                            format!("{} Beats", beats_label(b)),
-                        )
-                        .clicked()
-                    {
-                        ctl.state.jump_beats[d].set(b);
-                    }
-                }
+        ui.spacing_mut().item_spacing.x = 6.0;
+        // Source badge.
+        let (txt, col) = badge.unwrap_or_else(|| {
+            (
+                if app.decks[d].loaded.is_some() {
+                    "keine Stems".into()
+                } else {
+                    "Stems".into()
+                },
+                theme::TEXT_DIM,
+            )
+        });
+        egui::Frame::new()
+            .fill(col.gamma_multiply(0.15))
+            .stroke(Stroke::new(1.0_f32, col.gamma_multiply(0.7)))
+            .corner_radius(10)
+            .inner_margin(egui::Margin::symmetric(8, 2))
+            .show(ui, |ui| {
+                ui.set_min_width(110.0);
+                ui.label(RichText::new(txt).size(11.0).color(col));
             });
-        if widgets::dj_button(
-            ui,
-            "▶▶",
-            vec2(40.0, 24.0),
-            ButtonStyle {
-                color: theme::TEXT,
-                active: false,
-                text_size: 11.0,
-            },
-        )
-        .on_hover_text("Beat Jump vor")
-        .clicked()
-        {
-            ctl.perform(Action::Deck(d, DeckAction::JumpFwd), true);
-        }
-        ui.add_space(6.0);
-        egui::ComboBox::from_id_salt(("loopsize", d))
-            .width(56.0)
-            .selected_text(beats_label(beats))
-            .show_ui(ui, |ui| {
-                for b in LOOP_SIZES {
-                    if ui
-                        .selectable_label((beats - b).abs() < 1e-9, beats_label(b))
-                        .clicked()
-                    {
-                        ctl.state.loop_beats[d].set(b);
+        let ch_w = ((w - 140.0) / 4.0 - 6.0).max(40.0);
+        for k in 0..4 {
+            let on = p.stems[k].get() > 0.5;
+            let c = stem_color(k);
+            let (rect, resp) = ui.allocate_exact_size(vec2(ch_w, 22.0), Sense::click());
+            let painter = ui.painter();
+            painter.rect_filled(rect, 4.0, theme::BUTTON);
+            // Mute button part (left).
+            let btn = Rect::from_min_size(rect.min, vec2(22.0, rect.height()));
+            painter.rect_filled(btn, 4.0, if on && ready { c } else { theme::BUTTON_HOVER });
+            painter.text(
+                btn.center(),
+                Align2::CENTER_CENTER,
+                STEM_NAMES[k],
+                theme::semibold(12.0),
+                if on && ready {
+                    theme::BG
+                } else {
+                    c.gamma_multiply(0.7)
+                },
+            );
+            // Level meter (right).
+            let m = Rect::from_min_max(
+                pos2(btn.right() + 4.0, rect.center().y - 3.0),
+                pos2(rect.right() - 4.0, rect.center().y + 3.0),
+            );
+            painter.rect_filled(m, 2.0, theme::METER_BG);
+            let lvl = widgets::meter_fraction(app.decks[d].stem_meter[k]);
+            painter.rect_filled(
+                Rect::from_min_size(m.min, vec2(m.width() * lvl, m.height())),
+                2.0,
+                if on { c } else { c.gamma_multiply(0.3) },
+            );
+            if resp
+                .on_hover_text(format!(
+                    "{}: {}",
+                    STEM_LONG[k],
+                    if on {
+                        "an (Klick: stumm)"
+                    } else {
+                        "stumm (Klick: an)"
                     }
-                }
-            })
-            .response
-            .on_hover_text("Auto-Loop-Länge in Beats");
+                ))
+                .clicked()
+                && ready
+            {
+                p.stems[k].set(if on { 0.0 } else { 1.0 });
+            }
+        }
     });
-    stems_row(app, ui, d);
-    let _ = ctx;
 }
 
 fn pitch_column(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f32) {
@@ -593,28 +741,21 @@ fn pitch_column(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f
     let st = &sh.deck_status[d];
     let color = theme::deck_color(d);
     ui.allocate_ui_with_layout(vec2(w, h), Layout::top_down(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
         // Timecode vinyl on/off for this deck.
         let vinyl = p.vinyl.get();
         let tc_on = app.engine.timecode_input().is_some();
         let q = p.vinyl_signal.get();
-        let vinyl_btn = widgets::dj_button(
-            ui,
-            "VINYL",
-            vec2(w - 4.0, 20.0),
-            ButtonStyle {
-                color: theme::LOOP,
-                active: vinyl,
-                text_size: 11.0,
-            },
-        )
-        .on_hover_text(if tc_on {
-            format!(
-                "Timecode-Vinyl steuert dieses Deck (Signal {:.0} %)",
-                q * 100.0
-            )
-        } else {
-            "Timecode-Vinyl: zuerst unter Einstellungen → Timecode einrichten".to_string()
-        });
+        let vinyl_btn =
+            widgets::dj_button(ui, "VINYL", vec2(w - 4.0, 20.0), small(theme::LOOP, vinyl))
+                .on_hover_text(if tc_on {
+                    format!(
+                        "Timecode-Vinyl steuert dieses Deck (Signal {:.0} %)",
+                        q * 100.0
+                    )
+                } else {
+                    "Timecode-Vinyl: zuerst unter Einstellungen → Timecode einrichten".to_string()
+                });
         if vinyl_btn.clicked() {
             if !vinyl && !tc_on {
                 app.settings.open = true;
@@ -622,29 +763,11 @@ fn pitch_column(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f
             } else {
                 p.vinyl.set(!vinyl);
                 if vinyl {
-                    // Back to the pitch fader: stop like a released record.
                     app.engine.send(Command::Pause(d));
                 } else {
                     app.engine.send(Command::SetSync { deck: d, on: false });
                 }
             }
-        }
-        if vinyl {
-            // Signal quality strip under the button.
-            let (r, _) = ui.allocate_exact_size(vec2(w - 4.0, 3.0), egui::Sense::hover());
-            let col = if q > 0.6 {
-                theme::PLAY
-            } else if q > 0.25 {
-                theme::CUE
-            } else {
-                theme::RED
-            };
-            ui.painter().rect_filled(r, 1.0, theme::TRACK);
-            ui.painter().rect_filled(
-                Rect::from_min_size(r.min, vec2(r.width() * q, r.height())),
-                1.0,
-                col,
-            );
         }
         // Range selector.
         let range = p.pitch_range.get();
@@ -652,20 +775,10 @@ fn pitch_column(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f
             ui.spacing_mut().item_spacing.x = 2.0;
             for (r, label) in [(0.08f32, "8"), (0.16, "16"), (0.5, "50")] {
                 let on = (range - r).abs() < 1e-4;
-                if widgets::dj_button(
-                    ui,
-                    label,
-                    vec2((w - 6.0) / 3.0, 18.0),
-                    ButtonStyle {
-                        color,
-                        active: on,
-                        text_size: 10.5,
-                    },
-                )
-                .on_hover_text(format!("Pitch-Bereich ±{label} %"))
-                .clicked()
+                if widgets::dj_button(ui, label, vec2((w - 6.0) / 3.0, 18.0), small(color, on))
+                    .on_hover_text(format!("Pitch-Bereich ±{label} %"))
+                    .clicked()
                 {
-                    // Keep the tempo when switching ranges.
                     let tempo = p.pitch.get() * range;
                     p.pitch_range.set(r);
                     p.pitch.set((tempo / r).clamp(-1.0, 1.0));
@@ -683,10 +796,10 @@ fn pitch_column(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f
                     color
                 }),
         );
-        let fader_h = (h - 128.0).clamp(70.0, 240.0);
+        let fader_h = (h - 110.0).clamp(70.0, 260.0);
         // Fader: top = slower (−), bottom = faster (+), like a turntable.
         let mut v = 0.5 - p.pitch.get() * 0.5;
-        let resp = widgets::vfader(ui, &mut v, 0.5, vec2(40.0, fader_h), color, true)
+        let resp = widgets::vfader(ui, &mut v, 0.5, vec2(38.0, fader_h), color, true)
             .on_hover_text("Tempo (Doppelklick = 0 %, Shift = fein)");
         if resp.changed() && !vinyl {
             if st.sync.get() {
@@ -729,81 +842,6 @@ fn pitch_column(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f
     });
 }
 
-/// Stem pads: mute/unmute vocals, drums, bass and melody, plus the
-/// "Acapella" and "Instrumental" presets.
-fn stems_row(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize) {
-    let sh = app.engine.shared.clone();
-    let p = &sh.decks[d];
-    let ready = sh.deck_status[d].stems_ready.get();
-    ui.add_space(4.0);
-    let progress = app.decks[d].stem_progress;
-    let caption = match (ready, progress) {
-        (true, _) => match &app.decks[d].stem_source {
-            Some(s) => format!("STEMS  ({s})"),
-            None => "STEMS".to_string(),
-        },
-        (false, Some(pr)) => format!("STEMS  – werden berechnet … {:.0} %", pr * 100.0),
-        (false, None) if app.decks[d].loaded.is_some() && app.cfg.auto_stems => {
-            "STEMS  – warten …".to_string()
-        }
-        _ => "STEMS".to_string(),
-    };
-    widgets::caption(ui, &caption);
-    let w = ui.available_width();
-    let gains: [f32; 4] = std::array::from_fn(|i| p.stems[i].get());
-    let on = |g: f32| g > 0.5;
-    let names = ["VOCALS", "DRUMS", "BASS", "MELODIE"];
-    let colors = [
-        egui::Color32::from_rgb(236, 92, 160),
-        egui::Color32::from_rgb(250, 190, 60),
-        egui::Color32::from_rgb(80, 150, 255),
-        egui::Color32::from_rgb(110, 220, 150),
-    ];
-    let pad_w = ((w - 5.0 * 4.0) / 6.0).max(36.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        ui.add_enabled_ui(ready, |ui| {
-            for i in 0..4 {
-                let r = widgets::dj_button(
-                    ui,
-                    names[i],
-                    vec2(pad_w, 24.0),
-                    ButtonStyle {
-                        color: colors[i],
-                        active: ready && on(gains[i]),
-                        text_size: 10.5,
-                    },
-                )
-                .on_hover_text("Stem ein-/ausschalten");
-                if r.clicked() {
-                    p.stems[i].set(if on(gains[i]) { 0.0 } else { 1.0 });
-                }
-            }
-            let acapella = [1.0, 0.0, 0.0, 0.0];
-            let instrumental = [0.0, 1.0, 1.0, 1.0];
-            for (label, preset) in [("ACAPELLA", acapella), ("INSTR.", instrumental)] {
-                let active = ready && gains == preset;
-                let r = widgets::dj_button(
-                    ui,
-                    label,
-                    vec2(pad_w, 24.0),
-                    ButtonStyle {
-                        color: theme::TEXT,
-                        active,
-                        text_size: 10.5,
-                    },
-                );
-                if r.clicked() {
-                    let target = if active { [1.0; 4] } else { preset };
-                    for (i, g) in target.iter().enumerate() {
-                        p.stems[i].set(*g);
-                    }
-                }
-            }
-        });
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -816,7 +854,18 @@ mod tests {
     }
 
     #[test]
-    fn hot_cue_count_matches_engine() {
-        assert_eq!(core_audio::HOT_CUES, 8);
+    fn stem_badges() {
+        assert_eq!(
+            stem_badge(Some("KI: HTDemucs, gespeichert"), None)
+                .unwrap()
+                .0,
+            "KI · vorberechnet"
+        );
+        assert_eq!(
+            stem_badge(Some("RustDeck DSP, live"), None).unwrap().0,
+            "DSP · live"
+        );
+        assert!(stem_badge(None, Some(0.5)).unwrap().0.contains("50 %"));
+        assert!(stem_badge(None, None).is_none());
     }
 }

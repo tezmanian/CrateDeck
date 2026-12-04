@@ -143,6 +143,8 @@ pub enum WorkerMsg {
     StemsCached {
         /// Track id.
         track: TrackId,
+        /// Separator that produced them.
+        source: String,
     },
     /// New audio files appeared in a watched folder.
     NewFiles(Vec<PathBuf>),
@@ -504,7 +506,10 @@ fn separate_stems(
                     sep.name(),
                 ) {
                     Ok(()) => {
-                        let _ = tx.send(WorkerMsg::StemsCached { track: track_id });
+                        let _ = tx.send(WorkerMsg::StemsCached {
+                            track: track_id,
+                            source: sep.name().to_string(),
+                        });
                     }
                     Err(e) => tracing::warn!("Stems konnten nicht gespeichert werden: {e}"),
                 }
@@ -525,6 +530,10 @@ pub struct StemBatch {
     pub progress: Arc<std::sync::atomic::AtomicU32>,
     /// Separator used for the current track.
     pub engine: Arc<std::sync::Mutex<String>>,
+    /// Track being processed (0 = none).
+    pub current: Arc<std::sync::atomic::AtomicU64>,
+    /// Tracks waiting in the queue.
+    pub waiting: Arc<std::sync::Mutex<HashSet<TrackId>>>,
 }
 
 impl StemBatch {
@@ -536,6 +545,9 @@ impl StemBatch {
         let queued = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let progress = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let engine = Arc::new(std::sync::Mutex::new(String::new()));
+        let current = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let waiting = Arc::new(std::sync::Mutex::new(HashSet::new()));
+        let (cur_id, w2) = (current.clone(), waiting.clone());
         let (c2, q2, p2, e2) = (
             cancel.clone(),
             queued.clone(),
@@ -547,9 +559,16 @@ impl StemBatch {
             .spawn(move || {
                 use analysis::stems::{DspSeparator, StemSeparator};
                 while let Ok((track, model)) = rx.recv() {
+                    if let Ok(mut w) = w2.lock() {
+                        w.remove(&track.id);
+                    }
+                    cur_id.store(track.id, Ordering::Relaxed);
                     if c2.load(Ordering::Relaxed) {
                         q2.store(0, Ordering::Relaxed);
                         while rx.try_recv().is_ok() {}
+                        if let Ok(mut w) = w2.lock() {
+                            w.clear();
+                        }
                         c2.store(false, Ordering::Relaxed);
                         continue;
                     }
@@ -596,13 +615,21 @@ impl StemBatch {
                             });
                         match result {
                             Ok(()) => {
-                                let _ = out.send(WorkerMsg::StemsCached { track: track.id });
+                                let _ = out.send(WorkerMsg::StemsCached {
+                                    track: track.id,
+                                    source: sep.name().to_string(),
+                                });
                             }
                             Err(e) => tracing::warn!("Stems für „{}“: {e}", track.title),
                         }
                     } else {
-                        let _ = out.send(WorkerMsg::StemsCached { track: track.id });
+                        let _ = out.send(WorkerMsg::StemsCached {
+                            track: track.id,
+                            source: crate::stems_cache::cached_separator(&track)
+                                .unwrap_or_default(),
+                        });
                     }
+                    cur_id.store(0, Ordering::Relaxed);
                     let mut cur = q2.load(Ordering::Relaxed);
                     while cur > 0 {
                         match q2.compare_exchange_weak(
@@ -624,6 +651,8 @@ impl StemBatch {
             queued,
             progress,
             engine,
+            current,
+            waiting,
         }
     }
 
@@ -631,6 +660,9 @@ impl StemBatch {
     pub fn queue(&self, tracks: Vec<Track>, model: Option<&'static crate::ai_stems::ModelInfo>) {
         for t in tracks {
             self.queued.fetch_add(1, Ordering::Relaxed);
+            if let Ok(mut w) = self.waiting.lock() {
+                w.insert(t.id);
+            }
             let _ = self.tx.send((t, model));
         }
     }

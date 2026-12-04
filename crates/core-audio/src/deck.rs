@@ -49,6 +49,9 @@ pub struct Deck {
     st_latency: usize,
     st_active: bool,
     st_fade: f32,
+    /// Stem peak levels since the last publish (vocals, drums, bass, melody).
+    stem_peak: [f32; 4],
+    meter_tick: u32,
     gain: Smoother,
     run: Smoother,
     fade_pos: f64,
@@ -93,6 +96,8 @@ impl Deck {
             st_latency,
             st_active: false,
             st_fade: 0.0,
+            stem_peak: [0.0; 4],
+            meter_tick: 0,
             gain: Smoother::new(1.0, 10.0, srf),
             run: Smoother::new(0.0, 2.0, srf),
             fade_pos: 0.0,
@@ -500,6 +505,7 @@ impl Deck {
         hq_keylock: bool,
     ) {
         self.last_rate = rate;
+        self.stem_peak = [0.0; 4];
         // High-quality keylock (Signalsmith Stretch) works on blocks and has
         // a latency. To stay on the beat, the track is read ahead by that
         // latency (× rate), so the stretched output lines up with `pos`.
@@ -559,6 +565,23 @@ impl Deck {
             for (i, gi) in g.iter_mut().enumerate() {
                 *gi = self.stem_gain[i].next(stem_targets[i]);
             }
+            // Stem level meters (every 16th frame is plenty for a display).
+            if let (Some(sb), true) = (
+                stems.as_deref(),
+                self.meter_tick.is_multiple_of(16) && run > 0.0001,
+            ) {
+                let p = self.pos;
+                let v = Self::read_stem(&sb.vocals, p);
+                let dr = Self::read_stem(&sb.drums, p);
+                let b = Self::read_stem(&sb.bass, p);
+                let o = self.read(&track, p);
+                let m = [o[0] - v[0] - dr[0] - b[0], o[1] - v[1] - dr[1] - b[1]];
+                for (k, x) in [v, dr, b, m].iter().enumerate() {
+                    let lvl = x[0].abs().max(x[1].abs()) * g[k];
+                    self.stem_peak[k] = self.stem_peak[k].max(lvl);
+                }
+            }
+            self.meter_tick = self.meter_tick.wrapping_add(1);
             let use_stems = stems.is_some() && g.iter().any(|x| (x - 1.0).abs() > 1e-4);
             let st = if use_stems { stems.as_deref() } else { None };
             let mut s = [0.0f32; 2];
@@ -669,6 +692,9 @@ impl Deck {
         st.sync.set(self.sync);
         st.cue_revision.set(self.cue_rev);
         st.stems_ready.set(self.stems.is_some());
+        for (a, v) in st.stem_peak.iter().zip(self.stem_peak) {
+            a.fetch_max(v);
+        }
         st.beat_phase.set(if self.bpm > 0.0 {
             self.beat_phase() as f32
         } else {
