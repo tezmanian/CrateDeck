@@ -35,6 +35,15 @@ pub enum DecodeError {
     /// Loading was cancelled.
     #[error("abgebrochen")]
     Cancelled,
+    /// The file has no content.
+    #[error("Datei ist leer (0 Byte)")]
+    Empty,
+    /// Longer than [`MAX_DURATION_SECS`].
+    #[error("Datei ist zu lang ({0:.0} min, höchstens 120 min)")]
+    TooLong(f64),
+    /// The decoder crashed on this file.
+    #[error("Datei beschädigt – der Decoder ist ausgestiegen")]
+    Crashed,
 }
 
 /// A fully decoded track: interleaved stereo `f32` at the engine sample rate.
@@ -83,11 +92,39 @@ impl TrackBuffer {
     }
 }
 
+/// Longest track that is loaded (tracks are kept in memory: two hours of
+/// stereo at 48 kHz are about 2.8 GB).
+pub const MAX_DURATION_SECS: f64 = 2.0 * 3600.0;
+
 /// Decode a file to interleaved stereo at its native rate.
-/// Returns `(samples, sample_rate)`.
+/// Returns `(samples, sample_rate)`. Empty, broken and overlong files fail
+/// with a readable error; a panicking decoder is caught.
 pub fn decode_native(
     path: &Path,
     cancel: Option<&AtomicBool>,
+) -> Result<(Vec<f32>, u32), DecodeError> {
+    decode_limited(path, cancel, MAX_DURATION_SECS)
+}
+
+/// [`decode_native`] with a length limit in seconds.
+pub fn decode_limited(
+    path: &Path,
+    cancel: Option<&AtomicBool>,
+    max_secs: f64,
+) -> Result<(Vec<f32>, u32), DecodeError> {
+    if std::fs::metadata(path)?.len() == 0 {
+        return Err(DecodeError::Empty);
+    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        decode_inner(path, cancel, max_secs)
+    }))
+    .unwrap_or(Err(DecodeError::Crashed))
+}
+
+fn decode_inner(
+    path: &Path,
+    cancel: Option<&AtomicBool>,
+    max_secs: f64,
 ) -> Result<(Vec<f32>, u32), DecodeError> {
     let file = File::open(path)?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
@@ -117,6 +154,13 @@ pub fn decode_native(
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| DecodeError::Format(e.to_string()))?;
+    // Known length: refuse overlong files before decoding anything.
+    if let Some(n) = track.codec_params.n_frames {
+        let secs = n as f64 / sample_rate.max(1) as f64;
+        if secs > max_secs {
+            return Err(DecodeError::TooLong(secs / 60.0));
+        }
+    }
     let estimate = track
         .codec_params
         .n_frames
@@ -150,6 +194,11 @@ pub fn decode_native(
         };
         let spec = *decoded.spec();
         sample_rate = spec.rate;
+        if out.len() as f64 / 2.0 > max_secs * sample_rate.max(1) as f64 {
+            return Err(DecodeError::TooLong(
+                out.len() as f64 / 2.0 / sample_rate.max(1) as f64 / 60.0,
+            ));
+        }
         let channels = spec.channels.count().max(1);
         let need = decoded.capacity() as u64;
         if sbuf
@@ -302,6 +351,75 @@ mod tests {
         }
         let f = zc as f32 / (frames as f32 / to as f32);
         assert!((f - 1000.0).abs() < 5.0, "{f}");
+    }
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("cratedeck_broken_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(name)
+    }
+
+    fn wav(path: &std::path::Path, secs: f32) {
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 8_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(path, spec).unwrap();
+        for i in 0..(secs * 16_000.0) as usize {
+            w.write_sample(((i as f32 * 0.05).sin() * 8_000.0) as i16)
+                .unwrap();
+        }
+        w.finalize().unwrap();
+    }
+
+    #[test]
+    fn broken_files_fail_with_a_readable_error_and_never_hang() {
+        let t0 = std::time::Instant::now();
+        // 0 bytes.
+        let p = tmp("empty.mp3");
+        std::fs::write(&p, b"").unwrap();
+        assert!(matches!(
+            load_track(1, &p, 48_000, None),
+            Err(DecodeError::Empty)
+        ));
+        // Random bytes with an MP3 name (pseudo-random, reproducible).
+        let mut x = 0x2545_f491u32;
+        let junk: Vec<u8> = (0..200_000)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                x as u8
+            })
+            .collect();
+        let p = tmp("junk.mp3");
+        std::fs::write(&p, &junk).unwrap();
+        assert!(load_track(1, &p, 48_000, None).is_err(), "junk mp3");
+        // A FLAC header followed by garbage.
+        let mut flac = b"fLaC".to_vec();
+        flac.extend_from_slice(&junk[..50_000]);
+        let p = tmp("broken.flac");
+        std::fs::write(&p, &flac).unwrap();
+        let e = load_track(1, &p, 48_000, None).expect_err("broken flac");
+        assert!(!e.to_string().is_empty());
+        // A cut-off WAV plays what is there.
+        let p = tmp("cut.wav");
+        wav(&p, 3.0);
+        let bytes = std::fs::read(&p).unwrap();
+        std::fs::write(&p, &bytes[..bytes.len() / 2]).unwrap();
+        let t = load_track(1, &p, 8_000, None).expect("truncated wav loads its first half");
+        assert!((t.duration() - 1.5).abs() < 0.1, "{}", t.duration());
+        // Too long (limit lowered for the test: 2 s).
+        let p = tmp("long.wav");
+        wav(&p, 3.0);
+        assert!(matches!(
+            decode_limited(&p, None, 2.0),
+            Err(DecodeError::TooLong(_))
+        ));
+        assert!(decode_limited(&p, None, 4.0).is_ok());
+        assert!(t0.elapsed().as_secs() < 20, "took {:?}", t0.elapsed());
     }
 
     #[test]

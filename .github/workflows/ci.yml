@@ -3,6 +3,8 @@ name: CI
 on:
   push:
   pull_request:
+  # Start by hand: Actions -> CI -> "Run workflow".
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -93,3 +95,6 @@ jobs:
       # The library crates (MIT OR Apache-2.0) must not pull in GPL code.
       - name: Library crates without the app
         run: cargo deny --config deny-libs.toml --workspace --exclude cratedeck check licenses
+      # Known security advisories (RustSec), banned crates and sources.
+      - name: Advisories, bans, sources
+        run: cargo deny --workspace check advisories bans sources

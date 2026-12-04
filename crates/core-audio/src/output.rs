@@ -360,7 +360,12 @@ where
     };
     let err_cb = move |e: cpal::StreamError| {
         // Called on a driver thread, not the real-time callback.
-        err_shared.master.xruns.add(1);
+        match e {
+            cpal::StreamError::DeviceNotAvailable => err_shared.master.device_lost.set(true),
+            _ => {
+                err_shared.master.xruns.add(1);
+            }
+        }
         tracing::error!("Audio-Stream-Fehler: {e}");
     };
     device

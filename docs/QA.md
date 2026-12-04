@@ -1,0 +1,166 @@
+# Manueller Testdurchlauf vor einem Release
+
+Ein kurzer Durchlauf vor jedem Release, auf mindestens einem System mit
+echtem Audiogerät, möglichst mit einem MIDI-Controller. Pro Punkt eine Aktion
+und das erwartete Ergebnis. Abhaken; Abweichungen mit Version, System und
+`cratedeck.log` als Issue melden.
+
+**Vorbereitung:** frisches Paket aus dem Release-Workflow (nicht `cargo run`).
+Ein Ordner mit etwa 20 Tracks (MP3, FLAC, WAV, AAC/M4A), darunter eine Datei
+ohne Tags, eine 0-Byte-Datei und eine absichtlich beschädigte Datei.
+
+## 1. Start und Audio
+
+- [ ] **Erststart ohne Einstellungen** (Datenordner umbenennen): Das Fenster
+  öffnet sich, Audio läuft auf dem Standardgerät und die Kopfzeile zeigt Gerät,
+  Rate und Latenz.
+- [ ] **Start mit 0.4.0-Daten** (Datenordner einer 0.4.0-Installation):
+  Bibliothek, Playlists, Hot Cues, korrigierte Grids und Einstellungen (Sprache,
+  Zoom, Tastatur) sind unverändert da.
+- [ ] **Ohne Ausgabegerät starten** (alle Geräte deaktiviert): Die App startet,
+  die Kopfzeile zeigt „Kein Gerät (stumm)“, und die Bedienung funktioniert.
+- [ ] **Gerät während der Wiedergabe abziehen:** kein Absturz. Oben erscheint
+  rot „Audiogerät getrennt – neu verbinden“, die Statuszeile meldet es.
+- [ ] **Wieder anstecken und auf „neu verbinden“ klicken:** Ton ist wieder da,
+  geladene Tracks stehen an ihrer Position, und kein Deck startet von selbst.
+- [ ] **Einstellungen → Audio:** Puffergröße 128/256/512 wählen. Bei 256 gibt
+  es keine Aussetzer (Zähler „Dropouts“ bleibt 0).
+- [ ] **Absturzhinweis:** Mit `CRATEDECK_PANIC_TEST=1` starten, dann normal
+  starten. Ein Fenster „CrateDeck wurde unerwartet beendet“ zeigt den Pfad zu
+  `cratedeck-crash.log`, darin stehen Ursache und Backtrace.
+
+## 2. Bibliothek und Import
+
+- [ ] **Ordner importieren:** Alle Tracks erscheinen, die Analyse läuft im
+  Hintergrund, BPM und Tonart werden nachgetragen, und die UI ruckelt nicht.
+- [ ] **Datei ohne Tags:** Der Titel ist der Dateiname, Artist bleibt leer.
+- [ ] **0-Byte- und beschädigte Datei laden:** Die Statuszeile meldet
+  verständlich „Datei ist leer“ bzw. „beschädigt“, und das Deck hängt nicht
+  auf „Lade …“.
+- [ ] **Suche** (Strg+F, z. B. „124 8A“): Die Treffer kommen sofort.
+- [ ] **Sortieren** nach BPM und Tonart: Die Reihenfolge stimmt.
+- [ ] **Playlist und Crate anlegen, Tracks hineinziehen, umbenennen,
+  löschen:** Nach einem Neustart ist alles noch da.
+- [ ] **Rekordbox-XML / Traktor-NML importieren:** Cues, Grid und Playlists
+  werden übernommen.
+- [ ] **Neue Datei in einen beobachteten Ordner kopieren:** Sie erscheint
+  automatisch.
+
+## 3. Decks, Sync und Grid
+
+- [ ] **Track auf A und B ziehen, Play, Cue (CDJ-Verhalten):** Cue im Stand
+  setzt den Cue-Punkt, gehalten spielt er an, beim Loslassen springt er zurück.
+- [ ] **SYNC auf B:** Tempo und Phase passen zu A, die Beats laufen hörbar
+  übereinander.
+- [ ] **Pitch ±8/16/50 % mit KEYLOCK an und aus:** Die Tonhöhe bleibt bzw.
+  ändert sich wie erwartet.
+- [ ] **Hot Cues 1–8 setzen, anspringen, per Rechtsklick löschen:** Nach dem
+  erneuten Laden sind sie gespeichert.
+- [ ] **Auto-Loop 4, ½, 2×, Beat Jump:** bleibt im Takt (QUANT an).
+- [ ] **GRID-Modus:** Downbeat hier, ±1 ms, BPM ±0,01, Tap Tempo. Das Grid
+  sitzt danach auf den Beats, LOCK schützt es vor einer erneuten Analyse.
+
+## 4. Stems
+
+- [ ] **Track laden:** Die Stems werden getrennt (Fortschritt sichtbar), danach
+  steht „DSP · live“ oder „KI“ am Deck.
+- [ ] **Stem-Lautstärke, Stummschalten, Filter je Stem:** keine Klicks;
+  Acapella/Instrumental-Pad und zweiter Druck stellen den Zustand wieder her.
+- [ ] **Echo nur auf Vocals** (Rechtsklick auf A/B an der FX-Einheit):
+  Das Echo klingt nach dem Stummschalten der Vocals aus.
+- [ ] **KI-Modell** (Einstellungen → Stem-Trennung): Download, danach trennt
+  „Stems vorberechnen“ eine Datei und speichert sie.
+
+## 5. Key
+
+- [ ] **KEY-Pads −3 … +3:** Die Tonart im Deck-Kopf ändert sich, das Tempo
+  bleibt.
+- [ ] **KEY SYNC:** passt zur anderen Tonart. Ein zweiter Druck setzt auf 0
+  zurück.
+- [ ] **Filter „Passt zu Deck A“:** zeigt die harmonisch passenden Tracks zur
+  *gespielten* Tonart.
+
+## 6. Sampler
+
+- [ ] **Sample auf ein Pad ziehen, One-Shot, Gate, Loop:** Loops laufen
+  synchron zum Master-Tempo und starten mit QUANT auf dem Beat.
+- [ ] **Bankverwaltung:** neu, umbenennen, duplizieren, löschen. ZIP-Export
+  und Import auf einem anderen Rechner liefern dieselben Pads.
+- [ ] **Sample aufnehmen** (4 Beats vom Master): Die Datei landet im
+  Sample-Ordner, ist auf dem Pad und läuft als Loop im Takt.
+- [ ] **Sampler-Kanal:** Lautstärke, Filter und PFL wirken, und der Sampler ist
+  in der Aufnahme zu hören.
+
+## 7. Automix
+
+- [ ] **Playlist per Rechtsklick „Playlist an Automix senden“, dann START:**
+  Der erste Track beginnt am Mix-In (keine Stille am Anfang).
+- [ ] **Übergang** (EQ-Wechsel, 32 Beats): Der neue Track startet auf dem Takt,
+  die Bässe wechseln in der Mitte, und danach läuft das Tempo zum Original
+  zurück.
+- [ ] **Crossfade und Filter, 8 und 64 Beats, Echo-Out:** Alle Varianten
+  klingen sauber und enden mit gestopptem, geleertem altem Deck.
+- [ ] **Tracks mit mehr als 8 % Tempounterschied:** Es gibt einen kurzen
+  Crossfade ohne Sync.
+- [ ] **Während Automix einen Fader oder EQ bewegen:** Automix pausiert sofort
+  („Automix pausiert – übernehmen?“), „Fortsetzen“ macht weiter.
+- [ ] **ÜBERGANG JETZT, ANDERER TRACK, Reihenfolge per Ziehen ändern:**
+  Alles wirkt beim nächsten Übergang.
+- [ ] **Mix-In/Mix-Out von Hand** (Rechtsklick in der Waveform): Die Marken
+  erscheinen, und der Übergang nutzt sie.
+- [ ] **Ende der Liste mit „Passende Tracks anhängen“:** Automix spielt mit
+  harmonisch passenden Tracks weiter.
+
+## 8. Vier Decks
+
+- [ ] **Ansicht → Anzahl Decks: 4:** Umschalter A/C und B/D, vier Waveforms,
+  Mixer C A B D. Bei 1440×900 passt alles ohne Scrollen.
+- [ ] **Crossfader-Zuordnung L / – / R pro Kanal:** wirkt hörbar.
+- [ ] **Sync-Master per Rechtsklick auf SYNC wechseln:** Kein Deck springt.
+- [ ] **Zurück auf 2 Decks:** Alles sieht aus wie vorher, C und D sind pausiert.
+
+## 9. MIDI und Controller
+
+- [ ] **Controller wählen, „Lernen“ für Play A, Fader A, Crossfader:**
+  reagiert ohne spürbare Verzögerung.
+- [ ] **Mapping exportieren, App neu starten, Mapping laden:** Alle
+  Zuordnungen sind wieder da.
+- [ ] **Seitenumschaltung** (4 Decks): Dieselbe Taste steuert nach dem
+  Umschalten Deck C. LEDs folgen, wenn das Mapping `[[outputs]]` hat.
+
+## 10. DVS (Timecode)
+
+- [ ] **Einstellungen → Timecode, Eingang und Kanäle wählen, VINYL an:**
+  Vorwärts, rückwärts und Scratchen folgen der Platte; Nadel heben stoppt.
+- [ ] **Einen Timecode-Kanal auf „aus“ stellen und neu starten:** Die
+  Einstellung bleibt erhalten.
+
+## 11. Aufnahme
+
+- [ ] **REC (Strg+R), 1 Minute mixen, stoppen:** Die WAV/FLAC-Datei spielt
+  ohne Lücken und enthält Decks und Sampler.
+
+## 12. Sprachen
+
+- [ ] **Ansicht → Sprache → English:** Alle Menüs, Tooltips und Meldungen sind
+  englisch, auch Automix, Sampler und Absturzhinweis.
+- [ ] **Zurück auf Deutsch bzw. „Systemsprache“:** wirkt sofort.
+
+## 13. MCP (KI-Assistenten)
+
+- [ ] **Einstellungen → MCP aktivieren, Client verbinden:** `get_status` zeigt
+  vier Decks und `deck_count`.
+- [ ] **`search_library` → `load_track` → `deck_control` play:** Der Track
+  läuft.
+- [ ] **`automix_queue_add` mit Playlist, `automix_start`, `automix_status`:**
+  Die Werte stimmen mit der Anzeige überein.
+- [ ] **`sampler_load` mit einem Dateipfad statt einer Track-ID:** wird
+  abgelehnt.
+
+## 14. Abschluss
+
+- [ ] **Speicher:** 30 Minuten Automix mit Stems und Sampler. Im
+  Task-Manager steigt der Speicher nicht stetig an.
+- [ ] **Beenden während der Aufnahme:** Die Datei ist vollständig.
+- [ ] **Neustart:** Zoom, Sprache, Anzahl Decks und Automix-Liste sind
+  wie vorher.

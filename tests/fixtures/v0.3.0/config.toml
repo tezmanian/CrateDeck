@@ -1,0 +1,97 @@
+pitch_range = 0.1599999964237213
+keylock_default = true
+quantize = true
+bpm_min = 85.0
+crossfader_curve = 0.800000011920929
+midi_device = "Fixture Controller"
+record_format = "Wav"
+record_dir = "D:/Aufnahmen"
+ui_zoom = 1.25
+waveform_seconds = 12.0
+watch_folders = true
+stem_model_live = false
+keylock_hq = true
+auto_gain = true
+auto_gain_target = -9.0
+auto_stems = true
+save_stems = true
+mcp_enabled = true
+mcp_port = 4711
+waveform_style = "Spectral"
+camelot = false
+language = "en"
+
+[audio]
+buffer_frames = 256
+master_channel = 0
+cue_split = false
+
+[shortcuts]
+"deck1.autoloop" = "A"
+"deck1.bend_down" = "T"
+"deck1.bend_up" = "G"
+"deck1.cue" = "Q"
+"deck1.grid_downbeat" = "Alt+Q"
+"deck1.hotcue1" = "1"
+"deck1.hotcue2" = "2"
+"deck1.hotcue3" = "3"
+"deck1.hotcue4" = "4"
+"deck1.hotcue5" = "5"
+"deck1.hotcue6" = "6"
+"deck1.hotcue7" = "7"
+"deck1.hotcue8" = "8"
+"deck1.jump_back" = "Z"
+"deck1.jump_fwd" = "X"
+"deck1.keylock" = "R"
+"deck1.load" = "Shift+ArrowLeft"
+"deck1.loop_double" = "D"
+"deck1.loop_halve" = "S"
+"deck1.pfl" = "F"
+"deck1.play" = "Space"
+"deck1.sync" = "E"
+"deck1.tap" = "Alt+T"
+"deck2.autoloop" = "J"
+"deck2.bend_down" = "Y"
+"deck2.bend_up" = "B"
+"deck2.cue" = "I"
+"deck2.grid_downbeat" = "Alt+I"
+"deck2.hotcue1" = "Shift+1"
+"deck2.hotcue2" = "Shift+2"
+"deck2.hotcue3" = "Shift+3"
+"deck2.hotcue4" = "Shift+4"
+"deck2.hotcue5" = "Shift+5"
+"deck2.hotcue6" = "Shift+6"
+"deck2.hotcue7" = "Shift+7"
+"deck2.hotcue8" = "Shift+8"
+"deck2.jump_back" = "N"
+"deck2.jump_fwd" = "M"
+"deck2.keylock" = "U"
+"deck2.load" = "Shift+ArrowRight"
+"deck2.loop_double" = "L"
+"deck2.loop_halve" = "K"
+"deck2.pfl" = "H"
+"deck2.play" = "O"
+"deck2.sync" = "P"
+"deck2.tap" = "Alt+Y"
+"fx1.on" = "F1"
+"fx2.on" = "F2"
+"library.down" = "ArrowDown"
+"library.search" = "Ctrl+F"
+"library.up" = "ArrowUp"
+"master.record" = "Ctrl+R"
+"mixer.xfader_center" = "V"
+"mixer.xfader_left" = "C"
+"mixer.xfader_right" = "Comma"
+
+[timecode]
+enabled = true
+kind = "Carrier1000"
+channels = [
+    0,
+    2,
+]
+invert = [
+    false,
+    false,
+]
+rpm45 = true

@@ -64,11 +64,11 @@ pub enum ImportError {
 fn attrs(e: &BytesStart<'_>) -> HashMap<String, String> {
     let mut m = HashMap::new();
     for a in e.attributes().flatten() {
-        let k = String::from_utf8_lossy(a.key.as_ref()).to_string();
+        let k = a.key.as_ref().to_string();
         let v = a
-            .unescape_value()
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map(|v| v.to_string())
-            .unwrap_or_else(|_| String::from_utf8_lossy(&a.value).to_string());
+            .unwrap_or_else(|_| a.value.to_string());
         m.insert(k, v);
     }
     m
@@ -120,8 +120,8 @@ pub fn parse_rekordbox_xml(text: &str) -> Result<ExternalLibrary, ImportError> {
                 let name = name.as_ref();
                 let a = attrs(e);
                 match name {
-                    b"COLLECTION" => in_collection = !empty,
-                    b"TRACK" if in_collection => {
+                    "COLLECTION" => in_collection = !empty,
+                    "TRACK" if in_collection => {
                         let t = ExternalTrack {
                             ext_id: s(&a, "TrackID"),
                             path: rekordbox_location_to_path(&s(&a, "Location")),
@@ -140,7 +140,7 @@ pub fn parse_rekordbox_xml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             current = Some(t);
                         }
                     }
-                    b"TEMPO" => {
+                    "TEMPO" => {
                         if let Some(t) = current.as_mut() {
                             if t.grid_offset.is_none() {
                                 t.grid_offset = num(&a, "Inizio");
@@ -150,7 +150,7 @@ pub fn parse_rekordbox_xml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             }
                         }
                     }
-                    b"POSITION_MARK" => {
+                    "POSITION_MARK" => {
                         if let Some(t) = current.as_mut() {
                             let start = num(&a, "Start").unwrap_or(0.0);
                             let n = num(&a, "Num").unwrap_or(-1.0) as i32;
@@ -167,7 +167,7 @@ pub fn parse_rekordbox_xml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             }
                         }
                     }
-                    b"NODE" => {
+                    "NODE" => {
                         // Type="1" = playlist, Type="0" = folder.
                         let entry = if s(&a, "Type") == "1" {
                             Some((s(&a, "Name"), Vec::new()))
@@ -182,7 +182,7 @@ pub fn parse_rekordbox_xml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             playlist_stack.push(entry);
                         }
                     }
-                    b"TRACK" => {
+                    "TRACK" => {
                         if let Some(Some((_, ids))) = playlist_stack.last_mut() {
                             ids.push(s(&a, "Key"));
                         }
@@ -191,13 +191,13 @@ pub fn parse_rekordbox_xml(text: &str) -> Result<ExternalLibrary, ImportError> {
                 }
             }
             Event::End(e) => match e.name().as_ref() {
-                b"TRACK" => {
+                "TRACK" => {
                     if let Some(t) = current.take() {
                         lib.tracks.push(t);
                     }
                 }
-                b"COLLECTION" => in_collection = false,
-                b"NODE" => {
+                "COLLECTION" => in_collection = false,
+                "NODE" => {
                     if let Some(Some(p)) = playlist_stack.pop() {
                         lib.playlists.push(p);
                     }
@@ -261,7 +261,7 @@ pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
                 let empty = matches!(ev, Event::Empty(_));
                 let a = attrs(e);
                 match e.name().as_ref() {
-                    b"ENTRY" if playlist.is_none() => {
+                    "ENTRY" if playlist.is_none() => {
                         let t = ExternalTrack {
                             title: s(&a, "TITLE"),
                             artist: s(&a, "ARTIST"),
@@ -273,7 +273,7 @@ pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             current = Some(t);
                         }
                     }
-                    b"LOCATION" => {
+                    "LOCATION" => {
                         if let Some(t) = current.as_mut() {
                             t.path = traktor_location_to_path(
                                 &s(&a, "VOLUME"),
@@ -283,12 +283,12 @@ pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             t.ext_id = t.path.to_string_lossy().to_string();
                         }
                     }
-                    b"ALBUM" => {
+                    "ALBUM" => {
                         if let Some(t) = current.as_mut() {
                             t.album = s(&a, "TITLE");
                         }
                     }
-                    b"INFO" => {
+                    "INFO" => {
                         if let Some(t) = current.as_mut() {
                             t.genre = s(&a, "GENRE");
                             t.duration = num(&a, "PLAYTIME_FLOAT")
@@ -299,12 +299,12 @@ pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             }
                         }
                     }
-                    b"TEMPO" => {
+                    "TEMPO" => {
                         if let Some(t) = current.as_mut() {
                             t.bpm = num(&a, "BPM").unwrap_or(0.0);
                         }
                     }
-                    b"MUSICAL_KEY" => {
+                    "MUSICAL_KEY" => {
                         if let Some(t) = current.as_mut() {
                             if let Some(v) = num(&a, "VALUE") {
                                 let v = v as u8;
@@ -313,7 +313,7 @@ pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             }
                         }
                     }
-                    b"CUE_V2" => {
+                    "CUE_V2" => {
                         if let Some(t) = current.as_mut() {
                             let start = num(&a, "START").unwrap_or(0.0) / 1000.0;
                             let ty = num(&a, "TYPE").unwrap_or(0.0) as i32;
@@ -329,7 +329,7 @@ pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             }
                         }
                     }
-                    b"NODE" => {
+                    "NODE" => {
                         let name = s(&a, "NAME");
                         if s(&a, "TYPE") == "PLAYLIST" && !empty {
                             playlist = Some((name.clone(), Vec::new()));
@@ -338,7 +338,7 @@ pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             node_names.push(name);
                         }
                     }
-                    b"PRIMARYKEY" => {
+                    "PRIMARYKEY" => {
                         if let Some((_, ids)) = playlist.as_mut() {
                             ids.push(
                                 traktor_key_to_path(&s(&a, "KEY"))
@@ -351,12 +351,12 @@ pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
                 }
             }
             Event::End(e) => match e.name().as_ref() {
-                b"ENTRY" => {
+                "ENTRY" => {
                     if let Some(t) = current.take() {
                         lib.tracks.push(t);
                     }
                 }
-                b"NODE" => {
+                "NODE" => {
                     node_names.pop();
                     if let Some(p) = playlist.take() {
                         lib.playlists.push(p);

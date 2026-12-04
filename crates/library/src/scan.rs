@@ -66,7 +66,14 @@ pub fn read_track(path: &Path) -> Track {
         file_size: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
         ..Default::default()
     };
-    if let Ok(tagged) = lofty::read_from_path(path) {
+    // Broken files must never take the import down (lofty is robust, but a
+    // panic here would end the whole scan thread).
+    let tagged = std::panic::catch_unwind(|| lofty::read_from_path(path)).unwrap_or_else(|_| {
+        Err(lofty::error::LoftyError::new(
+            lofty::error::ErrorKind::UnknownFormat,
+        ))
+    });
+    if let Ok(tagged) = tagged {
         t.duration = tagged.properties().duration().as_secs_f64();
         if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
             if let Some(v) = tag.title() {
@@ -136,6 +143,47 @@ pub fn read_tracks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A minimal 16-bit stereo WAV without any tags.
+    fn plain_wav(secs: u32) -> Vec<u8> {
+        let sr = 8_000u32;
+        let data = sr * secs * 4;
+        let mut v = Vec::new();
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&(36 + data).to_le_bytes());
+        v.extend_from_slice(b"WAVEfmt ");
+        v.extend_from_slice(&16u32.to_le_bytes());
+        v.extend_from_slice(&1u16.to_le_bytes());
+        v.extend_from_slice(&2u16.to_le_bytes());
+        v.extend_from_slice(&sr.to_le_bytes());
+        v.extend_from_slice(&(sr * 4).to_le_bytes());
+        v.extend_from_slice(&4u16.to_le_bytes());
+        v.extend_from_slice(&16u16.to_le_bytes());
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&data.to_le_bytes());
+        v.resize(v.len() + data as usize, 0);
+        v
+    }
+
+    #[test]
+    fn files_without_tags_empty_or_broken_still_import() {
+        let dir = std::env::temp_dir().join(format!("cratedeck_scan_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let plain = dir.join("No Tags Here.wav");
+        std::fs::write(&plain, plain_wav(3)).unwrap();
+        let t = read_track(&plain);
+        assert_eq!(t.title, "No Tags Here");
+        assert!(t.artist.is_empty());
+        assert!((t.duration - 3.0).abs() < 0.1, "{}", t.duration);
+        let empty = dir.join("Empty.mp3");
+        std::fs::write(&empty, b"").unwrap();
+        let t = read_track(&empty);
+        assert_eq!((t.title.as_str(), t.duration), ("Empty", 0.0));
+        let junk = dir.join("Junk.flac");
+        std::fs::write(&junk, b"fLaC this is not a real flac file at all").unwrap();
+        assert_eq!(read_track(&junk).title, "Junk");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn recognises_audio_extensions() {

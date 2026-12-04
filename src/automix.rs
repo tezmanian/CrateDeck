@@ -609,6 +609,11 @@ impl CrateDeckApp {
                     && sh.deck_status[n.deck].playing.get()
                     && !sh.deck_status[cur].playing.get();
                 if over {
+                    tracing::info!(
+                        "Automix: Übergang {} → {} fertig",
+                        crate::shortcuts::deck_letter(cur),
+                        crate::shortcuts::deck_letter(n.deck)
+                    );
                     self.engine.send(Command::Eject(cur));
                     self.decks[cur].loaded = None;
                     let a = &mut self.automix;

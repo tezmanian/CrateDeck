@@ -20,13 +20,27 @@
 > `RustDeck` folder (as a copy – the old folder is kept and can be deleted
 > afterwards). The log (`cratedeck.log`) records the migration.
 
-Cross-platform DJ software (Windows, macOS, Linux) written in Rust – two decks,
-a mixer with 3-band EQ and filter, GPU-rendered waveforms, automatic BPM,
-beatgrid and key detection, sync, hot cues, loops, effects, headphone cueing,
-MIDI learn, recording and a searchable music library. The interface is
-available in **German and English**.
+Cross-platform DJ software (Windows, macOS, Linux) written in Rust. It has two
+or four decks and a mixer with 3-band EQ and filter. Waveforms are GPU-rendered,
+and BPM, beatgrid and key are detected automatically.
+
+It also offers:
+
+* sync, hot cues, loops and effects
+* stem separation with volume, filter and effects per stem
+* key shift and key sync
+* a 16-pad sampler with banks and loop recording
+* Automix
+* headphone cueing, MIDI learn, DVS and recording
+* a searchable music library
+
+The interface is available in **German and English**.
 
 ![Layout](shots/now.png)
+
+| Four decks | Sampler | Automix |
+|---|---|---|
+| ![Four decks](shots/four-decks.png) | ![Sampler](shots/sampler.png) | ![Automix](shots/automix.png) |
 
 ## Download
 
@@ -48,7 +62,9 @@ Privacy & Security* → *Open Anyway*.
 **Linux:** needs ALSA (`libasound2`), X11 or Wayland and OpenGL/Vulkan.
 
 Report bugs and contribute: [CONTRIBUTING.md](CONTRIBUTING.md), changes:
-[CHANGELOG.md](CHANGELOG.md).
+[CHANGELOG.md](CHANGELOG.md). After a crash, CrateDeck shows the path of the log file
+(`cratedeck-crash.log`) on the next start – please attach it to a bug report.
+Manual test run before a release: [docs/QA.md](docs/QA.md).
 
 ## Features
 
@@ -61,11 +77,15 @@ Report bugs and contribute: [CONTRIBUTING.md](CONTRIBUTING.md), changes:
 | | Timecode vinyl (DVS), relative mode: 1 kHz / 2 kHz / 1.3 kHz carrier, 33/45 rpm, scratching, reverse, needle-lift detection (*Settings → Timecode*, VINYL button per deck) | ✅ |
 | | Timecode absolute mode (needle position = track position) | open |
 | | Four decks (*View → Number of decks*): A/C and B/D switch per side, 4-channel mixer C A B D with crossfader assignment, selectable sync master, MIDI side switching with LED feedback | ✅ |
-| | Sampler: 16 slots (2 pages of 8 pads), one-shot/gate/loop, synced loops (Signalsmith), quantized starts, own mixer channel, banks as TOML | ✅ |
+| | Sampler: 16 slots (2 pages of 8 pads), one-shot/gate/loop, synced loops (Signalsmith), quantized starts, own mixer channel; bank manager with ZIP import/export, sample folders, slot editor, loop recording from master/deck/input | ✅ |
+| | Stem channels: volume, filter and effects per stem, acapella/instrumental/drums pads | ✅ |
+| | Key Shift (±12 semitones, independent of the tempo) and Key Sync to the other deck; the played key is used everywhere | ✅ |
 | | Stem separation (vocals, drums, bass, melody + acapella/instrumental) – DSP method without a model, plus AI (Demucs) via ONNX Runtime, see below | ✅ |
 | | Interface languages German / English | ✅ |
 | | Manual beatgrid and BPM correction (constant grid): downbeat/beat here, grid ±1/10 ms, BPM ±0.01/0.1 around the play position, ×2/÷2, tap tempo, typed BPM, reset, lock – saved in the library, never overwritten by analysis or import | ✅ |
 | | Flexible grids with tempo changes | open |
+| | Phrase detection for better Automix mix points | open |
+| | Signed packages (macOS notarisation, Windows code signing) | open |
 
 ## Building
 

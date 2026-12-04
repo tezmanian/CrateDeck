@@ -74,11 +74,54 @@ pub struct TimecodeConfig {
     /// Timecode family.
     pub kind: TimecodeType,
     /// First input channel (0-based) of the stereo pair per deck; `None` = off.
+    /// Stored as a list of integers (−1 = off) of any length: files from
+    /// two-deck versions have two entries, TOML has no "none" in arrays.
+    #[serde(
+        serialize_with = "per_deck::ser_channels",
+        deserialize_with = "per_deck::de_channels"
+    )]
     pub channels: [Option<u32>; NUM_DECKS],
     /// Swap the direction per deck (if L/R are wired the other way round).
+    #[serde(deserialize_with = "per_deck::de_bools")]
     pub invert: [bool; NUM_DECKS],
     /// Speed of the record at 0 % (45 rpm records = 1.35).
     pub rpm45: bool,
+}
+
+/// Per-deck lists in the settings file, tolerant of their length.
+mod per_deck {
+    use super::NUM_DECKS;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn ser_channels<S: Serializer>(
+        v: &[Option<u32>; NUM_DECKS],
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        v.iter()
+            .map(|c| c.map(|x| x as i64).unwrap_or(-1))
+            .collect::<Vec<i64>>()
+            .serialize(s)
+    }
+
+    pub fn de_channels<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<[Option<u32>; NUM_DECKS], D::Error> {
+        let list = Vec::<i64>::deserialize(d)?;
+        let mut out: [Option<u32>; NUM_DECKS] = std::array::from_fn(|k| Some(k as u32 * 2));
+        for (k, v) in list.into_iter().take(NUM_DECKS).enumerate() {
+            out[k] = u32::try_from(v).ok();
+        }
+        Ok(out)
+    }
+
+    pub fn de_bools<'de, D: Deserializer<'de>>(d: D) -> Result<[bool; NUM_DECKS], D::Error> {
+        let list = Vec::<bool>::deserialize(d)?;
+        let mut out = [false; NUM_DECKS];
+        for (k, v) in list.into_iter().take(NUM_DECKS).enumerate() {
+            out[k] = v;
+        }
+        Ok(out)
+    }
 }
 
 impl Default for TimecodeConfig {

@@ -20,12 +20,25 @@
 > `RustDeck` (Kopie, der alte Ordner bleibt erhalten und kann danach gelöscht
 > werden). Das Log (`cratedeck.log`) vermerkt die Übernahme.
 
-Plattformübergreifende DJ-Software (Windows, macOS, Linux) in Rust – zwei Decks,
-Mixer mit 3-Band-EQ und Filter, GPU-gerenderte Waveforms, automatische BPM-,
-Beatgrid- und Tonart-Erkennung, Sync, Hot Cues, Loops, Effekte, Kopfhörer-Vorhören,
-MIDI-Learn, Aufnahme und eine durchsuchbare Musikbibliothek.
+Plattformübergreifende DJ-Software (Windows, macOS, Linux) in Rust. Sie hat zwei
+oder vier Decks und einen Mixer mit 3-Band-EQ und Filter. Die Waveforms werden
+auf der GPU gezeichnet, BPM, Beatgrid und Tonart werden automatisch erkannt.
+
+Außerdem bietet sie:
+
+* Sync, Hot Cues, Loops und Effekte
+* Stem-Trennung mit Lautstärke, Filter und Effekten pro Stem
+* Key Shift und Key Sync
+* einen Sampler mit 16 Pads, Bänken und Loop-Aufnahme
+* Automix
+* Kopfhörer-Vorhören, MIDI-Learn, DVS und Aufnahme
+* eine durchsuchbare Musikbibliothek
 
 ![Layout](shots/now.png)
+
+| Vier Decks | Sampler | Automix |
+|---|---|---|
+| ![Vier Decks](shots/four-decks.png) | ![Sampler](shots/sampler.png) | ![Automix](shots/automix.png) |
 
 ## Herunterladen
 
@@ -47,7 +60,9 @@ Informationen* → *Trotzdem ausführen*.
 **Linux:** benötigt ALSA (`libasound2`), X11 oder Wayland und OpenGL/Vulkan.
 
 Fehler melden und mitmachen: [CONTRIBUTING.md](CONTRIBUTING.md), Änderungen:
-[CHANGELOG.md](CHANGELOG.md).
+[CHANGELOG.md](CHANGELOG.md). Nach einem Absturz zeigt CrateDeck beim nächsten Start den Pfad
+zur Logdatei (`cratedeck-crash.log`) – bitte einer Fehlermeldung beilegen.
+Manueller Testdurchlauf vor einem Release: [docs/QA.md](docs/QA.md).
 
 ## Funktionsumfang
 
@@ -60,11 +75,15 @@ Fehler melden und mitmachen: [CONTRIBUTING.md](CONTRIBUTING.md), Änderungen:
 | | Timecode-Vinyl (DVS), relativer Modus: 1 kHz / 2 kHz / 1,3 kHz Träger, 33/45 U/min, Scratchen, Rückwärts, Nadel-Lift-Erkennung (*Einstellungen → Timecode*, Taste VINYL pro Deck) | ✅ |
 | | Timecode absoluter Modus (Nadelposition = Trackposition) | offen |
 | | Vier Decks (*Ansicht → Anzahl Decks*): Umschalter A/C und B/D pro Seite, 4-Kanal-Mixer C A B D mit Crossfader-Zuordnung, wählbarer Sync-Master, MIDI-Seitenumschaltung mit LED-Rückmeldung | ✅ |
-| | Sampler: 16 Slots (2 Seiten à 8 Pads), One-Shot/Gate/Loop, Sync-Loops (Signalsmith), quantisierter Start, eigener Mixer-Kanal, Bänke als TOML | ✅ |
-| | Stem-Trennung (Vocals, Drums, Bass, Melodie + Acapella/Instrumental) – DSP-Verfahren ohne KI-Modell, läuft nach dem Laden im Hintergrund; ein KI-Modell kann über `analysis::stems::StemSeparator` ergänzt werden | ✅ |
+| | Sampler: 16 Slots (2 Seiten à 8 Pads), One-Shot/Gate/Loop, Sync-Loops (Signalsmith), quantisierter Start, eigener Mixer-Kanal; Bankverwaltung mit ZIP-Import/-Export, Sample-Ordner, Slot-Editor, Loop-Aufnahme von Master/Deck/Eingang | ✅ |
+| | Stem-Kanäle: Lautstärke, Filter und Effekte pro Stem, Pads für Acapella/Instrumental/Drums | ✅ |
+| | Key Shift (±12 Halbtöne, unabhängig vom Tempo) und Key Sync zum anderen Deck; überall gilt die gespielte Tonart | ✅ |
+| | Stem-Trennung (Vocals, Drums, Bass, Melodie + Acapella/Instrumental) – DSP-Verfahren ohne KI-Modell, dazu KI (Demucs) über ONNX Runtime, siehe unten | ✅ |
 | | Oberflächensprachen Deutsch / Englisch (`tr(…)` + `src/i18n_en.rs`, Test meldet fehlende Übersetzungen) | ✅ |
 | | Beatgrid und BPM manuell korrigieren (konstantes Raster): Downbeat/Beat hier, Raster ±1/10 ms, BPM ±0,01/0,1 um die Abspielposition, ×2/÷2, Tap Tempo, BPM eintippen, Zurücksetzen, Sperren – gespeichert in der Bibliothek, von Analyse und Import nicht überschrieben | ✅ |
 | | Flexible Raster mit Tempowechseln | offen |
+| | Phrasen-Erkennung für bessere Automix-Mix-Punkte | offen |
+| | Signierte Pakete (macOS-Notarisierung, Windows-Codesignatur) | offen |
 
 ## Bauen
 

@@ -6,112 +6,64 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-xx
+
+Since 0.4.0, CrateDeck has gained stem channels, key shifting, a sampler,
+four decks and Automix. This release also makes it sturdier: crashes leave a
+log, a lost audio device can be reconnected, and broken files are refused
+cleanly.
+
 ### Added
 
-- **Automix:** plays a queue in time on two decks (A/B, or C/D with four
-  decks).
-  - **Filling the queue:** “Automix” in the library sidebar (drop tracks on
-    it), “Send playlist to Automix”, “Play next” on a track. You can reorder
-    the queue by dragging and remove tracks.
-  - **Each transition:** the next track is loaded 30 s early, set to its
-    mix-in and auto-gained. It starts sample-accurately on the bar of the
-    mix-out, synced to the running track. The transition runs beat-accurately
-    in the engine. Afterwards the tempo goes back to the original over a few
-    bars (or is kept).
-  - **Transition kinds:** EQ swap (bass swap in the middle, default),
-    crossfade (equal power) or high-pass filter, over 8/16/32/64 beats, with
-    optional echo-out.
-  - **Tempo too far apart:** more than ±8 % (adjustable) gives a short
-    crossfade without sync.
-  - **Keylock** stays on.
-  - **When you take over:** moving a fader, EQ, filter or the crossfader, or
-    pressing play/cue on an Automix deck, pauses Automix at once (“Automix
-    paused – take over?”).
-  - **End of the list:** stop, repeat the list, or add matching tracks
-    (±4 %, harmonic, not played in the last hour).
-  - **Display:** AUTOMIX badge in the header, transition bar over the
-    waveforms.
-  - **Controls:** keyboard/MIDI actions (start/pause, transition now, choose
-    next again). MCP tools `automix_status`, `automix_queue_add`,
-    `automix_start`, `automix_pause`, `automix_skip`.
-- **Mix points:** the analysis finds the first and last audible moment
-  (−40 dB below the track's mean level). Mix-in and mix-out lie on bar starts
-  of the beatgrid; corrected grids move them along. You can set them by hand
-  with the MIX IN / MIX OUT buttons (grid pad mode) or by right-clicking the
-  waveform. Manual points win over the analysis. Old libraries load
-  unchanged.
+- **Stem channels:** volume and a filter per stem (vocals, drums, bass,
+  melody), acapella/instrumental/drums pads, effects on single stems (e.g.
+  echo only on the vocals).
+- **Key Shift and Key Sync:** change the key of a deck by semitones without
+  changing the tempo. KEY SYNC matches the other deck with the smallest shift.
+  The played key is shown everywhere (deck, library hints, “Matches deck”).
+- **Sampler:** 16 pads in banks with one-shot, gate and synced loops, its own
+  mixer channel, and a bank manager with ZIP import/export. Sample folders
+  and a slot editor. Record samples from the master, a deck or the input,
+  in time.
+- **Four decks:** *View → Number of decks: 2 / 4*. Each side gets an A/C or
+  B/D switch, and the mixer has four channels with crossfader assignment.
+  You can choose the sync master. MIDI side switching has LED feedback. With
+  2 decks everything looks as before.
+- **Automix:** plays a list on its own and mixes in time. Transitions are EQ
+  swap, crossfade or filter, over 8–64 beats, with optional echo-out. The
+  tempo returns to the original afterwards. Mix-in/mix-out come from the
+  analysis or are set by hand. Touching a control on an Automix deck pauses
+  it.
+- **Controllers and AI assistants:** MIDI-learn and keyboard actions for all
+  of the above. New MCP tools for keys, stems, sampler and Automix.
+- **After a crash:** the cause and a backtrace are written to the log, and
+  the next start shows a notice with the path of the log file.
+- **Audio device unplugged:** CrateDeck keeps running, shows “Audio device
+  disconnected – reconnect” and opens the device again on a click. Loaded
+  tracks keep their positions.
+- CI can be started by hand. CI also checks security advisories.
 
-- **Four decks:** *View → Number of decks: 2 / 4* (also in the settings,
-  saved). With 4 decks each side gets an A/C or B/D switch above the deck (like
-  a four-deck controller). You also get four half-height waveforms and a
-  four-channel mixer in the order C A B D. Each channel has a crossfader
-  assignment (L / thru / R); by default A and C are left, B and D right. The
-  library gets Deck C/D load buttons, a deck choice for “Matches deck …”
-  (default: sync master) and double-click loading onto the next free deck.
-  With 2 decks the interface is unchanged.
-- **Sync master:** right-click SYNC → “Set deck X as sync master”, or leave it
-  automatic (the playing deck started first). Changing the master never makes
-  the other decks jump. The engine skips empty decks.
-- **MIDI side switching:** actions “Left side: toggle A/C” and “Right side:
-  toggle B/D”; deck controls of a side follow the active deck. LED feedback
-  via `[[outputs]]` in the mapping (`side1.deck1`, `side1.deck3`,
-  `side2.deck2`, `side2.deck4`). Keyboard actions exist for decks C/D (no
-  default keys).
-- **MCP:** every deck parameter accepts `"A"`–`"D"` or `0`–`3`;
-  `get_status` reports all four decks and `deck_count`.
+### Changed
+
+- Files longer than 2 hours are refused with a clear message (tracks are
+  kept in memory).
+- Updated `zip` (9.x) and `quick-xml` (0.42), which fixes the published
+  security advisories in both.
 
 ### Fixed
 
-- Sampler bank ZIP import only accepts plain file names (no drive letters,
-  `..` or absolute paths) and at most 200 MB per audio file.
-
-- **Sampler banks:** manager window (bank menu or Settings → Sampler) with new,
-  rename, duplicate, delete (with confirmation; at least one bank remains),
-  ZIP export with all used audio files and import; unreadable bank files are
-  listed instead of crashing. Drag a pad onto another pad to swap (Ctrl/Cmd
-  copies), right-click → “Copy to bank …”.
-- **Samples:** sample folders (default `<data>/samples`, more in the settings,
-  watched for changes), a “Samples” list in the library with duration,
-  beats/BPM, categories and use in banks, headphone preview, drag & drop onto
-  pads, relinking moved files in all banks, and a slot editor (start/end on the
-  waveform, fades, gain with normalise, beats) that never changes the file.
-- **Sample recording (loop recorder):** record from the master, a deck or the
-  audio input, 1–16 beats in the master tempo (quantized start, exact length)
-  or free; saved as FLAC in the sample folder and put on a slot as a synced
-  loop. “Take the loop from deck” can save the loop as its own file. MIDI/
-  keyboard action and MCP tools `sampler_banks`, `sampler_bank`,
-  `sampler_record`; the sample list is part of `sampler_status`.
-- **Sampler:** 16 slots in banks (2 pages of 8 pads) as a new pad mode in every
-  deck and as an optional bar above the library. One-shot, gate and loop modes,
-  loops synced to the master tempo with Signalsmith Stretch (up to 4 at once),
-  quantized loop starts on the next beat/bar, retrigger with a short fade. Load by
-  click, drag & drop (library track or file) or take the active loop of a deck.
-  Own mixer channel (volume, filter, PFL, meter, stop all), not on the crossfader,
-  included in recordings, FX units can be routed to it. Banks are TOML files that
-  reference the audio files. MIDI/keyboard actions, MCP tools `sampler_status`,
-  `sampler_trigger`, `sampler_stop`, `sampler_load`.
-- **Stem channels:** volume 0–100 % per stem (drag, mouse wheel, double-click
-  100 %), mute remembers the previous volume, a one-knob filter per stem
-  (low-pass/high-pass like the channel filter), and acapella/instrumental/drums
-  pads that restore the previous state on a second press. Stem controls reset
-  for each new track (can be switched off).
-- **Effects on single stems:** an FX unit can be routed to chosen stems of a
-  deck (right-click its A/B button), e.g. echo only on the vocals; the echo
-  rings out after the stem is muted.
-- **Key Shift and Key Sync:** move the key of a deck in semitones (−12 … +12)
-  independent of the tempo, via the new KEY pad mode (−3 … +3, reset, KEY SYNC),
-  the key chip in the deck header (click menu, mouse wheel) or MIDI/keyboard.
-  KEY SYNC picks the smallest shift that matches the other deck (harmonic or same
-  key, see settings); pressing again resets. Uses Signalsmith Stretch also without
-  keylock. Key shift resets for each new track (can be switched off).
-- **Played key everywhere:** deck header, waveform info, the “Matches deck A”
-  filter, the green key hints in the library and MCP use the key a deck actually
-  plays (analysed key + key shift + tempo without keylock); “≈” marks keys more
-  than 25 cent off. MCP: new tool `set_key`, `get_status` reports analysed and
-  played key and the key shift.
-- MIDI-learn targets for volume and filter of every stem, keyboard actions
-  “Stem … mute/on”, MCP `set_stems` with `filter` and filter values in
-  `get_status`.
+- **Settings from 0.3.0/0.4.0 load completely.** Their timecode settings
+  store two decks. The four-deck code before this release could not read
+  them and would have reset all settings. Decks C/D now get defaults. An
+  unreadable settings file is kept as `config-unreadable.toml` instead of
+  being overwritten.
+- Settings could not be saved when a timecode deck was switched off (TOML
+  has no “empty” list entries).
+- A decoder crash on a broken audio file no longer leaves the deck stuck on
+  “Loading …”. Empty files and overlong files get a clear message. A
+  cut-off file plays the part that is there.
+- Sampler bank ZIP import only accepts plain file names and at most 200 MB per
+  file.
 
 ## [0.4.0] - 2026-12-04
 
@@ -173,5 +125,6 @@ and filter, scrolling waveforms, BPM/beatgrid/key analysis, sync, hot cues,
 loops, effects, headphone cueing, MIDI learn, recording, timecode vinyl (DVS),
 DSP stem separation and Rekordbox/Traktor import.
 
-[Unreleased]: https://github.com/tezmanian/CrateDeck/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/tezmanian/CrateDeck/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/tezmanian/CrateDeck/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/tezmanian/CrateDeck/releases/tag/v0.4.0

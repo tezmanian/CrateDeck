@@ -103,6 +103,9 @@ pub struct Engine {
     rt_logged: bool,
     capture_rx: Option<Consumer<f32>>,
     input_capture: Option<output::CaptureInput>,
+    /// Callback counter at the last check and when it last moved.
+    watchdog: (u64, std::time::Instant),
+    lost: bool,
 }
 
 impl Engine {
@@ -131,6 +134,8 @@ impl Engine {
             rt_logged: false,
             capture_rx: None,
             input_capture: None,
+            watchdog: (0, std::time::Instant::now()),
+            lost: false,
         };
         let _ = e.restart(cfg, silent);
         e
@@ -144,6 +149,12 @@ impl Engine {
         }
         // Stop the old stream first (drops the old core on this thread).
         self.output = None;
+        self.shared.master.device_lost.set(false);
+        self.lost = false;
+        self.watchdog = (
+            self.shared.master.callbacks.get(),
+            std::time::Instant::now(),
+        );
         let mixer = &self.shared.mixer;
         mixer.master_channel.set(cfg.master_channel);
         mixer.cue_channel.set(cfg.cue_channel.unwrap_or(u32::MAX));
@@ -302,9 +313,40 @@ impl Engine {
         &self.recorder
     }
 
+    /// The output device is gone (the driver said so, or the callbacks
+    /// stopped for more than two seconds). The application keeps running;
+    /// [`Engine::restart`] connects again.
+    pub fn device_lost(&self) -> bool {
+        self.lost
+    }
+
+    fn check_device(&mut self) {
+        if self.lost {
+            return;
+        }
+        let is_device = self.output.as_ref().is_some_and(|o| !o.is_null());
+        let n = self.shared.master.callbacks.get();
+        if n != self.watchdog.0 {
+            self.watchdog = (n, std::time::Instant::now());
+        }
+        let stalled = is_device && self.watchdog.1.elapsed() > std::time::Duration::from_secs(2);
+        if self.shared.master.device_lost.get() || stalled {
+            self.lost = true;
+            tracing::error!(
+                "Audiogerät nicht mehr verfügbar ({})",
+                if stalled {
+                    "keine Callbacks mehr"
+                } else {
+                    "vom Treiber gemeldet"
+                }
+            );
+        }
+    }
+
     /// Call regularly from the GUI thread: frees returned track buffers and
     /// logs glitches detected by the audio thread.
     pub fn maintenance(&mut self) {
+        self.check_device();
         if !self.rt_logged && self.shared.master.rt_priority.get() {
             self.rt_logged = true;
             tracing::info!("Audio-Thread läuft mit Echtzeit-Priorität");

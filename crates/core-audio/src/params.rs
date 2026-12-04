@@ -332,6 +332,8 @@ pub struct MasterStatus {
     pub rt_priority: Flag,
     /// Frames recorded.
     pub rec_frames: AtomicU64Cell,
+    /// The driver reported that the output device is gone.
+    pub device_lost: Flag,
 }
 
 /// Everything shared between the threads, behind one `Arc`.

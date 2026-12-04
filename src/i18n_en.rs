@@ -499,4 +499,12 @@ pub const EN: &[(&str, &str)] = &[
     ("zurückführen", "return"),
     ("ÜBERGANG JETZT", "TRANSITION NOW"),
     ("Übergang:", "Transition:"),
+    ("Audiogerät getrennt – Gerät anschließen und oben auf „neu verbinden“ klicken", "Audio device disconnected – plug it in and click “reconnect” at the top"),
+    ("Audiogerät getrennt – neu verbinden", "Audio device disconnected – reconnect"),
+    ("Audiogerät wieder verbunden", "Audio device connected again"),
+    ("Beim letzten Mal ist CrateDeck abgestürzt. Ursache und Ablauf stehen in dieser Logdatei – bitte bei einer Fehlermeldung mitschicken:", "CrateDeck crashed last time. Cause and details are in this log file – please attach it to a bug report:"),
+    ("CrateDeck wurde unerwartet beendet", "CrateDeck quit unexpectedly"),
+    ("Das Ausgabegerät ist nicht mehr erreichbar. Klicken, um es (oder das Standardgerät) neu zu öffnen.", "The output device is no longer reachable. Click to open it (or the default device) again."),
+    ("OK", "OK"),
+    ("Pfad kopieren", "Copy path"),
 ];

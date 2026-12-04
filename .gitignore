@@ -6,6 +6,7 @@
 !/shots/now.png
 !/shots/four-decks.png
 !/shots/automix.png
+!/shots/sampler.png
 
 # AI models are downloaded at runtime into the user data folder – never commit them
 *.onnx

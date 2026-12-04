@@ -157,10 +157,23 @@ impl AppConfig {
 
     /// Load settings (defaults if missing or broken).
     pub fn load() -> Self {
-        let mut cfg: AppConfig = std::fs::read_to_string(Self::path())
-            .ok()
-            .and_then(|t| toml::from_str(&t).ok())
-            .unwrap_or_default();
+        let path = Self::path();
+        let mut cfg: AppConfig = match std::fs::read_to_string(&path) {
+            Ok(t) => match toml::from_str(&t) {
+                Ok(c) => c,
+                Err(e) => {
+                    // Never lose settings silently: keep the unreadable file.
+                    let keep = path.with_file_name("config-unreadable.toml");
+                    let _ = std::fs::copy(&path, &keep);
+                    tracing::error!(
+                        "Einstellungen nicht lesbar ({e}) – Standardwerte, Kopie in {}",
+                        keep.display()
+                    );
+                    AppConfig::default()
+                }
+            },
+            Err(_) => AppConfig::default(),
+        };
         // Add shortcuts introduced by newer versions.
         for (k, v) in default_shortcuts() {
             cfg.shortcuts.entry(k).or_insert(v);
@@ -199,6 +212,61 @@ impl AppConfig {
 #[cfg(test)]
 mod deck_count_tests {
     use super::*;
+
+    /// Settings written by the real code of 0.3.0 / 0.4.0 (two decks).
+    fn check_old(text: &str) {
+        let c: AppConfig = toml::from_str(text).expect("old settings parse (nothing falls back)");
+        assert!((c.pitch_range - 0.16).abs() < 1e-6);
+        assert!(c.keylock_default);
+        assert_eq!(c.bpm_min, 85.0);
+        assert_eq!(c.midi_device.as_deref(), Some("Fixture Controller"));
+        assert_eq!(c.record_dir, Some(PathBuf::from("D:/Aufnahmen")));
+        assert_eq!(c.ui_zoom, 1.25);
+        assert_eq!(c.waveform_seconds, 12.0);
+        assert_eq!(c.auto_gain_target, -9.0);
+        assert!(!c.camelot);
+        assert!(c.mcp_enabled);
+        assert_eq!(c.mcp_port, 4711);
+        assert_eq!(c.language, Some(crate::i18n::Lang::En));
+        assert_eq!(
+            c.waveform_style,
+            crate::ui::wave_style::WaveformStyle::Spectral
+        );
+        assert_eq!(
+            c.shortcuts.get("deck1.play").map(String::as_str),
+            Some("Space")
+        );
+        assert_eq!(c.audio.buffer_frames, Some(256));
+        // Timecode of two decks: kept, decks C/D get their defaults.
+        assert!(c.timecode.enabled && c.timecode.rpm45);
+        assert_eq!(c.timecode.channels, [Some(0), Some(2), Some(4), Some(6)]);
+        assert_eq!(c.timecode.invert, [false; 4]);
+        // Newer settings have their defaults.
+        assert_eq!(c.decks(), 2);
+        assert_eq!(c.automix, crate::automix::AutomixConfig::default());
+        // And it can be written again and read back.
+        let again: AppConfig = toml::from_str(&toml::to_string_pretty(&c).unwrap()).unwrap();
+        assert_eq!(again.timecode, c.timecode);
+    }
+
+    #[test]
+    fn settings_from_0_3_0_load_without_loss() {
+        check_old(include_str!("../tests/fixtures/v0.3.0/config.toml"));
+    }
+
+    #[test]
+    fn settings_from_0_4_0_load_without_loss() {
+        check_old(include_str!("../tests/fixtures/v0.4.0/config.toml"));
+    }
+
+    #[test]
+    fn a_timecode_channel_switched_off_can_be_saved() {
+        let mut c = AppConfig::default();
+        c.timecode.channels[1] = None;
+        let text = toml::to_string_pretty(&c).expect("saves (no none in TOML arrays)");
+        let back: AppConfig = toml::from_str(&text).unwrap();
+        assert_eq!(back.timecode.channels, [Some(0), None, Some(4), Some(6)]);
+    }
 
     #[test]
     fn old_config_without_deck_count_uses_two_decks() {

@@ -172,6 +172,8 @@ struct Screenshot {
     path: PathBuf,
     frames: u32,
     requested: bool,
+    started: Instant,
+    requested_at: u32,
 }
 
 /// The CrateDeck application.
@@ -243,6 +245,10 @@ pub struct CrateDeckApp {
     pub capture: crate::sample_rec::CaptureUi,
     /// Automix queue and state.
     pub automix: crate::automix::Automix,
+    /// The loss of the audio device was already announced.
+    pub audio_lost_reported: bool,
+    /// The last run crashed: notice with the log path (closed by the user).
+    pub crash_notice: Option<crate::crash::CrashNotice>,
 }
 
 impl CrateDeckApp {
@@ -325,6 +331,8 @@ impl CrateDeckApp {
                 path,
                 frames: 0,
                 requested: false,
+                started: Instant::now(),
+                requested_at: 0,
             }),
             keymap: Vec::new(),
             held: HashSet::new(),
@@ -348,6 +356,12 @@ impl CrateDeckApp {
             },
             model_downloads: Default::default(),
             automix: Default::default(),
+            audio_lost_reported: false,
+            crash_notice: if demo_mode {
+                None
+            } else {
+                crate::crash::notice()
+            },
         };
         app.apply_mixer_settings();
         app.automix_apply_settings();
@@ -386,6 +400,10 @@ impl CrateDeckApp {
             }
             app.samples.index = crate::samples::SampleIndex::load();
             app.samples_restart();
+        }
+        // QA: CRATEDECK_PANIC_TEST=1 crashes on purpose (checks the crash notice).
+        if std::env::var_os("CRATEDECK_PANIC_TEST").is_some() && !demo_mode {
+            panic!("CRATEDECK_PANIC_TEST: absichtlicher Absturz zum Testen");
         }
         app
     }
@@ -589,6 +607,36 @@ impl CrateDeckApp {
         st.track_id.set(info.id);
         let d = &mut self.decks[deck];
         d.saved_cues = Some((cue, hot.map(|h| h.unwrap_or(-1.0))));
+    }
+
+    /// Open the audio output again (after the device was unplugged). Loaded
+    /// tracks stay and keep their positions; playback does not restart by
+    /// itself.
+    pub fn reconnect_audio(&mut self, ctx: &egui::Context) {
+        let pos: Vec<f64> = (0..NUM_DECKS)
+            .map(|d| self.engine.shared.deck_status[d].position.get())
+            .collect();
+        let r = self.engine.restart(&self.cfg.audio, self.demo_mode);
+        self.reload_decks_after_restart(ctx);
+        for (d, p) in pos.into_iter().enumerate() {
+            if self.decks[d].loaded.is_some() {
+                self.engine.send(Command::Seek {
+                    deck: d,
+                    seconds: p,
+                });
+            }
+        }
+        self.audio_lost_reported = false;
+        match r {
+            Ok(()) => self.set_status(tr("Audiogerät wieder verbunden"), false),
+            Err(e) => self.set_status(
+                tf!(
+                    "Audiogerät nicht verfügbar ({e}) – CrateDeck läuft stumm weiter",
+                    "Audio device not available ({e}) – CrateDeck keeps running muted"
+                ),
+                true,
+            ),
+        }
     }
 
     /// Re-send the loaded tracks after the audio stream was rebuilt.
@@ -1737,6 +1785,30 @@ impl CrateDeckApp {
             deck: 1,
             beats: 8.0,
         });
+        // CRATEDECK_SOAK_SECS: Automix over generated demo files (with stems,
+        // echo-out and a running sampler loop) for a memory soak.
+        if std::env::var("CRATEDECK_SOAK_SECS").is_ok() {
+            let dir = std::env::temp_dir().join("cratedeck-soak");
+            if let Ok(paths) = crate::demo::write_demo_files(&dir) {
+                let ids: Vec<TrackId> = paths
+                    .iter()
+                    .filter_map(|p| self.library.add_file(p).ok())
+                    .collect();
+                self.cfg.auto_stems = true;
+                self.cfg.automix.end_mode = crate::automix::EndMode::Repeat;
+                self.cfg.automix.beats = 16;
+                self.cfg.automix.echo_out = true;
+                self.engine.send(Command::Pause(1));
+                let slot = &self.engine.shared.sampler.slots[2];
+                slot.mode.set(core_audio::params::SampleMode::Loop as u32);
+                slot.sync.set(true);
+                slot.beats.set(4.0);
+                self.engine.send(Command::SamplerTrigger(2));
+                self.automix_add(&ids, false);
+                self.automix.show = true;
+                self.automix_start();
+            }
+        }
         // CRATEDECK_SHOT_AUTOMIX=1: Automix running with a queue (UI checks).
         if std::env::var("CRATEDECK_SHOT_AUTOMIX").is_ok() {
             let loaded: Vec<TrackId> = (0..NUM_DECKS)
@@ -1798,11 +1870,28 @@ impl CrateDeckApp {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(120);
-        if s.frames >= wait && !s.requested {
+        // CRATEDECK_SOAK_SECS: long-running check (Automix soak), screenshot at the end.
+        let soak = std::env::var("CRATEDECK_SOAK_SECS")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok());
+        let due = match soak {
+            Some(t) => s.started.elapsed().as_secs_f64() >= t,
+            None => s.frames >= wait,
+        };
+        // A minimised window has a 0×0 framebuffer (egui_glow panics on a
+        // screenshot then): restore it and wait.
+        if due
+            && ctx.input(|i| i.viewport().minimized == Some(true) || i.screen_rect().width() < 1.0)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            return;
+        }
+        if due && !s.requested {
             s.requested = true;
+            s.requested_at = s.frames;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
         }
-        if s.frames > wait + 480 {
+        if s.requested && s.frames > s.requested_at + 480 {
             tracing::error!("Bildschirmfoto: keine Antwort vom Renderer");
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -1861,6 +1950,13 @@ impl eframe::App for CrateDeckApp {
         let dt = now.duration_since(self.last_frame).as_secs_f64().min(0.5);
         self.last_frame = now;
         self.engine.maintenance();
+        if self.engine.device_lost() && !self.audio_lost_reported {
+            self.audio_lost_reported = true;
+            self.set_status(
+                tr("Audiogerät getrennt – Gerät anschließen und oben auf „neu verbinden“ klicken"),
+                true,
+            );
+        }
         self.drain_workers(ctx);
         self.drain_midi_ui(ctx);
         self.drain_mcp(ctx);

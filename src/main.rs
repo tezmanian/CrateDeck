@@ -24,6 +24,7 @@ mod app;
 mod automix;
 mod config;
 mod control;
+mod crash;
 mod demo;
 mod grid_edit;
 mod i18n_en;
@@ -155,8 +156,13 @@ fn main() {
         return;
     }
     let migrated = migrate::run();
+    crash::check_previous_run();
     init_logging();
+    crash::install_hook();
     let screenshot = parse_args();
+    if screenshot.is_some() {
+        crash::disable_marker();
+    }
     tracing::info!("{} {} startet", config::APP_NAME, env!("CARGO_PKG_VERSION"));
     migrate::log(&migrated);
     // Renderer choice: on Windows the OpenGL path presents frames evenly at

@@ -114,6 +114,7 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
     sampler_extra::banks_window(app, ctx);
     sampler_extra::editor_window(app, ctx);
     about_window(app, ctx);
+    crash_window(app, ctx);
     drag_preview(app, ctx);
 }
 
@@ -294,6 +295,25 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             }
             ui.add_space(6.0);
             automix_ui::header(app, ui);
+            if app.engine.device_lost() {
+                ui.add_space(6.0);
+                if widgets::dj_button(
+                    ui,
+                    tr("Audiogerät getrennt – neu verbinden"),
+                    vec2(250.0, 22.0),
+                    widgets::ButtonStyle {
+                        color: theme::RED,
+                        active: true,
+                        text_size: 11.0,
+                    },
+                )
+                .on_hover_text(tr("Das Ausgabegerät ist nicht mehr erreichbar. Klicken, um es (oder das Standardgerät) neu zu öffnen."))
+                .clicked()
+                {
+                    let ctx = ui.ctx().clone();
+                    app.reconnect_audio(&ctx);
+                }
+            }
         });
     });
 }
@@ -599,6 +619,39 @@ fn drag_preview(app: &CrateDeckApp, ctx: &egui::Context) {
                 );
             });
         });
+}
+
+/// Notice after a crash of the last run, with the path of the log.
+fn crash_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
+    let Some(n) = app.crash_notice.clone() else {
+        return;
+    };
+    let mut close = false;
+    egui::Window::new(tr("CrateDeck wurde unerwartet beendet"))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .show(ctx, |ui| {
+            ui.label(tr(
+                "Beim letzten Mal ist CrateDeck abgestürzt. Ursache und Ablauf stehen in dieser Logdatei – bitte bei einer Fehlermeldung mitschicken:",
+            ));
+            ui.add_space(4.0);
+            let path = n.log.display().to_string();
+            ui.add(egui::Label::new(RichText::new(&path).monospace()).selectable(true));
+            ui.label(RichText::new(&n.message).size(11.0).color(theme::TEXT_DIM));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.button(tr("Pfad kopieren")).clicked() {
+                    ui.ctx().copy_text(path.clone());
+                }
+                if ui.button(tr("OK")).clicked() {
+                    close = true;
+                }
+            });
+        });
+    if close {
+        app.crash_notice = None;
+    }
 }
 
 fn about_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
