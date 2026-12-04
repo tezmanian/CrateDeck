@@ -11,7 +11,7 @@
 - [ ] New UI texts use `tr(...)` / `tf!(...)` and have an English entry in `src/i18n_en.rs`
 - [ ] New dependencies: `cargo deny --workspace check licenses` passes; library crates in `crates/` stay free of GPL code
 - [ ] `CHANGELOG.md` (*Unreleased*) updated for user-visible changes
-- [ ] README.md / README.en.md updated if documented behaviour changed
+- [ ] README.md / README.de.md updated if documented behaviour changed
 
 ## Tested on
 

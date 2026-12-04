@@ -12,7 +12,7 @@ are all welcome. Issues and pull requests may be written in English or German.
 ## Building
 
 See the build instructions for Windows, macOS and Linux in
-[README.en.md](README.en.md#building) (German: [README.md](README.md#bauen)).
+[README.md](README.md#building) (German: [README.de.md](README.de.md#bauen)).
 In short: Rust stable ≥ 1.88, on Windows the MSVC toolchain with the Visual
 Studio Build Tools, on Linux the packages listed in the README.
 

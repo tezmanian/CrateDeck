@@ -58,7 +58,7 @@ jobs:
           $name = "CrateDeck-${{ needs.meta.outputs.version }}-windows-x64"
           New-Item -ItemType Directory -Force $name | Out-Null
           Copy-Item target/release/cratedeck.exe $name/
-          Copy-Item README.md, README.en.md, LICENSE, CHANGELOG.md, THIRD_PARTY.md $name/
+          Copy-Item README.md, README.de.md, LICENSE, CHANGELOG.md, THIRD_PARTY.md $name/
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path $name -DestinationPath "dist/$name.zip"
       - uses: actions/upload-artifact@v4
@@ -92,7 +92,7 @@ jobs:
           mkdir -p "dmg/$name" dist
           cp -R target/release/CrateDeck.app "dmg/$name/"
           ln -s /Applications "dmg/$name/Applications"
-          cp README.md README.en.md LICENSE CHANGELOG.md THIRD_PARTY.md "dmg/$name/"
+          cp README.md README.de.md LICENSE CHANGELOG.md THIRD_PARTY.md "dmg/$name/"
           hdiutil create -volname "CrateDeck" -srcfolder "dmg/$name" -ov -format UDZO "dist/$name.dmg"
       - uses: actions/upload-artifact@v4
         with:
@@ -125,7 +125,7 @@ jobs:
           cp packaging/linux/cratedeck.desktop packaging/linux/install.sh "$name/"
           chmod +x "$name/install.sh" "$name/cratedeck"
           cp assets/branding/png/cratedeck-icon-*.png assets/branding/cratedeck-icon.svg "$name/icons/"
-          cp README.md README.en.md LICENSE CHANGELOG.md THIRD_PARTY.md "$name/"
+          cp README.md README.de.md LICENSE CHANGELOG.md THIRD_PARTY.md "$name/"
           tar -czf "dist/$name.tar.gz" "$name"
       # AppImage: best effort, the tar.gz above is the main Linux package.
       - name: AppImage (linuxdeploy)

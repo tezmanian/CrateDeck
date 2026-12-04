@@ -66,5 +66,5 @@ and filter, scrolling waveforms, BPM/beatgrid/key analysis, sync, hot cues,
 loops, effects, headphone cueing, MIDI learn, recording, timecode vinyl (DVS),
 DSP stem separation and Rekordbox/Traktor import.
 
-[Unreleased]: https://github.com/OWNER/cratedeck/compare/v0.4.0...HEAD
-[0.4.0]: https://github.com/OWNER/cratedeck/releases/tag/v0.4.0
+[Unreleased]: https://github.com/tezmanian/CrateDeck/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/tezmanian/CrateDeck/releases/tag/v0.4.0
