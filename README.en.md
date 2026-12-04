@@ -1,0 +1,215 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/cratedeck-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/cratedeck-logo-light.svg">
+    <img alt="CrateDeck" src="assets/branding/cratedeck-logo-dark.svg" height="72">
+  </picture>
+</p>
+
+<p align="center"><a href="README.md">Deutsch</a> · <b>English</b></p>
+
+# CrateDeck
+
+> Formerly “RustDeck”. On first start CrateDeck takes over the settings, the
+> library (`library.redb`), the stem cache and the AI models from the old
+> `RustDeck` folder (as a copy – the old folder is kept and can be deleted
+> afterwards). The log (`cratedeck.log`) records the migration.
+
+Cross-platform DJ software (Windows, macOS, Linux) written in Rust – two decks,
+a mixer with 3-band EQ and filter, GPU-rendered waveforms, automatic BPM,
+beatgrid and key detection, sync, hot cues, loops, effects, headphone cueing,
+MIDI learn, recording and a searchable music library. The interface is
+available in **German and English**.
+
+![Layout](shots/now.png)
+
+## Features
+
+| Phase | Content | Status |
+|------|--------|--------|
+| 1 – MVP | 2 decks, drag & drop from the library, play/pause, CDJ-style cue, click-to-seek in the waveforms, pitch ±8/16/50 % with keylock, mixer (gain, 3-band EQ with kill, channel faders, crossfader with curve, master, peak meters), BPM + beatgrid, SYNC (tempo + phase), scrolling 3-band waveform + overview, library (folder import, table, sorting, instant search), audio device settings | ✅ |
+| 2 – Performance | 8 coloured hot cues per deck (saved), auto loop 1/32–32, loop in/out, ½/2×, beat jump, headphone PFL with cue/master mix (separate channel pair or split mode), keys in Camelot with harmonic-mixing colours, playlists, crates, history | ✅ |
+| 3 – Effects & controllers | 2 FX units (filter, beat-synced echo, reverb, flanger, phaser, bitcrusher), sweep filter per channel, MIDI learn + saveable mappings (TOML), recording to WAV/FLAC | ✅ |
+| 4 – Extensions | Import of Rekordbox XML / Traktor NML (incl. cues, beatgrid, playlists) | ✅ |
+| | Timecode vinyl (DVS), relative mode: 1 kHz / 2 kHz / 1.3 kHz carrier, 33/45 rpm, scratching, reverse, needle-lift detection (*Settings → Timecode*, VINYL button per deck) | ✅ |
+| | Timecode absolute mode (needle position = track position) | open |
+| | Up to 4 decks | prepared (`NUM_DECKS` in `core-audio`), UI shows 2 |
+| | Sampler with pads | open |
+| | Stem separation (vocals, drums, bass, melody + acapella/instrumental) – DSP method without a model, plus AI (Demucs) via ONNX Runtime, see below | ✅ |
+| | Interface languages German / English | ✅ |
+
+## Building
+
+Requirement: **Rust stable ≥ 1.88** (`rustup`, <https://rustup.rs>).
+
+```sh
+cargo build --release        # build the program
+cargo run --release          # start it
+cargo test --workspace       # all unit tests (DSP, analysis, library, MIDI, translations …)
+cargo clippy --workspace --all-targets   # no warnings
+cargo fmt --all
+```
+
+`cratedeck --screenshot image.png` starts with demo content, renders ~120 frames,
+saves a screenshot and exits. `CRATEDECK_LANG=en` (or `de`) forces the interface
+language, e.g. for screenshots.
+
+### Windows
+
+* **Required:** toolchain `stable-x86_64-pc-windows-msvc` with the
+  “Visual Studio Build Tools” (C++ workload). ONNX Runtime (AI stems) is
+  downloaded automatically as a prebuilt library on the first build and linked statically.
+* The GNU toolchain is no longer sufficient for the AI stems (there is no prebuilt
+  ONNX Runtime for it).
+* Audio driver: **WASAPI** is always included.
+* **ASIO** (lowest latency with pro audio interfaces):
+  1. download and unpack the ASIO SDK from Steinberg,
+  2. set the environment variable `CPAL_ASIO_DIR` to the SDK folder,
+  3. install LLVM/Clang (for `bindgen`, set `LIBCLANG_PATH`),
+  4. `cargo build --release --features asio`.
+  “ASIO” then appears under *Settings → Audio → Driver*.
+* Icon, product name and description are embedded into `cratedeck.exe` by
+  `build.rs` (crate `winresource`).
+
+### macOS
+
+```sh
+xcode-select --install       # Command Line Tools
+cargo build --release
+```
+
+Audio via **CoreAudio**. macOS may ask for permission on the first MIDI access.
+App bundle `CrateDeck.app` (icon `cratedeck.icns`, bundle ID
+`org.cratedeck.CrateDeck`): `packaging/macos/make-app.sh` or `cargo bundle --release`.
+
+### Linux
+
+Required packages (Debian/Ubuntu):
+
+```sh
+sudo apt install build-essential pkg-config libasound2-dev libudev-dev \
+    libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+    libgl1-mesa-dev libvulkan1 libdbus-1-dev
+cargo build --release
+```
+
+Fedora: `alsa-lib-devel systemd-devel libxkbcommon-devel wayland-devel libX11-devel`.
+Audio via **ALSA** (PipeWire/PulseAudio through their ALSA plugin). **JACK**:
+install `libjack-jackd2-dev` and run `cargo build --release --features jack`.
+
+Installation with a menu entry and icons (`share/applications/cratedeck.desktop`,
+`share/icons/hicolor/<size>/apps/cratedeck.png`): `packaging/linux/install.sh [PREFIX]`
+(default `~/.local`).
+
+## Usage (short version)
+
+* **Language:** German or English under *View → Language* or at the top of the
+  *Settings*; “System language” follows the operating system (default).
+* **Loading music:** *File → Import folder* or drop folders/files into the window.
+  New files in imported folders are picked up automatically.
+  No music of your own yet: *File → Create demo tracks*.
+* **Track onto a deck:** drag it from the table onto a deck or waveform,
+  double-click (free deck) or use the right-click menu.
+* **CUE (CDJ behaviour):** paused → sets the cue point; held on the cue point
+  → preview, releasing jumps back; during playback → back to the cue and stop;
+  hold CUE + PLAY → keeps playing.
+* **Hot cues:** an empty pad sets, a set pad jumps; right-click/Shift deletes.
+* **SYNC:** matches tempo and beat phase to the playing deck (stays locked).
+* **Keyboard:** all main functions, freely assignable under *Settings → Keyboard*.
+  Defaults: deck A `Q` cue, `W` play, `E` sync, `1–8` hot cues; deck B `I` cue,
+  `O` play, `P` sync, `Shift+1–8`; `Shift+←/→` loads the selected track,
+  `Ctrl+F` search, `Ctrl+R` record.
+* **MIDI:** *Settings → MIDI*: choose a controller, click “Learn” next to a
+  function and move the control. Mappings are saved as TOML
+  (`<config>/CrateDeck/midi/mapping.toml`) and can be exported/loaded.
+
+## Stem separation (DSP and AI)
+
+* **Live (DSP):** after loading, each deck separates vocals, drums, bass and melody
+  within a few seconds – no model needed, on every platform.
+* **AI (Demucs v4 via ONNX Runtime / `ort`):** download a model from Hugging Face under
+  *Settings → Components*
+  ([smank/htdemucs-onnx](https://huggingface.co/smank/htdemucs-onnx), MIT):
+  *HTDemucs* (304 MB) or *HTDemucs FT* (811 MB, best quality). The files are stored in
+  the user data folder (`<data>/CrateDeck/Models`), not in the project, and are verified
+  with SHA-256.
+* **Precompute:** right-click a track/playlist → *Precompute stems*, or the whole
+  collection in the settings. Results are stored losslessly (FLAC) in
+  `<data>/CrateDeck/Stems` and are used instantly when loading; without saved stems
+  the deck separates live (DSP, optionally AI).
+* Test with the real model: `cargo test --release ai_stems -- --ignored --nocapture`.
+
+## MCP server (AI assistants)
+
+CrateDeck contains an MCP server (Model Context Protocol). Enable it under
+*Settings → MCP*; it only listens on `127.0.0.1` (default port 7381).
+
+* **Claude Code:** `claude mcp add --transport http cratedeck http://127.0.0.1:7381/mcp`
+* **Clients that start a program** (e.g. Claude Desktop):
+  `{"mcpServers":{"cratedeck":{"command":"<path>/cratedeck(.exe)","args":["--mcp-stdio"]}}}`
+  – `--mcp-stdio` forwards to the running app.
+
+Tools: `get_status`, `search_library`, `list_playlists`, `get_playlist`,
+`load_track`, `deck_control` (play/pause/cue/sync/keylock/pfl/eject), `seek`,
+`set_tempo`, `hot_cue`, `loop`, `beat_jump`, `set_channel` (fader, gain, EQ,
+filter), `set_master` (crossfader, master, headphones), `set_effect`,
+`recording`, `suggest_next_tracks` (harmonic + tempo match).
+
+The tools run on the GUI thread between two frames; the audio thread is not
+touched (commands go through the lock-free queue, as for keyboard/MIDI).
+
+## Architecture
+
+```
+app/                     Cargo workspace (root = GUI crate “cratedeck”)
+├── src/                 GUI + application logic (eframe/egui, wgpu)
+│   ├── i18n.rs          interface languages (tr / tf!), i18n_en.rs = English table
+├── crates/core-audio    engine: decks, mixer, EQ, filter, effects, keylock, recorder, cpal
+├── crates/analysis      BPM/beatgrid (spectral flux + autocorrelation), key (chroma + Krumhansl), waveforms
+├── crates/library       database, import (lofty), search, playlists/crates/history, Rekordbox/Traktor
+├── crates/midi          midir, message parser, mappings, MIDI learn
+└── vendor/webbrowser    small stand-in crate
+```
+
+**Translations:** German is the source language in the code. Plain texts go
+through `tr("…")` and are looked up in `src/i18n_en.rs`; texts with values use
+`tf!("German {x}", "English {x}")`. A unit test scans the sources and fails for
+any `tr` text without an English entry.
+
+**Real-time rules in the audio callback** (`core-audio/src/engine.rs`):
+no allocation (all buffers are created at start), no locks (commands through
+`rtrb` ring buffers, controls as atomics), no I/O, no logging (dropout/overload
+counters are published as atomics and logged by the GUI thread), no freeing of
+memory (replaced track buffers go back to the GUI thread through a second ring buffer).
+
+**Deliberate deviations from the suggested stack**
+
+| Suggestion | Implemented | Reason |
+|-----------|-----------|-------|
+| Decoder thread fills a ring buffer | Loader thread decodes the whole track into RAM (`Arc<TrackBuffer>`) | Instant jumps for hot cues, loops, beat jumps and sync without reload latency; the callback only reads memory. The big DJ programs work this way too. |
+| `signalsmith-stretch` | Signalsmith Stretch (MIT) through a small own binding in `crates/stretch` (cc, without bindgen/LLVM), latency compensated by reading ahead; own pitch shifter as a light fallback (setting “High-quality keylock”) | The ready-made crate needs libclang for bindgen; the own binding builds with any C++ compiler. |
+| `rusqlite` (SQLite) | `redb` (embedded, transactional pure-Rust database) + in-memory index | Builds without a C compiler on every platform; search/sorting run in memory anyway (50,000 tracks in milliseconds, test `large_collection_search_is_fast`). |
+| `aubio` | own analysis | No C dependency, tested with synthetic signals. |
+
+More details are in the doc comments of the modules (`cargo doc --open`).
+
+## Files
+
+* Library: `<data>/CrateDeck/library.redb`, log: `<data>/CrateDeck/cratedeck.log`
+  (audio dropouts are logged there as `WARN`)
+* Settings: `<config>/CrateDeck/config.toml` (including `language`)
+* Recordings: `<music>/CrateDeck Aufnahmen/`
+
+`<data>`/`<config>` are `%APPDATA%` on Windows, `~/Library/Application Support`
+on macOS, and `~/.local/share` or `~/.config` on Linux.
+
+## Further components
+
+* **Real-time priority:** audio output, timecode input and the fallback output run with
+  real-time priority (`audio_thread_priority`: MMCSS “Pro Audio” on Windows,
+  Mach time constraint on macOS, RTKit/SCHED_FIFO on Linux).
+* **Auto-gain:** the background analysis measures each track's loudness according to
+  EBU R128 (`ebur128`). When loading, the deck sets the gain to *target − loudness*
+  (default −11 LUFS, ±12 dB) – adjustable under *Settings → Library*. The gain knob
+  shows the values in its tooltip.
+* **realfft:** BPM and key analysis and the DSP stems use real-valued FFTs (half the work).

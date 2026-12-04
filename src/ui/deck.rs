@@ -8,6 +8,7 @@
 //! * a 2×4 pad grid with mode switches: Hot Cues, Loop, Stems, Beatjump
 //! * stems as four mini channels (meter + mute) with a source badge
 
+use crate::i18n::tr;
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, FontId, Layout, Rect, RichText, Sense, Stroke,
     StrokeKind,
@@ -93,15 +94,18 @@ pub fn beats_label(b: f64) -> String {
 /// Badge text + colour for the stems of a deck ("KI · vorberechnet" …).
 pub fn stem_badge(source: Option<&str>, progress: Option<f32>) -> Option<(String, Color32)> {
     if let Some(p) = progress {
-        return Some((format!("berechnet … {:.0} %", p * 100.0), theme::CUE));
+        return Some((
+            tf!("berechnet … {:.0} %", "computing … {:.0} %", p * 100.0),
+            theme::CUE,
+        ));
     }
     let s = source?;
     let ki = s.starts_with("KI");
     let pre = s.contains("gespeichert");
     let txt = format!(
         "{} · {}",
-        if ki { "KI" } else { "DSP" },
-        if pre { "vorberechnet" } else { "live" }
+        if ki { tr("KI") } else { "DSP" },
+        if pre { tr("vorberechnet") } else { "live" }
     );
     Some((txt, if ki { AI_PINK } else { theme::TEXT_DIM }))
 }
@@ -223,9 +227,9 @@ impl DeckView {
                             let msg = app.decks[d]
                                 .loading
                                 .clone()
-                                .map(|l| format!("Lade {l} …"))
+                                .map(|l| tf!("Lade {l} …", "Loading {l} …"))
                                 .unwrap_or_else(|| {
-                                    "Kein Track – aus der Bibliothek hierher ziehen".into()
+                                    tr("Kein Track – aus der Bibliothek hierher ziehen").into()
                                 });
                             let mut job = egui::text::LayoutJob::default();
                             job.append(
@@ -288,7 +292,9 @@ impl DeckView {
                                 )
                             })
                             .response
-                            .on_hover_text("Tonart – grün: harmonisch passend zum anderen Deck");
+                            .on_hover_text(tr(
+                                "Tonart – grün: harmonisch passend zum anderen Deck",
+                            ));
                     }
                 }
             });
@@ -351,7 +357,7 @@ impl DeckView {
                 ui.painter().rect_filled(br, 2.0, fill);
             }
             if st.leader.get() {
-                ui.label(RichText::new("MASTER").size(10.5).strong().color(color));
+                ui.label(RichText::new(tr("MASTER")).size(10.5).strong().color(color));
             }
         });
     }
@@ -406,14 +412,14 @@ fn transport(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
             ui.spacing_mut().item_spacing.y = 2.0;
             let sync = st.sync.get();
             if widgets::dj_button(ui, "SYNC", vec2(bw, 21.0), small(color, sync))
-                .on_hover_text("Tempo und Phase an das andere Deck angleichen")
+                .on_hover_text(tr("Tempo und Phase an das andere Deck angleichen"))
                 .clicked()
             {
                 app.engine.send(Command::SetSync { deck: d, on: !sync });
             }
             let kl = p.keylock.get();
             if widgets::dj_button(ui, "KEYLOCK", vec2(bw, 21.0), small(theme::CUE, kl))
-                .on_hover_text("Tonhöhe bei Tempoänderung beibehalten")
+                .on_hover_text(tr("Tonhöhe bei Tempoänderung beibehalten"))
                 .clicked()
             {
                 p.keylock.toggle();
@@ -423,7 +429,7 @@ fn transport(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
             ui.spacing_mut().item_spacing.y = 2.0;
             let pfl = p.pfl.get();
             if widgets::dj_button(ui, "🎧 CUE", vec2(bw, 21.0), small(theme::CUE, pfl))
-                .on_hover_text("Im Kopfhörer vorhören")
+                .on_hover_text(tr("Im Kopfhörer vorhören"))
                 .clicked()
             {
                 p.pfl.toggle();
@@ -432,7 +438,7 @@ fn transport(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                 .clicked()
             {
                 if st.playing.get() {
-                    app.set_status("Deck spielt – zum Auswerfen erst stoppen", true);
+                    app.set_status(tr("Deck spielt – zum Auswerfen erst stoppen"), true);
                 } else {
                     app.engine.send(Command::Eject(d));
                     app.decks[d].loaded = None;
@@ -530,7 +536,7 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             app.hot_colors[d][i],
                             set,
                         )
-                        .on_hover_text("Klick: setzen/springen · Rechtsklick: löschen");
+                        .on_hover_text(tr("Klick: setzen/springen · Rechtsklick: löschen"));
                         let shift = ui.input(|inp| inp.modifiers.shift);
                         if r.secondary_clicked() || (r.clicked() && shift) {
                             app.engine.send(Command::DeleteHotCue { deck: d, index: i });
@@ -547,8 +553,9 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             && bpm > 0.0
                             && (len - b * 60.0 / bpm).abs() < 0.01;
                         if pad(ui, vec2(pad_w, pad_h), &beats_label(b), theme::LOOP, active)
-                            .on_hover_text(format!(
+                            .on_hover_text(tf!(
                                 "Auto-Loop {} Beats (nochmal: beenden)",
+                                "Auto loop {} beats (again: exit)",
                                 beats_label(b)
                             ))
                             .clicked()
@@ -560,8 +567,8 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                     PadMode::Stems => {
                         if i < 4 {
                             let on = ready && gains[i] > 0.5;
-                            if pad(ui, vec2(pad_w, pad_h), STEM_LONG[i], stem_color(i), on)
-                                .on_hover_text("Stem stumm schalten / einschalten")
+                            if pad(ui, vec2(pad_w, pad_h), tr(STEM_LONG[i]), stem_color(i), on)
+                                .on_hover_text(tr("Stem stumm schalten / einschalten"))
                                 .clicked()
                                 && ready
                             {
@@ -600,7 +607,7 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             theme::DECK_A.gamma_multiply(0.9),
                             false,
                         )
-                        .on_hover_text(format!("{} Beats springen", b as i32))
+                        .on_hover_text(tf!("{} Beats springen", "Jump {} beats", b as i32))
                         .clicked()
                         {
                             app.engine.send(Command::BeatJump { deck: d, beats: b });
@@ -632,10 +639,10 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
             }
             _ => {
                 let hint = match mode {
-                    PadMode::HotCues => "Leeres Pad setzt · Rechtsklick löscht",
-                    PadMode::Stems if !ready => "Stems werden nach dem Laden getrennt",
-                    PadMode::Stems => "Pads schalten Stems stumm",
-                    _ => "Springt im Beatgrid (Loop wandert mit)",
+                    PadMode::HotCues => tr("Leeres Pad setzt · Rechtsklick löscht"),
+                    PadMode::Stems if !ready => tr("Stems werden nach dem Laden getrennt"),
+                    PadMode::Stems => tr("Pads schalten Stems stumm"),
+                    _ => tr("Springt im Beatgrid (Loop wandert mit)"),
                 };
                 let (r, _) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
                 ui.painter().text(
@@ -667,7 +674,7 @@ fn stem_channels(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize) {
         let (txt, col) = badge.unwrap_or_else(|| {
             (
                 if app.decks[d].loaded.is_some() {
-                    "keine Stems".into()
+                    tr("keine Stems").into()
                 } else {
                     "Stems".into()
                 },
@@ -719,11 +726,11 @@ fn stem_channels(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize) {
             if resp
                 .on_hover_text(format!(
                     "{}: {}",
-                    STEM_LONG[k],
+                    tr(STEM_LONG[k]),
                     if on {
-                        "an (Klick: stumm)"
+                        tr("an (Klick: stumm)")
                     } else {
-                        "stumm (Klick: an)"
+                        tr("stumm (Klick: an)")
                     }
                 ))
                 .clicked()
@@ -749,12 +756,14 @@ fn pitch_column(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
         let vinyl_btn =
             widgets::dj_button(ui, "VINYL", vec2(w - 4.0, 20.0), small(theme::LOOP, vinyl))
                 .on_hover_text(if tc_on {
-                    format!(
+                    tf!(
                         "Timecode-Vinyl steuert dieses Deck (Signal {:.0} %)",
+                        "Timecode vinyl controls this deck (signal {:.0} %)",
                         q * 100.0
                     )
                 } else {
-                    "Timecode-Vinyl: zuerst unter Einstellungen → Timecode einrichten".to_string()
+                    tr("Timecode-Vinyl: zuerst unter Einstellungen → Timecode einrichten")
+                        .to_string()
                 });
         if vinyl_btn.clicked() {
             if !vinyl && !tc_on {
@@ -776,7 +785,7 @@ fn pitch_column(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
             for (r, label) in [(0.08f32, "8"), (0.16, "16"), (0.5, "50")] {
                 let on = (range - r).abs() < 1e-4;
                 if widgets::dj_button(ui, label, vec2((w - 6.0) / 3.0, 18.0), small(color, on))
-                    .on_hover_text(format!("Pitch-Bereich ±{label} %"))
+                    .on_hover_text(tf!("Pitch-Bereich ±{label} %", "Pitch range ±{label} %"))
                     .clicked()
                 {
                     let tempo = p.pitch.get() * range;
@@ -800,7 +809,7 @@ fn pitch_column(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
         // Fader: top = slower (−), bottom = faster (+), like a turntable.
         let mut v = 0.5 - p.pitch.get() * 0.5;
         let resp = widgets::vfader(ui, &mut v, 0.5, vec2(38.0, fader_h), color, true)
-            .on_hover_text("Tempo (Doppelklick = 0 %, Shift = fein)");
+            .on_hover_text(tr("Tempo (Doppelklick = 0 %, Shift = fein)"));
         if resp.changed() && !vinyl {
             if st.sync.get() {
                 app.engine.send(Command::SetSync { deck: d, on: false });
@@ -820,7 +829,7 @@ fn pitch_column(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
                     text_size: 14.0,
                 },
             )
-            .on_hover_text("Pitch Bend: kurz langsamer");
+            .on_hover_text(tr("Pitch Bend: kurz langsamer"));
             if let Some(pr) = momentary(&down, &mut app.decks[d].bend_mouse[0]) {
                 app.ctl.perform(Action::Deck(d, DeckAction::BendDown), pr);
             }
@@ -834,7 +843,7 @@ fn pitch_column(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
                     text_size: 14.0,
                 },
             )
-            .on_hover_text("Pitch Bend: kurz schneller");
+            .on_hover_text(tr("Pitch Bend: kurz schneller"));
             if let Some(pr) = momentary(&up, &mut app.decks[d].bend_mouse[1]) {
                 app.ctl.perform(Action::Deck(d, DeckAction::BendUp), pr);
             }

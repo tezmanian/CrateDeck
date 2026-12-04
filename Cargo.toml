@@ -68,6 +68,7 @@ asio = ["core-audio/asio"]
 jack = ["core-audio/jack"]
 
 [dependencies]
+sys-locale = "0.3"
 core-audio.workspace = true
 analysis.workspace = true
 library.workspace = true

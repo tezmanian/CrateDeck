@@ -1,6 +1,7 @@
 //! Actions shared by keyboard shortcuts and MIDI buttons, plus key-combo
 //! parsing/formatting.
 
+use crate::i18n::tr;
 use std::collections::BTreeMap;
 
 use eframe::egui::{Key, Modifiers};
@@ -119,23 +120,23 @@ impl DeckAction {
 
     fn label(self) -> String {
         match self {
-            DeckAction::Play => "Play/Pause".into(),
+            DeckAction::Play => tr("Play/Pause").into(),
             DeckAction::Cue => "Cue".into(),
-            DeckAction::Sync => "Sync".into(),
-            DeckAction::Keylock => "Keylock".into(),
-            DeckAction::Pfl => "Vorhören (PFL)".into(),
+            DeckAction::Sync => tr("Sync").into(),
+            DeckAction::Keylock => tr("Keylock").into(),
+            DeckAction::Pfl => tr("Vorhören (PFL)").into(),
             DeckAction::HotCue(i) => format!("Hot Cue {}", i + 1),
-            DeckAction::AutoLoop => "Auto-Loop".into(),
-            DeckAction::LoopHalve => "Loop halbieren".into(),
-            DeckAction::LoopDouble => "Loop verdoppeln".into(),
-            DeckAction::LoopIn => "Loop In".into(),
-            DeckAction::LoopOut => "Loop Out".into(),
-            DeckAction::Reloop => "Reloop/Exit".into(),
-            DeckAction::JumpFwd => "Beat Jump vor".into(),
-            DeckAction::JumpBack => "Beat Jump zurück".into(),
-            DeckAction::Load => "Track laden".into(),
-            DeckAction::BendUp => "Pitch Bend +".into(),
-            DeckAction::BendDown => "Pitch Bend −".into(),
+            DeckAction::AutoLoop => tr("Auto-Loop").into(),
+            DeckAction::LoopHalve => tr("Loop halbieren").into(),
+            DeckAction::LoopDouble => tr("Loop verdoppeln").into(),
+            DeckAction::LoopIn => tr("Loop In").into(),
+            DeckAction::LoopOut => tr("Loop Out").into(),
+            DeckAction::Reloop => tr("Reloop/Exit").into(),
+            DeckAction::JumpFwd => tr("Beat Jump vor").into(),
+            DeckAction::JumpBack => tr("Beat Jump zurück").into(),
+            DeckAction::Load => tr("Track laden").into(),
+            DeckAction::BendUp => tr("Pitch Bend +").into(),
+            DeckAction::BendDown => tr("Pitch Bend −").into(),
         }
     }
 
@@ -194,15 +195,15 @@ impl Action {
     /// Human readable label.
     pub fn label(self) -> String {
         match self {
-            Action::Deck(d, a) => format!("Deck {} – {}", deck_letter(d), a.label()),
-            Action::XfaderLeft => "Crossfader nach links".into(),
-            Action::XfaderRight => "Crossfader nach rechts".into(),
-            Action::XfaderCenter => "Crossfader Mitte".into(),
-            Action::LibUp => "Bibliothek: vorheriger Track".into(),
-            Action::LibDown => "Bibliothek: nächster Track".into(),
-            Action::FocusSearch => "Suche fokussieren".into(),
-            Action::ToggleRecord => "Aufnahme starten/stoppen".into(),
-            Action::FxToggle(u) => format!("FX {} ein/aus", u + 1),
+            Action::Deck(d, a) => tf!("Deck {} – {}", "Deck {} – {}", deck_letter(d), a.label()),
+            Action::XfaderLeft => tr("Crossfader nach links").into(),
+            Action::XfaderRight => tr("Crossfader nach rechts").into(),
+            Action::XfaderCenter => tr("Crossfader Mitte").into(),
+            Action::LibUp => tr("Bibliothek: vorheriger Track").into(),
+            Action::LibDown => tr("Bibliothek: nächster Track").into(),
+            Action::FocusSearch => tr("Suche fokussieren").into(),
+            Action::ToggleRecord => tr("Aufnahme starten/stoppen").into(),
+            Action::FxToggle(u) => tf!("FX {} ein/aus", "FX {} on/off", u + 1),
         }
     }
 

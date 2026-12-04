@@ -5,6 +5,7 @@
 //! without waiting for the next GUI frame. Actions that need the GUI (e.g.
 //! loading the selected track) are forwarded to it.
 
+use crate::i18n::tr;
 use std::sync::Arc;
 
 use core_audio::atomic::{AtomicF32, AtomicF64};
@@ -235,22 +236,22 @@ pub fn continuous_targets() -> Vec<(String, String)> {
         let l = crate::shortcuts::deck_letter(d);
         let n = d + 1;
         for (k, label) in [
-            ("volume", "Kanalfader"),
-            ("gain", "Gain"),
-            ("eq_high", "EQ Höhen"),
-            ("eq_mid", "EQ Mitten"),
-            ("eq_low", "EQ Bass"),
-            ("filter", "Filter"),
-            ("pitch", "Pitch-Fader"),
-            ("jog", "Jogwheel (relativ)"),
+            ("volume", tr("Kanalfader")),
+            ("gain", tr("Gain")),
+            ("eq_high", tr("EQ Höhen")),
+            ("eq_mid", tr("EQ Mitten")),
+            ("eq_low", tr("EQ Bass")),
+            ("filter", tr("Filter")),
+            ("pitch", tr("Pitch-Fader")),
+            ("jog", tr("Jogwheel (relativ)")),
         ] {
             v.push((format!("deck{n}.{k}"), format!("Deck {l} – {label}")));
         }
     }
-    v.push(("mixer.crossfader".into(), "Crossfader".into()));
-    v.push(("mixer.master".into(), "Master-Lautstärke".into()));
-    v.push(("mixer.cue_mix".into(), "Kopfhörer Cue/Master".into()));
-    v.push(("mixer.cue_volume".into(), "Kopfhörer-Lautstärke".into()));
+    v.push(("mixer.crossfader".into(), tr("Crossfader").into()));
+    v.push(("mixer.master".into(), tr("Master-Lautstärke").into()));
+    v.push(("mixer.cue_mix".into(), tr("Kopfhörer Cue/Master").into()));
+    v.push(("mixer.cue_volume".into(), tr("Kopfhörer-Lautstärke").into()));
     for u in 0..NUM_FX_UNITS {
         v.push((
             format!("fx{}.wet", u + 1),

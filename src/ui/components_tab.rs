@@ -6,6 +6,7 @@
 //! library) always have a built-in fallback, and this tab shows which one is
 //! in use. Downloadable parts (AI models) can be installed from here.
 
+use crate::i18n::tr;
 use eframe::egui::{self, RichText};
 
 use super::theme;
@@ -35,26 +36,26 @@ fn rows(app: &CrateDeckApp) -> Vec<Row> {
     let mut v = Vec::new();
     if cfg!(target_os = "windows") {
         v.push(Row {
-            name: "ASIO-Treiber",
-            purpose: "Niedrigste Latenz mit Pro-Audio-Interfaces",
+            name: tr("ASIO-Treiber"),
+            purpose: tr("Niedrigste Latenz mit Pro-Audio-Interfaces"),
             state: if has("ASIO") {
-                State::Active("im Build enthalten".into())
+                State::Active(tr("im Build enthalten").into())
             } else {
-                State::Missing("nicht im Build (ASIO-SDK + LLVM nötig)".into())
+                State::Missing(tr("nicht im Build (ASIO-SDK + LLVM nötig)").into())
             },
-            source: "Steinberg ASIO SDK (eigener Download wegen Lizenz)",
+            source: tr("Steinberg ASIO SDK (eigener Download wegen Lizenz)"),
             fallback: "WASAPI",
         });
     } else {
         v.push(Row {
             name: "JACK",
-            purpose: "Professionelles Audio-Routing",
+            purpose: tr("Professionelles Audio-Routing"),
             state: if has("JACK") {
-                State::Active("im Build enthalten".into())
+                State::Active(tr("im Build enthalten").into())
             } else {
-                State::Missing("nicht im Build (Feature „jack“)".into())
+                State::Missing(tr("nicht im Build (Feature „jack“)").into())
             },
-            source: "libjack (Systempaket)",
+            source: tr("libjack (Systempaket)"),
             fallback: if cfg!(target_os = "macos") {
                 "CoreAudio"
             } else {
@@ -63,35 +64,35 @@ fn rows(app: &CrateDeckApp) -> Vec<Row> {
         });
     }
     v.push(Row {
-        name: "Echtzeit-Priorität",
-        purpose: "Audio-Thread vor anderen Programmen bevorzugen",
+        name: tr("Echtzeit-Priorität"),
+        purpose: tr("Audio-Thread vor anderen Programmen bevorzugen"),
         state: if app.engine.shared.master.rt_priority.get() {
             State::Active("aktiv".into())
         } else if app.engine.output().is_some_and(|o| o.is_null()) {
-            State::Missing("keine Audioausgabe aktiv".into())
+            State::Missing(tr("keine Audioausgabe aktiv").into())
         } else {
-            State::Missing("vom System nicht gewährt".into())
+            State::Missing(tr("vom System nicht gewährt").into())
         },
-        source: "audio_thread_priority (eingebaut)",
-        fallback: "normale Thread-Priorität",
+        source: tr("audio_thread_priority (eingebaut)"),
+        fallback: tr("normale Thread-Priorität"),
     });
     v.push(Row {
-        name: "Keylock hohe Qualität",
-        purpose: "Tonhöhe bei Tempoänderung halten",
+        name: tr("Keylock hohe Qualität"),
+        purpose: tr("Tonhöhe bei Tempoänderung halten"),
         state: if app.cfg.keylock_hq {
             State::Active("Signalsmith Stretch".into())
         } else {
             State::Off("ausgeschaltet".into())
         },
-        source: "Signalsmith Stretch, MIT (eingebaut)",
-        fallback: "einfacher Pitch-Shifter (gut bis ±8 %)",
+        source: tr("Signalsmith Stretch, MIT (eingebaut)"),
+        fallback: tr("einfacher Pitch-Shifter (gut bis ±8 %)"),
     });
     v.push(Row {
         name: "ONNX Runtime",
-        purpose: "KI-Berechnung (Stems)",
-        state: State::Active("eingebaut".into()),
-        source: "Microsoft ONNX Runtime über ort",
-        fallback: "DSP-Stem-Trennung",
+        purpose: tr("KI-Berechnung (Stems)"),
+        state: State::Active(tr("eingebaut").into()),
+        source: tr("Microsoft ONNX Runtime über ort"),
+        fallback: tr("DSP-Stem-Trennung"),
     });
     let model = app.stem_model();
     let installed = crate::ai_stems::MODELS
@@ -99,36 +100,43 @@ fn rows(app: &CrateDeckApp) -> Vec<Row> {
         .filter(|m| crate::ai_stems::is_installed(m))
         .count();
     v.push(Row {
-        name: "KI-Stem-Modelle",
-        purpose: "Saubere Vocals/Drums/Bass/Melodie",
+        name: tr("KI-Stem-Modelle"),
+        purpose: tr("Saubere Vocals/Drums/Bass/Melodie"),
         state: match model {
-            Some(m) => State::Active(format!("{} aktiv ({installed} installiert)", m.name)),
-            None if installed > 0 => State::Off(format!("{installed} installiert, DSP gewählt")),
-            None => State::Missing("kein Modell heruntergeladen".into()),
+            Some(m) => State::Active(tf!(
+                "{} aktiv ({installed} installiert)",
+                "{} active ({installed} installed)",
+                m.name
+            )),
+            None if installed > 0 => State::Off(tf!(
+                "{installed} installiert, DSP gewählt",
+                "{installed} installed, DSP selected"
+            )),
+            None => State::Missing(tr("kein Modell heruntergeladen").into()),
         },
-        source: "Hugging Face (Download unten)",
-        fallback: "DSP-Stem-Trennung",
+        source: tr("Hugging Face (Download unten)"),
+        fallback: tr("DSP-Stem-Trennung"),
     });
     v.push(Row {
-        name: "Timecode-Eingang",
-        purpose: "Plattenspieler steuern die Decks",
+        name: tr("Timecode-Eingang"),
+        purpose: tr("Plattenspieler steuern die Decks"),
         state: if app.engine.timecode_input().is_some() {
             State::Active("aktiv".into())
         } else {
-            State::Off("nicht eingerichtet".into())
+            State::Off(tr("nicht eingerichtet").into())
         },
-        source: "eingebaut",
-        fallback: "Bedienung per Maus/Tastatur/MIDI",
+        source: tr("eingebaut"),
+        fallback: tr("Bedienung per Maus/Tastatur/MIDI"),
     });
     v.push(Row {
-        name: "MIDI-Controller",
-        purpose: "Hardware-Bedienung",
+        name: tr("MIDI-Controller"),
+        purpose: tr("Hardware-Bedienung"),
         state: match &app.midi.conn {
             Some(c) => State::Active(c.name.clone()),
-            None => State::Off("kein Controller verbunden".into()),
+            None => State::Off(tr("kein Controller verbunden").into()),
         },
-        source: "midir (eingebaut), Mappings als TOML",
-        fallback: "Maus/Tastatur",
+        source: tr("midir (eingebaut), Mappings als TOML"),
+        fallback: tr("Maus/Tastatur"),
     });
     v
 }
@@ -136,10 +144,10 @@ fn rows(app: &CrateDeckApp) -> Vec<Row> {
 /// Draw the tab.
 pub fn components_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.label(
-        RichText::new(
+        RichText::new(tr(
             "Optionale Bausteine und was CrateDeck stattdessen nutzt, wenn einer fehlt. \
              Grün = aktiv, gelb = ausgeschaltet, grau = nicht vorhanden (Rückfall aktiv).",
-        )
+        ))
         .color(theme::TEXT_DIM),
     );
     ui.add_space(6.0);
@@ -151,7 +159,7 @@ pub fn components_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         .max_col_width(320.0)
         .show(ui, |ui| {
             for h in ["Komponente", "Status", "Quelle", "Rückfall"] {
-                ui.label(RichText::new(h).strong().color(theme::TEXT_DIM));
+                ui.label(RichText::new(tr(h)).strong().color(theme::TEXT_DIM));
             }
             ui.end_row();
             for r in rows(app) {

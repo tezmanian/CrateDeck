@@ -1,6 +1,7 @@
 //! Mixer (gain, 3-band EQ with kills, filter, PFL, faders, meters, master,
 //! headphones, crossfader) and the effect units.
 
+use crate::i18n::tr;
 use eframe::egui::{self, vec2, Align, Align2, FontId, Layout, RichText, Sense, Stroke};
 
 use core_audio::dsp::{eq_gain_to_knob, eq_knob_to_gain, trim_gain_to_knob, trim_knob_to_gain};
@@ -53,7 +54,7 @@ pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                     let mut x = sh.mixer.crossfader.get();
                     let fw = ui.available_width() - 24.0;
                     if widgets::hfader(ui, &mut x, vec2(fw, 30.0), theme::TEXT)
-                        .on_hover_text("Crossfader (Doppelklick = Mitte)")
+                        .on_hover_text(tr("Crossfader (Doppelklick = Mitte)"))
                         .changed()
                     {
                         sh.mixer.crossfader.set(x);
@@ -80,8 +81,8 @@ fn channel_strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h:
         let mut g = trim_gain_to_knob(p.gain.get());
         if widgets::knob(ui, &mut g, 0.5, "GAIN", true, theme::TEXT, KNOB)
             .on_hover_text(match app.decks[d].auto_gain {
-                Some((db, lufs)) => format!(
-                    "Gain {:+.1} dB – Auto-Gain {db:+.1} dB (Track {lufs:.1} LUFS → Ziel {:.0} LUFS)",
+                Some((db, lufs)) => tf!(
+                    "Gain {:+.1} dB – Auto-Gain {db:+.1} dB (Track {lufs:.1} LUFS → Ziel {:.0} LUFS)", "Gain {:+.1} dB – auto-gain {db:+.1} dB (track {lufs:.1} LUFS → target {:.0} LUFS)",
                     (g - 0.5) * 24.0,
                     app.cfg.auto_gain_target
                 ),
@@ -135,7 +136,7 @@ fn channel_strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h:
             "HPF".into()
         };
         if widgets::knob(ui, &mut f, 0.5, &txt, true, theme::CUE, KNOB)
-            .on_hover_text("Links: Low-Pass, rechts: High-Pass, Mitte: aus")
+            .on_hover_text(tr("Links: Low-Pass, rechts: High-Pass, Mitte: aus"))
             .changed()
         {
             p.filter.set(f * 2.0 - 1.0);
@@ -152,7 +153,7 @@ fn channel_strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h:
                 text_size: 12.0,
             },
         )
-        .on_hover_text("Vorhören (PFL)")
+        .on_hover_text(tr("Vorhören (PFL)"))
         .clicked()
         {
             p.pfl.toggle();
@@ -177,7 +178,7 @@ fn master_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, h: f32) {
     let m = &sh.mixer;
     ui.spacing_mut().item_spacing.y = 1.0;
     ui.label(
-        RichText::new("MASTER")
+        RichText::new(tr("MASTER"))
             .size(11.0)
             .strong()
             .color(theme::TEXT),
@@ -191,14 +192,14 @@ fn master_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, h: f32) {
     widgets::meter(ui, r, &app.master_meter);
     ui.add_space(2.0);
     ui.label(
-        RichText::new("PHONES")
+        RichText::new(tr("PHONES"))
             .size(10.5)
             .strong()
             .color(theme::CUE),
     );
     let mut cm = m.cue_mix.get();
     if widgets::knob(ui, &mut cm, 0.0, "CUE/MST", true, theme::CUE, KNOB)
-        .on_hover_text("Kopfhörer: links nur Cue, rechts nur Master")
+        .on_hover_text(tr("Kopfhörer: links nur Cue, rechts nur Master"))
         .changed()
     {
         m.cue_mix.set(cm);
@@ -209,7 +210,7 @@ fn master_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, h: f32) {
     }
     let mut curve = m.xfader_curve.get();
     if widgets::knob(ui, &mut curve, 0.5, "X-CURVE", false, theme::TEXT_DIM, KNOB)
-        .on_hover_text("Crossfader-Kurve: links weich (linear), Mitte konstante Leistung, rechts scharf (Scratch)")
+        .on_hover_text(tr("Crossfader-Kurve: links weich (linear), Mitte konstante Leistung, rechts scharf (Scratch)"))
         .changed()
     {
         m.xfader_curve.set(curve);
@@ -243,7 +244,7 @@ pub fn fx_row(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                                 text_size: 13.0,
                             },
                         )
-                        .on_hover_text("Effekt-Einheit ein/aus")
+                        .on_hover_text(tr("Effekt-Einheit ein/aus"))
                         .clicked()
                         {
                             fx.enabled.toggle();
@@ -276,8 +277,9 @@ pub fn fx_row(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                                             text_size: 11.0,
                                         },
                                     )
-                                    .on_hover_text(format!(
+                                    .on_hover_text(tf!(
                                         "FX {} auf Deck {}",
+                                        "FX {} on deck {}",
                                         u + 1,
                                         deck_letter(d)
                                     ))
@@ -319,7 +321,7 @@ pub fn fx_row(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                             .map(|(i, _)| i)
                             .unwrap_or(4);
                         ui.vertical(|ui| {
-                            ui.label(RichText::new("BEATS").size(10.0).color(theme::TEXT_DIM));
+                            ui.label(RichText::new(tr("BEATS")).size(10.0).color(theme::TEXT_DIM));
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
                                 if widgets::dj_button(

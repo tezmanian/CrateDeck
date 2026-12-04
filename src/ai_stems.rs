@@ -14,6 +14,7 @@
 //! * The result plugs into the same [`StemSeparator`] interface as the DSP
 //!   separator, so cache, batch pre-computation and decks are unchanged.
 
+use crate::i18n::tr;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -108,7 +109,7 @@ pub fn download(
             concat!("CrateDeck/", env!("CARGO_PKG_VERSION")),
         )
         .call()
-        .map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
+        .map_err(|e| tf!("Download fehlgeschlagen: {e}", "Download failed: {e}"))?;
     let total = resp
         .header("Content-Length")
         .and_then(|v| v.parse().ok())
@@ -143,7 +144,9 @@ pub fn download(
         .collect();
     if digest != m.sha256 {
         let _ = std::fs::remove_file(&part);
-        return Err("Prüfsumme stimmt nicht – Download beschädigt, bitte erneut versuchen".into());
+        return Err(
+            tr("Prüfsumme stimmt nicht – Download beschädigt, bitte erneut versuchen").into(),
+        );
     }
     std::fs::rename(&part, &target).map_err(|e| e.to_string())?;
     tracing::info!("Modell heruntergeladen: {}", target.display());
@@ -166,7 +169,11 @@ pub fn separator(m: &'static ModelInfo) -> Result<std::sync::Arc<OnnxSeparator>,
         return Ok(s);
     }
     if !is_installed(m) {
-        return Err(format!("Modell {} ist nicht heruntergeladen", m.name));
+        return Err(tf!(
+            "Modell {} ist nicht heruntergeladen",
+            "Model {} is not downloaded",
+            m.name
+        ));
     }
     let s = Arc::new(OnnxSeparator::load(m)?);
     if let Ok(mut c) = cache.lock() {
@@ -244,12 +251,17 @@ impl OnnxSeparator {
             .and_then(|b| b.with_optimization_level(GraphOptimizationLevel::Level3))
             .and_then(|b| b.with_intra_threads(threads))
             .and_then(|b| b.commit_from_file(model_path(m)))
-            .map_err(|e| format!("Modell konnte nicht geladen werden: {e}"))?;
+            .map_err(|e| {
+                tf!(
+                    "Modell konnte nicht geladen werden: {e}",
+                    "Model could not be loaded: {e}"
+                )
+            })?;
         let input = session
             .inputs
             .first()
             .map(|i| i.name.clone())
-            .ok_or("Modell hat keinen Eingang")?;
+            .ok_or(tr("Modell hat keinen Eingang"))?;
         let segment = session
             .inputs
             .first()
@@ -282,12 +294,21 @@ impl OnnxSeparator {
             .map_err(|_| "Modell blockiert".to_string())?;
         let outputs = session
             .run(ort::inputs![self.input.as_str() => tensor])
-            .map_err(|e| format!("KI-Berechnung fehlgeschlagen: {e}"))?;
+            .map_err(|e| {
+                tf!(
+                    "KI-Berechnung fehlgeschlagen: {e}",
+                    "AI computation failed: {e}"
+                )
+            })?;
         let (_, data) = outputs[0]
             .try_extract_tensor::<f32>()
             .map_err(|e| e.to_string())?;
         if data.len() < 4 * 2 * s {
-            return Err(format!("Unerwartete Modellausgabe ({} Werte)", data.len()));
+            return Err(tf!(
+                "Unerwartete Modellausgabe ({} Werte)",
+                "Unexpected model output ({} values)",
+                data.len()
+            ));
         }
         Ok(data[..4 * 2 * s].to_vec())
     }

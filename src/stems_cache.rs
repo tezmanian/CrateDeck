@@ -9,6 +9,7 @@
 //! separator). The fourth stem (melody) is never stored – it is the
 //! residual of the original.
 
+use crate::i18n::tr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -67,7 +68,7 @@ fn write_flac(path: &Path, samples: &[i16], sample_rate: u32) -> Result<(), Stri
     let mut sink = flacenc::bitsink::ByteSink::new();
     stream
         .write(&mut sink)
-        .map_err(|_| "FLAC konnte nicht geschrieben werden".to_string())?;
+        .map_err(|_| tr("FLAC konnte nicht geschrieben werden").to_string())?;
     std::fs::write(path, sink.as_slice()).map_err(|e| e.to_string())
 }
 

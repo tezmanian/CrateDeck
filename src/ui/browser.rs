@@ -2,6 +2,7 @@
 //! instant search and a virtualised, sortable track table that stays fast
 //! with 50 000+ rows (only visible rows are laid out).
 
+use crate::i18n::tr;
 use eframe::egui::{self, vec2, Align, Layout, RichText, Sense, Stroke};
 use egui_extras::{Column, TableBuilder};
 
@@ -61,11 +62,21 @@ fn sidebar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical()
         .id_salt("sidebar")
         .show(ui, |ui| {
-            widgets::caption(ui, "BIBLIOTHEK");
+            widgets::caption(ui, tr("BIBLIOTHEK"));
             let n = app.library.len();
-            source_entry(app, ui, Source::Collection, format!("♫ Sammlung ({n})"));
+            source_entry(
+                app,
+                ui,
+                Source::Collection,
+                tf!("♫ Sammlung ({n})", "♫ Collection ({n})"),
+            );
             let hn = app.library.history().len();
-            source_entry(app, ui, Source::History, format!("⟲ Verlauf ({hn})"));
+            source_entry(
+                app,
+                ui,
+                Source::History,
+                tf!("⟲ Verlauf ({hn})", "⟲ History ({hn})"),
+            );
             ui.add_space(6.0);
             for (kind, title, icon) in [
                 (ListKind::Playlist, "PLAYLISTS", "☰"),
@@ -74,11 +85,15 @@ fn sidebar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 ui.horizontal(|ui| {
                     widgets::caption(ui, title);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.small_button("+").on_hover_text("Neu anlegen").clicked() {
+                        if ui
+                            .small_button("+")
+                            .on_hover_text(tr("Neu anlegen"))
+                            .clicked()
+                        {
                             let name = if kind == ListKind::Playlist {
-                                "Neue Playlist"
+                                tr("Neue Playlist")
                             } else {
-                                "Neue Crate"
+                                tr("Neue Crate")
                             };
                             if let Ok(id) = app.library.create_list(name, kind) {
                                 app.browser.renaming = Some((id, name.to_string()));
@@ -124,11 +139,11 @@ fn sidebar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                     }
                     if let Some(t) = resp.dnd_release_payload::<TrackId>() {
                         let _ = app.library.add_to_list(id, &[*t]);
-                        app.set_status(format!("Zu „{name}“ hinzugefügt"), false);
+                        app.set_status(tf!("Zu „{name}“ hinzugefügt", "Added to “{name}”"), false);
                         app.invalidate_view();
                     }
                     resp.context_menu(|ui| {
-                        if ui.button("Stems für alle Tracks berechnen").clicked() {
+                        if ui.button(tr("Stems für alle Tracks berechnen")).clicked() {
                             let tracks: Vec<library::Track> = app
                                 .library
                                 .source_ids(Source::List(id))
@@ -137,8 +152,9 @@ fn sidebar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                                 .filter(|t| !t.stems_cached)
                                 .collect();
                             app.set_status(
-                                format!(
+                                tf!(
                                     "Stems für {} Tracks aus „{name}“ werden berechnet",
+                                    "Computing stems for {} tracks from “{name}”",
                                     tracks.len()
                                 ),
                                 false,
@@ -146,11 +162,11 @@ fn sidebar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                             app.stem_batch.queue(tracks, app.stem_model());
                             ui.close_menu();
                         }
-                        if ui.button("Umbenennen").clicked() {
+                        if ui.button(tr("Umbenennen")).clicked() {
                             app.browser.renaming = Some((id, name.clone()));
                             ui.close_menu();
                         }
-                        if ui.button("Löschen").clicked() {
+                        if ui.button(tr("Löschen")).clicked() {
                             let _ = app.library.delete_list(id);
                             if app.browser.source == Source::List(id) {
                                 app.browser.source = Source::Collection;
@@ -168,7 +184,9 @@ fn toolbar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.horizontal(|ui| {
         let search = ui.add(
             egui::TextEdit::singleline(&mut app.browser.query)
-                .hint_text("🔍 Suche: Titel, Artist, Genre, BPM, Tonart …  (Strg+F)")
+                .hint_text(tr(
+                    "🔍 Suche: Titel, Artist, Genre, BPM, Tonart …  (Strg+F)",
+                ))
                 .desired_width(360.0),
         );
         if app.browser.focus_search {
@@ -180,12 +198,15 @@ fn toolbar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             search.surrender_focus();
         }
         if !app.browser.query.is_empty()
-            && ui.small_button("✕").on_hover_text("Suche leeren").clicked()
+            && ui
+                .small_button("✕")
+                .on_hover_text(tr("Suche leeren"))
+                .clicked()
         {
             app.browser.query.clear();
         }
         ui.label(
-            RichText::new(format!("{} Treffer", app.browser.view.len()))
+            RichText::new(tf!("{} Treffer", "{} results", app.browser.view.len()))
                 .size(11.5)
                 .color(theme::TEXT_DIM),
         );
@@ -193,22 +214,22 @@ fn toolbar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         if ui
             .add_enabled(
                 has_a,
-                egui::SelectableLabel::new(app.browser.filter_compat, "Passt zu Deck A"),
+                egui::SelectableLabel::new(app.browser.filter_compat, tr("Passt zu Deck A")),
             )
-            .on_hover_text("Nur Tracks, deren Tonart harmonisch zu Deck A passt")
+            .on_hover_text(tr("Nur Tracks, deren Tonart harmonisch zu Deck A passt"))
             .clicked()
         {
             app.browser.filter_compat = !app.browser.filter_compat;
         }
         if ui
-            .selectable_label(app.browser.filter_stems, "Nur mit Stems")
-            .on_hover_text("Nur Tracks mit vorberechneten Stems")
+            .selectable_label(app.browser.filter_stems, tr("Nur mit Stems"))
+            .on_hover_text(tr("Nur Tracks mit vorberechneten Stems"))
             .clicked()
         {
             app.browser.filter_stems = !app.browser.filter_stems;
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.button("📁 Ordner importieren …").clicked() {
+            if ui.button(tr("📁 Ordner importieren …")).clicked() {
                 super::import_folder_dialog(app, ctx);
             }
             let sel = app.browser.selected;
@@ -216,11 +237,11 @@ fn toolbar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 let b = ui.add_enabled(
                     sel.is_some(),
                     egui::Button::new(
-                        RichText::new(format!("▶ Deck {}", deck_letter(d)))
+                        RichText::new(tf!("▶ Deck {}", "▶ Deck {}", deck_letter(d)))
                             .color(theme::deck_color(d)),
                     ),
                 );
-                if b.on_hover_text("Ausgewählten Track laden").clicked() {
+                if b.on_hover_text(tr("Ausgewählten Track laden")).clicked() {
                     if let Some(id) = sel {
                         app.load_track(d, id, ctx);
                     }
@@ -234,14 +255,14 @@ fn welcome(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.add_space(20.0);
     ui.vertical_centered(|ui| {
         ui.label(
-            RichText::new("Noch keine Musik in der Bibliothek")
+            RichText::new(tr("Noch keine Musik in der Bibliothek"))
                 .size(18.0)
                 .strong(),
         );
         ui.label(
-            RichText::new(
+            RichText::new(tr(
                 "Importiere einen Ordner, ziehe Dateien ins Fenster oder probiere die Demo-Tracks.",
-            )
+            ))
             .color(theme::TEXT_DIM),
         );
         super::formats_info(ui);
@@ -252,7 +273,7 @@ fn welcome(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             if ui
                 .add_sized(
                     vec2(220.0, 32.0),
-                    egui::Button::new("📁 Ordner importieren …"),
+                    egui::Button::new(tr("📁 Ordner importieren …")),
                 )
                 .clicked()
             {
@@ -261,7 +282,7 @@ fn welcome(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             if ui
                 .add_sized(
                     vec2(220.0, 32.0),
-                    egui::Button::new("♫ Demo-Tracks erzeugen"),
+                    egui::Button::new(tr("♫ Demo-Tracks erzeugen")),
                 )
                 .clicked()
             {
@@ -270,7 +291,7 @@ fn welcome(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             if ui
                 .add_sized(
                     vec2(220.0, 32.0),
-                    egui::Button::new("⇪ Rekordbox / Traktor …"),
+                    egui::Button::new(tr("⇪ Rekordbox / Traktor …")),
                 )
                 .clicked()
             {
@@ -339,7 +360,7 @@ fn stem_cell(app: &CrateDeckApp, ui: &mut egui::Ui, t: &library::Track) {
         (
             format!("{:.0} %", app.stem_batch.current_progress() * 100.0),
             theme::CUE,
-            "Stems werden gerade berechnet".to_string(),
+            tr("Stems werden gerade berechnet").to_string(),
         )
     } else if app
         .stem_batch
@@ -348,22 +369,27 @@ fn stem_cell(app: &CrateDeckApp, ui: &mut egui::Ui, t: &library::Track) {
         .is_ok_and(|w| w.contains(&t.id))
     {
         (
-            "wartet".into(),
+            tr("wartet").into(),
             theme::TEXT_DIM,
-            "In der Warteschlange".into(),
+            tr("In der Warteschlange").into(),
         )
     } else if t.stems_cached {
         if t.stems_source.starts_with("KI") {
             (
-                "KI".into(),
+                tr("KI").into(),
                 pink,
-                format!(
+                tf!(
                     "Vorberechnet mit {}",
+                    "Precomputed with {}",
                     t.stems_source.trim_start_matches("KI: ")
                 ),
             )
         } else {
-            ("DSP".into(), theme::TEXT_DIM, "Vorberechnet (DSP)".into())
+            (
+                "DSP".into(),
+                theme::TEXT_DIM,
+                tr("Vorberechnet (DSP)").into(),
+            )
         }
     } else {
         return;
@@ -423,7 +449,7 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             h.col(|ui| header_cell(app, ui, "#", SortColumn::Index));
             h.col(|ui| {
                 ui.label(
-                    RichText::new("Deck")
+                    RichText::new(tr("Deck"))
                         .strong()
                         .size(12.0)
                         .color(theme::TEXT_DIM),
@@ -431,17 +457,17 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             });
             h.col(|ui| {
                 ui.label(
-                    RichText::new("Stems")
+                    RichText::new(tr("Stems"))
                         .strong()
                         .size(12.0)
                         .color(theme::TEXT_DIM),
                 );
             });
-            h.col(|ui| header_cell(app, ui, "Titel", SortColumn::Title));
+            h.col(|ui| header_cell(app, ui, tr("Titel"), SortColumn::Title));
             h.col(|ui| header_cell(app, ui, "Artist", SortColumn::Artist));
             h.col(|ui| header_cell(app, ui, "BPM", SortColumn::Bpm));
-            h.col(|ui| header_cell(app, ui, "Tonart", SortColumn::Key));
-            h.col(|ui| header_cell(app, ui, "Länge", SortColumn::Duration));
+            h.col(|ui| header_cell(app, ui, tr("Tonart"), SortColumn::Key));
+            h.col(|ui| header_cell(app, ui, tr("Länge"), SortColumn::Duration));
             h.col(|ui| header_cell(app, ui, "Genre", SortColumn::Genre));
         })
         .body(|body| {
@@ -541,16 +567,16 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     action = Some(RowAction::Select(id));
                     for d in 0..NUM_DECKS {
                         if ui
-                            .button(format!("In Deck {} laden", deck_letter(d)))
+                            .button(tf!("In Deck {} laden", "Load into deck {}", deck_letter(d)))
                             .clicked()
                         {
                             action = Some(RowAction::Load(d, id));
                             ui.close_menu();
                         }
                     }
-                    ui.menu_button("Zu Playlist/Crate hinzufügen", |ui| {
+                    ui.menu_button(tr("Zu Playlist/Crate hinzufügen"), |ui| {
                         if lists.is_empty() {
-                            ui.label("Noch keine Listen");
+                            ui.label(tr("Noch keine Listen"));
                         }
                         for (lid, name) in &lists {
                             if ui.button(name).clicked() {
@@ -559,24 +585,24 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                             }
                         }
                     });
-                    if in_list && ui.button("Aus dieser Liste entfernen").clicked() {
+                    if in_list && ui.button(tr("Aus dieser Liste entfernen")).clicked() {
                         action = Some(RowAction::RemoveFromList(id));
                         ui.close_menu();
                     }
-                    if ui.button("Stems vorberechnen und speichern").clicked() {
+                    if ui.button(tr("Stems vorberechnen und speichern")).clicked() {
                         action = Some(RowAction::ComputeStems(id));
                         ui.close_menu();
                     }
-                    if stems_cached && ui.button("Gespeicherte Stems löschen").clicked() {
+                    if stems_cached && ui.button(tr("Gespeicherte Stems löschen")).clicked() {
                         action = Some(RowAction::DeleteStems(id));
                         ui.close_menu();
                     }
-                    if ui.button("Neu analysieren").clicked() {
+                    if ui.button(tr("Neu analysieren")).clicked() {
                         action = Some(RowAction::Reanalyze(id));
                         ui.close_menu();
                     }
                     ui.separator();
-                    if ui.button("Aus der Sammlung entfernen").clicked() {
+                    if ui.button(tr("Aus der Sammlung entfernen")).clicked() {
                         action = Some(RowAction::Remove(id));
                         ui.close_menu();
                     }
@@ -611,7 +637,14 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             }
             RowAction::ComputeStems(id) => {
                 if let Some(t) = app.library.get(id).cloned() {
-                    app.set_status(format!("Stems für „{}“ werden berechnet …", t.title), false);
+                    app.set_status(
+                        tf!(
+                            "Stems für „{}“ werden berechnet …",
+                            "Computing stems for “{}” …",
+                            t.title
+                        ),
+                        false,
+                    );
                     app.stem_batch.queue(vec![t], app.stem_model());
                 }
             }

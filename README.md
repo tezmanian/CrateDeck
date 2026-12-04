@@ -6,6 +6,8 @@
   </picture>
 </p>
 
+<p align="center"><b>Deutsch</b> · <a href="README.en.md">English</a></p>
+
 # CrateDeck
 
 > Früher „RustDeck“. Beim ersten Start übernimmt CrateDeck Einstellungen,
@@ -33,6 +35,7 @@ MIDI-Learn, Aufnahme und eine durchsuchbare Musikbibliothek.
 | | Bis zu 4 Decks | vorbereitet (`NUM_DECKS` in `core-audio`), UI zeigt 2 |
 | | Sampler mit Pads | offen |
 | | Stem-Trennung (Vocals, Drums, Bass, Melodie + Acapella/Instrumental) – DSP-Verfahren ohne KI-Modell, läuft nach dem Laden im Hintergrund; ein KI-Modell kann über `analysis::stems::StemSeparator` ergänzt werden | ✅ |
+| | Oberflächensprachen Deutsch / Englisch (`tr(…)` + `src/i18n_en.rs`, Test meldet fehlende Übersetzungen) | ✅ |
 
 ## Bauen
 
@@ -112,6 +115,8 @@ Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.des
   Standard: Deck A `Q` Cue, `W` Play, `E` Sync, `1–8` Hot Cues; Deck B `I` Cue,
   `O` Play, `P` Sync, `Shift+1–8`; `Shift+←/→` lädt den gewählten Track,
   `Strg+F` Suche, `Strg+R` Aufnahme.
+* **Sprache:** Deutsch oder Englisch unter *Ansicht → Sprache* oder oben in den
+  *Einstellungen*; „Systemsprache“ folgt dem Betriebssystem (Standard).
 * **MIDI:** *Einstellungen → MIDI*: Controller wählen, „Lernen“ neben einer
   Funktion klicken und den Regler bewegen. Mappings werden als TOML gespeichert
   (`<Konfig>/CrateDeck/midi/mapping.toml`) und lassen sich exportieren/laden.
@@ -120,8 +125,8 @@ Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.des
 
 * **Live (DSP):** nach dem Laden trennt jedes Deck in wenigen Sekunden Vocals, Drums,
   Bass und Melodie – ohne Modell, auf jeder Plattform.
-* **KI (Demucs v4 über ONNX Runtime / `ort`):** unter *Einstellungen → Bibliothek →
-  KI-Stem-Trennung* ein Modell von Hugging Face herunterladen
+* **KI (Demucs v4 über ONNX Runtime / `ort`):** unter *Einstellungen → Komponenten*
+  ein Modell von Hugging Face herunterladen
   ([smank/htdemucs-onnx](https://huggingface.co/smank/htdemucs-onnx), MIT):
   *HTDemucs* (304 MB) oder *HTDemucs FT* (811 MB, beste Qualität). Die Dateien landen im
   Benutzer-Datenordner (`<Daten>/CrateDeck/Models`), nicht im Projekt, und werden per

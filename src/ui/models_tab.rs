@@ -1,6 +1,7 @@
 //! Settings section for AI stem models: download from Hugging Face,
 //! select, delete.
 
+use crate::i18n::tr;
 use std::sync::atomic::Ordering;
 
 use eframe::egui::{self, RichText};
@@ -12,22 +13,24 @@ use crate::app::CrateDeckApp;
 /// Draw the AI model section.
 pub fn ai_model_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.add_space(4.0);
-    ui.label(RichText::new("KI-Stem-Trennung (Demucs, ONNX Runtime)").strong());
+    ui.label(RichText::new(tr("KI-Stem-Trennung (Demucs, ONNX Runtime)")).strong());
     ui.label(
-        RichText::new(format!(
+        RichText::new(tf!(
             "Modelle werden von Hugging Face geladen und in {} gespeichert (nicht im Projekt). \
              Vorberechnete Stems nutzen das gewählte Modell; ohne Modell wird das DSP-Verfahren \
              verwendet.",
+            "Models are downloaded from Hugging Face and stored in {} (not in the project). \
+             Precomputed stems use the selected model; without a model the DSP method is used.",
             ai_stems::models_dir().display()
         ))
         .color(theme::TEXT_DIM),
     );
     let mut selected = app.cfg.stem_model.clone();
-    ui.radio_value(&mut selected, None, "DSP (ohne KI, sofort)");
+    ui.radio_value(&mut selected, None, tr("DSP (ohne KI, sofort)"));
     for m in MODELS.iter() {
         ui.horizontal(|ui| {
             let installed = ai_stems::is_installed(m);
-            let label = format!("{} – {}", m.name, m.description);
+            let label = format!("{} – {}", m.name, tr(m.description));
             ui.add_enabled_ui(installed, |ui| {
                 ui.radio_value(&mut selected, Some(m.id.to_string()), label);
             });
@@ -41,7 +44,10 @@ pub fn ai_model_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                     match err {
                         Some(e) => app.set_status(format!("Download {}: {e}", m.name), true),
                         None => {
-                            app.set_status(format!("Modell {} bereit", m.name), false);
+                            app.set_status(
+                                tf!("Modell {} bereit", "Model {} ready", m.name),
+                                false,
+                            );
                             if selected.is_none() {
                                 selected = Some(m.id.to_string());
                             }
@@ -57,20 +63,23 @@ pub fn ai_model_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                                 total as f64 / 1e6
                             )),
                     );
-                    if ui.small_button("Abbrechen").clicked() {
+                    if ui.small_button(tr("Abbrechen")).clicked() {
                         dl.cancel.store(true, Ordering::Relaxed);
                     }
                 }
             } else if installed {
-                ui.label(RichText::new(format!("✔ installiert ({size})")).color(theme::PLAY));
-                if ui.small_button("Löschen").clicked() {
+                ui.label(
+                    RichText::new(tf!("✔ installiert ({size})", "✔ installed ({size})"))
+                        .color(theme::PLAY),
+                );
+                if ui.small_button(tr("Löschen")).clicked() {
                     ai_stems::remove(m);
                     if selected.as_deref() == Some(m.id) {
                         selected = None;
                     }
                 }
             } else if ui
-                .button(format!("Herunterladen ({size})"))
+                .button(tf!("Herunterladen ({size})", "Download ({size})"))
                 .on_hover_text(ai_stems::url(m))
                 .clicked()
             {
@@ -88,14 +97,14 @@ pub fn ai_model_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.add_enabled_ui(app.stem_model().is_some(), |ui| {
         ui.checkbox(
             &mut app.cfg.stem_model_live,
-            "KI auch beim Laden nutzen, wenn noch keine Stems gespeichert sind (dauert länger)",
+            tr("KI auch beim Laden nutzen, wenn noch keine Stems gespeichert sind (dauert länger)"),
         );
     });
     ui.label(
-        RichText::new(
+        RichText::new(tr(
             "Tipp: Tracks in der Bibliothek per Rechtsklick → „Stems vorberechnen“ vorab mit KI \
              berechnen; beim Laden sind die Stems dann sofort da.",
-        )
+        ))
         .color(theme::TEXT_DIM),
     );
     if !app.model_downloads.is_empty() {

@@ -9,11 +9,14 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[macro_use]
+mod i18n;
 mod ai_stems;
 mod app;
 mod config;
 mod control;
 mod demo;
+mod i18n_en;
 mod mcp;
 mod mcp_tools;
 mod migrate;

@@ -14,6 +14,7 @@ pub mod wave_style;
 pub mod waveform;
 pub mod widgets;
 
+use crate::i18n::tr;
 use eframe::egui::{self, vec2, Align, Color32, Layout, RichText};
 
 use core_audio::NUM_DECKS;
@@ -110,52 +111,62 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             env!("CARGO_PKG_VERSION")
         ));
         ui.add_space(10.0);
-        ui.menu_button("Datei", |ui| {
+        ui.menu_button(tr("Datei"), |ui| {
             if ui
-                .button("Ordner importieren …")
-                .on_hover_text(format!("Unterstützt: {AUDIO_FORMATS}"))
+                .button(tr("Ordner importieren …"))
+                .on_hover_text(tf!(
+                    "Unterstützt: {AUDIO_FORMATS}",
+                    "Supported: {AUDIO_FORMATS}"
+                ))
                 .clicked()
             {
                 ui.close_menu();
                 import_folder_dialog(app, ctx);
             }
             if ui
-                .button("Rekordbox-XML / Traktor-NML importieren …")
+                .button(tr("Rekordbox-XML / Traktor-NML importieren …"))
                 .clicked()
             {
                 ui.close_menu();
                 import_external_dialog(app, ctx);
             }
-            if ui.button("Demo-Tracks erzeugen").clicked() {
+            if ui.button(tr("Demo-Tracks erzeugen")).clicked() {
                 ui.close_menu();
                 create_demo_tracks(app, ctx);
             }
             ui.separator();
-            if ui.button("Beenden").clicked() {
+            if ui.button(tr("Beenden")).clicked() {
                 ui.close_menu();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         });
-        ui.menu_button("Ansicht", |ui| {
+        ui.menu_button(tr("Ansicht"), |ui| {
             zoom_controls(app, ui, ctx);
-            ui.label("Waveform-Ausschnitt (Sekunden)");
+            ui.label(tr("Waveform-Ausschnitt (Sekunden)"));
             ui.add(egui::Slider::new(&mut app.cfg.waveform_seconds, 3.0..=30.0));
             ui.separator();
             // Plain selectable entries: a ComboBox inside a menu closes the
             // menu before the choice is made, so it never switched.
-            ui.label("Waveform-Stil");
+            ui.label(tr("Waveform-Stil"));
             for s in wave_style::WaveformStyle::ALL {
                 ui.radio_value(&mut app.cfg.waveform_style, s, s.label());
             }
             ui.separator();
-            ui.checkbox(&mut app.cfg.camelot, "Tonart als Camelot (8A) anzeigen");
+            ui.checkbox(&mut app.cfg.camelot, tr("Tonart als Camelot (8A) anzeigen"));
+            ui.separator();
+            ui.label(tr("Sprache"));
+            language_picker(app, ui, false);
         });
-        if ui.button("⚙ Einstellungen").clicked() {
+        if ui.button(tr("⚙ Einstellungen")).clicked() {
             app.settings.open = !app.settings.open;
         }
         if ui
             .button("?")
-            .on_hover_text(format!("Über {} / Tastenkürzel", config::APP_NAME))
+            .on_hover_text(tf!(
+                "Über {} / Tastenkürzel",
+                "About {} / shortcuts",
+                config::APP_NAME
+            ))
             .clicked()
         {
             app.about_open = !app.about_open;
@@ -182,7 +193,9 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     text_size: 12.5,
                 },
             );
-            if r.on_hover_text("Master-Mix aufnehmen (WAV/FLAC)").clicked() {
+            if r.on_hover_text(tr("Master-Mix aufnehmen (WAV/FLAC)"))
+                .clicked()
+            {
                 app.toggle_recording();
             }
             ui.add_space(6.0);
@@ -200,7 +213,7 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     .size(11.5)
                     .color(xr_col),
             )
-            .on_hover_text("Erkannte Audio-Aussetzer seit Start (Details im Log)");
+            .on_hover_text(tr("Erkannte Audio-Aussetzer seit Start (Details im Log)"));
             let load_col = if load > 0.8 {
                 theme::RED
             } else if load > 0.5 {
@@ -217,9 +230,9 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     .color(load_col),
             )
             .on_hover_text(if m.rt_priority.get() {
-                "Auslastung des Audio-Callbacks – Audio-Thread mit Echtzeit-Priorität"
+                tr("Auslastung des Audio-Callbacks – Audio-Thread mit Echtzeit-Priorität")
             } else {
-                "Auslastung des Audio-Callbacks – normale Thread-Priorität"
+                tr("Auslastung des Audio-Callbacks – normale Thread-Priorität")
             });
             if let Some(o) = app.engine.output() {
                 let frames = m.block_frames.get();
@@ -241,13 +254,19 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                         .size(11.5)
                         .color(col),
                 );
-                fixed_label(ui, 220.0, RichText::new(&o.device).size(11.5).color(col))
-                    .on_hover_text(o.device.clone());
+                fixed_label(
+                    ui,
+                    220.0,
+                    RichText::new(crate::i18n::tr_str(&o.device))
+                        .size(11.5)
+                        .color(col),
+                )
+                .on_hover_text(o.device.clone());
             }
             ui.add_space(8.0);
             let mut q = app.engine.shared.mixer.quantize.get();
             if widgets::toggle(ui, "QUANT", q, theme::LOOP, 58.0)
-                .on_hover_text("Hot Cues, Loops und Sprünge am Beatgrid ausrichten")
+                .on_hover_text(tr("Hot Cues, Loops und Sprünge am Beatgrid ausrichten"))
                 .clicked()
             {
                 q = !q;
@@ -328,7 +347,7 @@ fn status_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             if stem_jobs > 0 {
                 if ui
                     .small_button("✕")
-                    .on_hover_text("Stem-Berechnung abbrechen")
+                    .on_hover_text(tr("Stem-Berechnung abbrechen"))
                     .clicked()
                 {
                     app.stem_batch.cancel();
@@ -337,14 +356,19 @@ fn status_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                     ui,
                     STATUS_STEMS_W,
                     mono(
-                        format!(
+                        tf!(
                             "Stems: {stem_jobs:>4} ausstehend · {:>3.0} %",
+                            "Stems: {stem_jobs:>4} pending · {:>3.0} %",
                             app.stem_batch.current_progress() * 100.0
                         ),
                         theme::CUE,
                     ),
                 )
-                .on_hover_text(format!("Verfahren: {}", app.stem_batch.engine_name()));
+                .on_hover_text(tf!(
+                    "Verfahren: {}",
+                    "Method: {}",
+                    app.stem_batch.engine_name()
+                ));
                 ui.spinner();
             }
             if app.analyzer.pending > 0 {
@@ -352,7 +376,11 @@ fn status_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                     ui,
                     STATUS_ANALYSIS_W,
                     mono(
-                        format!("Analyse: {:>5} ausstehend", app.analyzer.pending),
+                        tf!(
+                            "Analyse: {:>5} ausstehend",
+                            "Analysis: {:>5} pending",
+                            app.analyzer.pending
+                        ),
                         theme::CUE,
                     ),
                 );
@@ -374,11 +402,39 @@ fn status_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 fixed_label(
                     ui,
                     STATUS_MIDI_W,
-                    mono("MIDI verbunden".into(), theme::PLAY),
+                    mono(tr("MIDI verbunden").into(), theme::PLAY),
                 );
             }
         });
     });
+}
+
+/// Language choice: system language or a fixed one. Radio buttons (a
+/// ComboBox would close the "Ansicht" menu). `inline` lays them out in a row.
+pub fn language_picker(app: &mut CrateDeckApp, ui: &mut egui::Ui, inline: bool) {
+    let mut choice = app.cfg.language;
+    let mut entries = |ui: &mut egui::Ui| {
+        ui.radio_value(&mut choice, None, tr("Systemsprache"));
+        for l in crate::i18n::Lang::ALL {
+            ui.radio_value(&mut choice, Some(l), l.native_name());
+        }
+    };
+    if inline {
+        ui.horizontal(|ui| {
+            ui.label(tr("Sprache:"));
+            entries(ui);
+        });
+    } else {
+        entries(ui);
+    }
+    if choice != app.cfg.language {
+        app.cfg.language = choice;
+        crate::i18n::apply(choice);
+        if !app.demo_mode {
+            app.cfg.save();
+        }
+        ui.ctx().request_repaint();
+    }
 }
 
 /// Zoom range of the UI.
@@ -443,10 +499,13 @@ const STATUS_MIDI_W: f32 = 100.0;
 /// Ask for a folder and import it.
 pub fn import_folder_dialog(app: &mut CrateDeckApp, ctx: &egui::Context) {
     if let Some(folder) = rfd::FileDialog::new()
-        .set_title("Musikordner importieren")
+        .set_title(tr("Musikordner importieren"))
         .pick_folder()
     {
-        app.set_status(format!("Importiere {} …", folder.display()), false);
+        app.set_status(
+            tf!("Importiere {} …", "Importing {} …", folder.display()),
+            false,
+        );
         workers::spawn_import(folder, app.tx.clone(), ctx.clone());
     }
 }
@@ -454,8 +513,8 @@ pub fn import_folder_dialog(app: &mut CrateDeckApp, ctx: &egui::Context) {
 /// Ask for a Rekordbox/Traktor file and import it.
 pub fn import_external_dialog(app: &mut CrateDeckApp, ctx: &egui::Context) {
     if let Some(f) = rfd::FileDialog::new()
-        .set_title("Rekordbox-XML oder Traktor-NML wählen")
-        .add_filter("DJ-Bibliothek", &["xml", "nml"])
+        .set_title(tr("Rekordbox-XML oder Traktor-NML wählen"))
+        .add_filter(tr("DJ-Bibliothek"), &["xml", "nml"])
         .pick_file()
     {
         workers::spawn_external(f, app.tx.clone(), ctx.clone());
@@ -468,7 +527,14 @@ pub fn create_demo_tracks(app: &mut CrateDeckApp, ctx: &egui::Context) {
     match crate::demo::write_demo_files(&dir) {
         Ok(files) => {
             workers::spawn_scan_files(files, app.tx.clone(), ctx.clone());
-            app.set_status(format!("Demo-Tracks erzeugt in {}", dir.display()), false);
+            app.set_status(
+                tf!(
+                    "Demo-Tracks erzeugt in {}",
+                    "Demo tracks created in {}",
+                    dir.display()
+                ),
+                false,
+            );
         }
         Err(e) => app.set_status(format!("Demo-Tracks: {e}"), true),
     }
@@ -494,7 +560,7 @@ fn drag_preview(app: &CrateDeckApp, ctx: &egui::Context) {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.label(RichText::new(format!("♪ {name}")).color(theme::TEXT));
                 ui.label(
-                    RichText::new("Auf ein Deck oder eine Playlist ziehen")
+                    RichText::new(tr("Auf ein Deck oder eine Playlist ziehen"))
                         .size(10.5)
                         .color(theme::TEXT_DIM),
                 );
@@ -504,7 +570,8 @@ fn drag_preview(app: &CrateDeckApp, ctx: &egui::Context) {
 
 fn about_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
     let mut open = app.about_open;
-    egui::Window::new(format!("Über {}", config::APP_NAME))
+    egui::Window::new(tf!("Über {}", "About {}", config::APP_NAME))
+        .id(egui::Id::new("about_window"))
         .open(&mut open)
         .default_width(420.0)
         .show(ctx, |ui| {
@@ -512,9 +579,11 @@ fn about_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
                 logo::logo(ui, 40.0);
             });
             ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
-            ui.label("Plattformübergreifende DJ-Software in Rust (egui/wgpu, cpal, symphonia).");
+            ui.label(tr(
+                "Plattformübergreifende DJ-Software in Rust (egui/wgpu, cpal, symphonia).",
+            ));
             ui.separator();
-            ui.label(RichText::new("Wichtige Tastenkürzel").strong());
+            ui.label(RichText::new(tr("Wichtige Tastenkürzel")).strong());
             egui::Grid::new("about_keys").striped(true).show(ui, |ui| {
                 for id in [
                     "deck1.play",
@@ -539,12 +608,18 @@ fn about_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
                 }
             });
             ui.label(
-                RichText::new("Alle Kürzel lassen sich unter Einstellungen → Tastatur ändern.")
-                    .color(theme::TEXT_DIM),
+                RichText::new(tr(
+                    "Alle Kürzel lassen sich unter Einstellungen → Tastatur ändern.",
+                ))
+                .color(theme::TEXT_DIM),
             );
             ui.separator();
-            ui.label(format!("Daten: {}", config::data_dir().display()));
-            ui.label(format!("Einstellungen: {}", config::config_dir().display()));
+            ui.label(tf!("Daten: {}", "Data: {}", config::data_dir().display()));
+            ui.label(tf!(
+                "Einstellungen: {}",
+                "Settings: {}",
+                config::config_dir().display()
+            ));
         });
     app.about_open = open;
 }
@@ -582,10 +657,17 @@ pub const LIBRARY_FORMATS: &str = "Rekordbox-XML (.xml), Traktor-Sammlung (.nml)
 
 /// Show the supported import formats.
 pub fn formats_info(ui: &mut egui::Ui) {
-    ui.label(RichText::new(format!("Audioformate: {AUDIO_FORMATS}")).color(theme::TEXT_DIM));
     ui.label(
-        RichText::new(format!(
-            "DJ-Bibliotheken: {LIBRARY_FORMATS} – inkl. BPM, Beatgrid, Tonart, Cues und Playlists"
+        RichText::new(tf!(
+            "Audioformate: {AUDIO_FORMATS}",
+            "Audio formats: {AUDIO_FORMATS}"
+        ))
+        .color(theme::TEXT_DIM),
+    );
+    ui.label(
+        RichText::new(tf!(
+            "DJ-Bibliotheken: {LIBRARY_FORMATS} – inkl. BPM, Beatgrid, Tonart, Cues und Playlists",
+            "DJ libraries: {LIBRARY_FORMATS} – incl. BPM, beatgrid, key, cues and playlists"
         ))
         .color(theme::TEXT_DIM),
     );

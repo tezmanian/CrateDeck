@@ -1,6 +1,7 @@
 //! Settings window: audio device, MIDI (learn + mappings), keyboard
 //! shortcuts, library/analysis and recording.
 
+use crate::i18n::tr;
 use eframe::egui::{self, RichText};
 
 use core_audio::{output, AudioConfig, RecordFormat};
@@ -30,15 +31,18 @@ pub fn settings_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
         return;
     }
     let mut open = true;
-    egui::Window::new("Einstellungen")
+    egui::Window::new(tr("Einstellungen"))
+        .id(egui::Id::new("settings_window"))
         .open(&mut open)
         .default_size([640.0, 520.0])
         .resizable(true)
         .collapsible(false)
         .show(ctx, |ui| {
+            super::language_picker(app, ui, true);
+            ui.separator();
             ui.horizontal(|ui| {
                 for (i, t) in TABS.iter().enumerate() {
-                    if ui.selectable_label(app.settings.tab == i, *t).clicked() {
+                    if ui.selectable_label(app.settings.tab == i, tr(t)).clicked() {
                         app.settings.tab = i;
                     }
                 }
@@ -76,10 +80,11 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     if let Some(o) = app.engine.output() {
         let m = &app.engine.shared.master;
         ui.label(
-            RichText::new(format!(
+            RichText::new(tf!(
                 "Aktiv: {} / {} – {} Hz, {} Kanäle, Puffer {} Frames ({:.1} ms), Dropouts: {}",
+                "Active: {} / {} – {} Hz, {} channels, buffer {} frames ({:.1} ms), dropouts: {}",
                 o.host,
-                o.device,
+                crate::i18n::tr_str(&o.device),
                 o.sample_rate,
                 o.channels,
                 m.block_frames.get(),
@@ -90,21 +95,26 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         );
     }
     if let Some(e) = &app.engine.last_error {
-        ui.label(RichText::new(format!("Fehler: {e}")).color(theme::RED));
+        ui.label(RichText::new(tf!("Fehler: {e}", "Error: {e}")).color(theme::RED));
     }
     ui.add_space(6.0);
     egui::Grid::new("audio_grid")
         .num_columns(2)
         .spacing([12.0, 8.0])
         .show(ui, |ui| {
-            ui.label("Treiber");
+            ui.label(tr("Treiber"));
             let hosts = output::list_hosts();
             egui::ComboBox::from_id_salt("host")
                 .width(260.0)
-                .selected_text(pending.host.clone().unwrap_or_else(|| "Standard".into()))
+                .selected_text(
+                    pending
+                        .host
+                        .clone()
+                        .unwrap_or_else(|| tr("Standard").into()),
+                )
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_label(pending.host.is_none(), "Standard")
+                        .selectable_label(pending.host.is_none(), tr("Standard"))
                         .clicked()
                     {
                         pending.host = None;
@@ -122,7 +132,7 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 });
             ui.end_row();
 
-            ui.label("Gerät");
+            ui.label(tr("Gerät"));
             ui.horizontal(|ui| {
                 egui::ComboBox::from_id_salt("device")
                     .width(260.0)
@@ -130,18 +140,18 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                         pending
                             .device
                             .clone()
-                            .unwrap_or_else(|| "Standardgerät".into()),
+                            .unwrap_or_else(|| tr("Standardgerät").into()),
                     )
                     .show_ui(ui, |ui| {
                         if ui
-                            .selectable_label(pending.device.is_none(), "Standardgerät")
+                            .selectable_label(pending.device.is_none(), tr("Standardgerät"))
                             .clicked()
                         {
                             pending.device = None;
                         }
                         for d in &app.settings.devices {
                             let label = if d.is_default {
-                                format!("{} (Standard)", d.name)
+                                tf!("{} (Standard)", "{} (default)", d.name)
                             } else {
                                 d.name.clone()
                             };
@@ -158,7 +168,7 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     });
                 if ui
                     .button("↻")
-                    .on_hover_text("Geräteliste aktualisieren")
+                    .on_hover_text(tr("Geräteliste aktualisieren"))
                     .clicked()
                 {
                     app.settings.devices_host = None;
@@ -173,7 +183,7 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 .find(|d| Some(&d.name) == pending.device.as_ref())
                 .or_else(|| app.settings.devices.iter().find(|d| d.is_default))
                 .cloned();
-            ui.label("Samplerate");
+            ui.label(tr("Samplerate"));
             let rates = dev
                 .as_ref()
                 .map(|d| d.sample_rates.clone())
@@ -183,11 +193,11 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     pending
                         .sample_rate
                         .map(|r| format!("{r} Hz"))
-                        .unwrap_or_else(|| "Gerätestandard".into()),
+                        .unwrap_or_else(|| tr("Gerätestandard").into()),
                 )
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_label(pending.sample_rate.is_none(), "Gerätestandard")
+                        .selectable_label(pending.sample_rate.is_none(), tr("Gerätestandard"))
                         .clicked()
                     {
                         pending.sample_rate = None;
@@ -203,7 +213,7 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 });
             ui.end_row();
 
-            ui.label("Puffergröße");
+            ui.label(tr("Puffergröße"));
             let rate = pending
                 .sample_rate
                 .or(dev.as_ref().map(|d| d.default_rate))
@@ -211,12 +221,12 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             let lat = |b: u32| b as f32 * 1000.0 / rate as f32;
             egui::ComboBox::from_id_salt("buffer")
                 .selected_text(match pending.buffer_frames {
-                    Some(b) => format!("{b} Frames ({:.1} ms)", lat(b)),
-                    None => "Treiberstandard".into(),
+                    Some(b) => tf!("{b} Frames ({:.1} ms)", "{b} frames ({:.1} ms)", lat(b)),
+                    None => tr("Treiberstandard").into(),
                 })
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_label(pending.buffer_frames.is_none(), "Treiberstandard")
+                        .selectable_label(pending.buffer_frames.is_none(), tr("Treiberstandard"))
                         .clicked()
                     {
                         pending.buffer_frames = None;
@@ -226,13 +236,14 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                             .as_ref()
                             .and_then(|d| d.buffer_range)
                             .is_none_or(|(min, max)| b >= min && b <= max);
-                        let label = format!(
+                        let label = tf!(
                             "{b} Frames ({:.1} ms){}",
+                            "{b} frames ({:.1} ms){}",
                             lat(b),
                             if ok {
                                 ""
                             } else {
-                                " – evtl. nicht unterstützt"
+                                tr(" – evtl. nicht unterstützt")
                             }
                         );
                         if ui
@@ -246,8 +257,8 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             ui.end_row();
 
             let max_ch = dev.as_ref().map(|d| d.max_channels).unwrap_or(2) as u32;
-            let pair_label = |c: u32| format!("Kanal {}/{}", c + 1, c + 2);
-            ui.label("Master-Ausgang");
+            let pair_label = |c: u32| tf!("Kanal {}/{}", "Channel {}/{}", c + 1, c + 2);
+            ui.label(tr("Master-Ausgang"));
             egui::ComboBox::from_id_salt("master_ch")
                 .selected_text(pair_label(pending.master_channel))
                 .show_ui(ui, |ui| {
@@ -264,17 +275,17 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 });
             ui.end_row();
 
-            ui.label("Kopfhörer-Ausgang");
+            ui.label(tr("Kopfhörer-Ausgang"));
             egui::ComboBox::from_id_salt("cue_ch")
                 .selected_text(
                     pending
                         .cue_channel
                         .map(pair_label)
-                        .unwrap_or_else(|| "keiner".into()),
+                        .unwrap_or_else(|| tr("keiner").into()),
                 )
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_label(pending.cue_channel.is_none(), "keiner")
+                        .selectable_label(pending.cue_channel.is_none(), tr("keiner"))
                         .clicked()
                     {
                         pending.cue_channel = None;
@@ -296,20 +307,26 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             ui.label("");
             ui.checkbox(
                 &mut pending.cue_split,
-                "Split-Modus für Stereo-Geräte (links Kopfhörer mono, rechts Master mono)",
+                tr("Split-Modus für Stereo-Geräte (links Kopfhörer mono, rechts Master mono)"),
             );
             ui.end_row();
         });
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if ui.button(RichText::new("Übernehmen").strong()).clicked() {
+        if ui
+            .button(RichText::new(tr("Übernehmen")).strong())
+            .clicked()
+        {
             app.cfg.audio = pending.clone();
             let r = app.engine.restart(&app.cfg.audio, app.demo_mode);
             app.reload_decks_after_restart(ctx);
             match r {
-                Ok(()) => app.set_status("Audioeinstellungen übernommen", false),
+                Ok(()) => app.set_status(tr("Audioeinstellungen übernommen"), false),
                 Err(e) => app.set_status(
-                    format!("Audiogerät konnte nicht geöffnet werden: {e}"),
+                    tf!(
+                        "Audiogerät konnte nicht geöffnet werden: {e}",
+                        "Audio device could not be opened: {e}"
+                    ),
                     true,
                 ),
             }
@@ -317,27 +334,27 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 app.cfg.save();
             }
         }
-        if ui.button("Zurücksetzen").clicked() {
+        if ui.button(tr("Zurücksetzen")).clicked() {
             pending = app.cfg.audio.clone();
         }
     });
     ui.add_space(8.0);
-    ui.label(RichText::new("Tipp: Kleinere Puffer senken die Latenz (Ziel < 10 ms). Treten Dropouts auf, Puffer vergrößern.").color(theme::TEXT_DIM));
+    ui.label(RichText::new(tr("Tipp: Kleinere Puffer senken die Latenz (Ziel < 10 ms). Treten Dropouts auf, Puffer vergrößern.")).color(theme::TEXT_DIM));
     if cfg!(target_os = "windows") && !output::list_hosts().iter().any(|h| h == "ASIO") {
         ui.label(
-            RichText::new(
+            RichText::new(tr(
                 "ASIO ist in diesem Build nicht aktiviert – siehe README (Feature „asio“).",
-            )
+            ))
             .color(theme::TEXT_DIM),
         );
     }
     ui.add_space(6.0);
-    ui.label(RichText::new("AirPlay / Sonos").strong());
+    ui.label(RichText::new(tr("AirPlay / Sonos")).strong());
     ui.label(
         RichText::new(if cfg!(target_os = "macos") {
-            "AirPlay-Lautsprecher (auch Sonos) in den macOS-Systemeinstellungen → Ton als Ausgabe wählen und hier „Standardgerät“ verwenden. Achtung: AirPlay hat ca. 2 s Verzögerung – zum Mixen den Kopfhörer an einem lokalen Ausgang nutzen."
+            tr("AirPlay-Lautsprecher (auch Sonos) in den macOS-Systemeinstellungen → Ton als Ausgabe wählen und hier „Standardgerät“ verwenden. Achtung: AirPlay hat ca. 2 s Verzögerung – zum Mixen den Kopfhörer an einem lokalen Ausgang nutzen.")
         } else {
-            "AirPlay-Lautsprecher (auch Sonos) lassen sich über ein virtuelles AirPlay-Audiogerät (z. B. TuneBlade oder Airfoil) als Ausgang wählen. Achtung: AirPlay hat ca. 2 s Verzögerung – zum Mixen den Kopfhörer an einem lokalen Ausgang nutzen."
+            tr("AirPlay-Lautsprecher (auch Sonos) lassen sich über ein virtuelles AirPlay-Audiogerät (z. B. TuneBlade oder Airfoil) als Ausgang wählen. Achtung: AirPlay hat ca. 2 s Verzögerung – zum Mixen den Kopfhörer an einem lokalen Ausgang nutzen.")
         })
         .color(theme::TEXT_DIM),
     );
@@ -349,11 +366,15 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         app.settings.midi_ports = midi::list_inputs();
     }
     ui.horizontal(|ui| {
-        ui.label("Controller:");
+        ui.label(tr("Controller:"));
         let current = app.midi.conn.as_ref().map(|c| c.name.clone());
         egui::ComboBox::from_id_salt("midi_port")
             .width(280.0)
-            .selected_text(current.clone().unwrap_or_else(|| "nicht verbunden".into()))
+            .selected_text(
+                current
+                    .clone()
+                    .unwrap_or_else(|| tr("nicht verbunden").into()),
+            )
             .show_ui(ui, |ui| {
                 for p in app.settings.midi_ports.clone() {
                     if ui
@@ -364,21 +385,26 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     }
                 }
             });
-        if ui.button("↻").on_hover_text("Ports neu suchen").clicked() {
+        if ui
+            .button("↻")
+            .on_hover_text(tr("Ports neu suchen"))
+            .clicked()
+        {
             app.settings.midi_ports = midi::list_inputs();
         }
-        if app.midi.conn.is_some() && ui.button("Trennen").clicked() {
+        if app.midi.conn.is_some() && ui.button(tr("Trennen")).clicked() {
             app.midi.conn = None;
             app.cfg.midi_device = None;
         }
     });
     if app.settings.midi_ports.is_empty() {
-        ui.label(RichText::new("Keine MIDI-Eingänge gefunden.").color(theme::TEXT_DIM));
+        ui.label(RichText::new(tr("Keine MIDI-Eingänge gefunden.")).color(theme::TEXT_DIM));
     }
     let last = app.midi.last.lock().ok().and_then(|l| l.clone());
     ui.label(
-        RichText::new(format!(
+        RichText::new(tf!(
             "Zuletzt empfangen: {}",
+            "Last received: {}",
             last.unwrap_or_else(|| "—".into())
         ))
         .color(theme::TEXT_DIM),
@@ -386,8 +412,9 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let learning = app.midi.learn.lock().ok().and_then(|l| l.clone());
     if let Some((t, _)) = &learning {
         ui.label(
-            RichText::new(format!(
-                "MIDI-Learn aktiv für „{t}“ – jetzt Regler/Taste am Controller bewegen …"
+            RichText::new(tf!(
+                "MIDI-Learn aktiv für „{t}“ – jetzt Regler/Taste am Controller bewegen …",
+                "MIDI learn active for “{t}” – now move a control on the controller …"
             ))
             .color(theme::CUE)
             .strong(),
@@ -395,20 +422,20 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     }
     ui.horizontal(|ui| {
         if ui
-            .button("Standard-Mapping laden")
-            .on_hover_text("Generisches 2-Deck-Layout als Ausgangspunkt")
+            .button(tr("Standard-Mapping laden"))
+            .on_hover_text(tr("Generisches 2-Deck-Layout als Ausgangspunkt"))
             .clicked()
         {
             if let Ok(mut m) = app.midi.mapping.lock() {
                 *m = midi::Mapping::generic_two_deck();
             }
         }
-        if ui.button("Mapping speichern").clicked() {
+        if ui.button(tr("Mapping speichern")).clicked() {
             app.save_mapping();
         }
-        if ui.button("Mapping laden …").clicked() {
+        if ui.button(tr("Mapping laden …")).clicked() {
             if let Some(f) = rfd::FileDialog::new()
-                .add_filter("MIDI-Mapping", &["toml"])
+                .add_filter(tr("MIDI-Mapping"), &["toml"])
                 .pick_file()
             {
                 match midi::Mapping::load(&f) {
@@ -416,13 +443,13 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                         if let Ok(mut cur) = app.midi.mapping.lock() {
                             *cur = m;
                         }
-                        app.set_status("MIDI-Mapping geladen", false);
+                        app.set_status(tr("MIDI-Mapping geladen"), false);
                     }
                     Err(e) => app.set_status(format!("MIDI-Mapping: {e}"), true),
                 }
             }
         }
-        if ui.button("Exportieren …").clicked() {
+        if ui.button(tr("Exportieren …")).clicked() {
             if let Some(f) = rfd::FileDialog::new()
                 .set_file_name("mapping.toml")
                 .save_file()
@@ -465,7 +492,7 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 ui.label(RichText::new(b).monospace().color(theme::CUE));
                 ui.horizontal(|ui| {
                     let is_learning = learning.as_ref().is_some_and(|(t, _)| t == &id);
-                    if ui.selectable_label(is_learning, "Lernen").clicked() {
+                    if ui.selectable_label(is_learning, tr("Lernen")).clicked() {
                         if let Ok(mut l) = app.midi.learn.lock() {
                             *l = if is_learning {
                                 None
@@ -476,7 +503,7 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     }
                     if ui
                         .small_button("✕")
-                        .on_hover_text("Zuordnung löschen")
+                        .on_hover_text(tr("Zuordnung löschen"))
                         .clicked()
                     {
                         if let Ok(mut m) = app.midi.mapping.lock() {
@@ -491,10 +518,12 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
 
 fn keys_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.label(
-        RichText::new("Auf „Ändern“ klicken und die neue Taste drücken (Esc bricht ab).")
-            .color(theme::TEXT_DIM),
+        RichText::new(tr(
+            "Auf „Ändern“ klicken und die neue Taste drücken (Esc bricht ab).",
+        ))
+        .color(theme::TEXT_DIM),
     );
-    if ui.button("Standard wiederherstellen").clicked() {
+    if ui.button(tr("Standard wiederherstellen")).clicked() {
         app.cfg.shortcuts = default_shortcuts();
         app.rebuild_keymap();
     }
@@ -515,7 +544,7 @@ fn keys_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 let capturing = app.settings.capture.as_deref() == Some(id.as_str());
                 ui.label(
                     RichText::new(if capturing {
-                        "Taste drücken …".to_string()
+                        tr("Taste drücken …").to_string()
                     } else {
                         k
                     })
@@ -523,12 +552,12 @@ fn keys_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                     .color(theme::CUE),
                 );
                 ui.horizontal(|ui| {
-                    if ui.button("Ändern").clicked() {
+                    if ui.button(tr("Ändern")).clicked() {
                         app.settings.capture = Some(id.clone());
                     }
                     if ui
                         .small_button("✕")
-                        .on_hover_text("Kürzel entfernen")
+                        .on_hover_text(tr("Kürzel entfernen"))
                         .clicked()
                     {
                         app.cfg.shortcuts.remove(&id);
@@ -541,40 +570,40 @@ fn keys_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
 }
 
 fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
-    ui.label(RichText::new("Unterstützte Importformate").strong());
+    ui.label(RichText::new(tr("Unterstützte Importformate")).strong());
     super::formats_info(ui);
     ui.separator();
-    ui.label(RichText::new("Importierte Ordner").strong());
+    ui.label(RichText::new(tr("Importierte Ordner")).strong());
     if app.library.folders.is_empty() {
-        ui.label(RichText::new("noch keine").color(theme::TEXT_DIM));
+        ui.label(RichText::new(tr("noch keine")).color(theme::TEXT_DIM));
     }
     for f in app.library.folders.clone() {
         ui.label(f.display().to_string());
     }
     ui.horizontal(|ui| {
-        if ui.button("Ordner hinzufügen …").clicked() {
+        if ui.button(tr("Ordner hinzufügen …")).clicked() {
             super::import_folder_dialog(app, ctx);
         }
-        if ui.button("Rekordbox-XML / Traktor-NML …").clicked() {
+        if ui.button(tr("Rekordbox-XML / Traktor-NML …")).clicked() {
             super::import_external_dialog(app, ctx);
         }
-        if ui.button("Demo-Tracks erzeugen").clicked() {
+        if ui.button(tr("Demo-Tracks erzeugen")).clicked() {
             super::create_demo_tracks(app, ctx);
         }
     });
     if ui
         .checkbox(
             &mut app.cfg.watch_folders,
-            "Ordner auf neue Dateien überwachen",
+            tr("Ordner auf neue Dateien überwachen"),
         )
         .changed()
     {
         app.restart_watcher(ctx);
     }
     ui.separator();
-    ui.label(RichText::new("Analyse").strong());
+    ui.label(RichText::new(tr("Analyse")).strong());
     ui.horizontal(|ui| {
-        ui.label("BPM-Bereich:");
+        ui.label(tr("BPM-Bereich:"));
         for (min, label) in [
             (68.0, "68–136"),
             (75.0, "75–150"),
@@ -590,18 +619,24 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         }
     });
     ui.horizontal(|ui| {
-        if ui.button("Nicht analysierte Tracks analysieren").clicked() {
+        if ui
+            .button(tr("Nicht analysierte Tracks analysieren"))
+            .clicked()
+        {
             app.queue_unanalyzed(ctx);
         }
-        if ui.button("Alle neu analysieren").clicked() {
+        if ui.button(tr("Alle neu analysieren")).clicked() {
             app.reanalyze_all(ctx);
         }
     });
-    ui.label(RichText::new(format!("Ausstehend: {}", app.analyzer.pending)).color(theme::TEXT_DIM));
+    ui.label(
+        RichText::new(tf!("Ausstehend: {}", "Pending: {}", app.analyzer.pending))
+            .color(theme::TEXT_DIM),
+    );
     ui.separator();
-    ui.label(RichText::new("Decks").strong());
+    ui.label(RichText::new(tr("Decks")).strong());
     ui.horizontal(|ui| {
-        ui.label("Standard-Pitchbereich:");
+        ui.label(tr("Standard-Pitchbereich:"));
         for (r, l) in [(0.08f32, "±8 %"), (0.16, "±16 %"), (0.5, "±50 %")] {
             if ui
                 .selectable_label((app.cfg.pitch_range - r).abs() < 1e-4, l)
@@ -614,13 +649,15 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             }
         }
     });
-    ui.checkbox(&mut app.cfg.keylock_default, "Keylock standardmäßig an");
+    ui.checkbox(&mut app.cfg.keylock_default, tr("Keylock standardmäßig an"));
     if ui
         .checkbox(
             &mut app.cfg.keylock_hq,
-            "Keylock in hoher Qualität (Signalsmith Stretch)",
+            tr("Keylock in hoher Qualität (Signalsmith Stretch)"),
         )
-        .on_hover_text("Aus: einfacher, sparsamer Pitch-Shifter (gut bis etwa ±8 %)")
+        .on_hover_text(tr(
+            "Aus: einfacher, sparsamer Pitch-Shifter (gut bis etwa ±8 %)",
+        ))
         .changed()
     {
         app.engine.shared.mixer.keylock_hq.set(app.cfg.keylock_hq);
@@ -628,9 +665,11 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.horizontal(|ui| {
         ui.checkbox(
             &mut app.cfg.auto_gain,
-            "Auto-Gain beim Laden (EBU R128), Ziel:",
+            tr("Auto-Gain beim Laden (EBU R128), Ziel:"),
         )
-        .on_hover_text("Gleicht unterschiedlich laute Tracks über den Gain-Regler an");
+        .on_hover_text(tr(
+            "Gleicht unterschiedlich laute Tracks über den Gain-Regler an",
+        ));
         ui.add_enabled(
             app.cfg.auto_gain,
             egui::Slider::new(&mut app.cfg.auto_gain_target, -18.0..=-6.0).suffix(" LUFS"),
@@ -638,18 +677,19 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     });
     ui.checkbox(
         &mut app.cfg.auto_stems,
-        "Stems (Vocals, Drums, Bass, Melodie) nach dem Laden automatisch trennen",
+        tr("Stems (Vocals, Drums, Bass, Melodie) nach dem Laden automatisch trennen"),
     )
-    .on_hover_text(
+    .on_hover_text(tr(
         "Läuft im Hintergrund, benötigt etwa das 1,5-Fache des Track-Speichers zusätzlich",
-    );
+    ));
     stems_settings(app, ui);
     ui.separator();
-    ui.label(RichText::new("Ansicht").strong());
+    ui.label(RichText::new(tr("Ansicht")).strong());
     super::wave_style::style_picker(ui, &mut app.cfg.waveform_style);
     ui.label(
-        RichText::new(format!(
+        RichText::new(tf!(
             "Datenbank: {}",
+            "Database: {}",
             config::data_dir().join("library.redb").display()
         ))
         .color(theme::TEXT_DIM),
@@ -658,7 +698,7 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
 
 fn record_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        ui.label("Format:");
+        ui.label(tr("Format:"));
         for (f, l) in [
             (RecordFormat::Wav, "WAV (24 Bit)"),
             (RecordFormat::Flac, "FLAC (24 Bit)"),
@@ -674,8 +714,8 @@ fn record_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         .clone()
         .unwrap_or_else(config::default_record_dir);
     ui.horizontal(|ui| {
-        ui.label(format!("Ordner: {}", dir.display()));
-        if ui.button("Ändern …").clicked() {
+        ui.label(tf!("Ordner: {}", "Folder: {}", dir.display()));
+        if ui.button(tr("Ändern …")).clicked() {
             if let Some(d) = rfd::FileDialog::new().set_directory(&dir).pick_folder() {
                 app.cfg.record_dir = Some(d);
             }
@@ -683,18 +723,25 @@ fn record_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     });
     let info = app.engine.recorder().info();
     if let Some(c) = info.current {
-        ui.label(RichText::new(format!("Aufnahme läuft: {}", c.display())).color(theme::RED));
+        ui.label(
+            RichText::new(tf!("Aufnahme läuft: {}", "Recording: {}", c.display()))
+                .color(theme::RED),
+        );
     }
     if let Some(l) = info.last_file {
-        ui.label(format!("Letzte Aufnahme: {}", l.display()));
+        ui.label(tf!(
+            "Letzte Aufnahme: {}",
+            "Last recording: {}",
+            l.display()
+        ));
     }
     if let Some(e) = info.error {
-        ui.label(RichText::new(format!("Fehler: {e}")).color(theme::RED));
+        ui.label(RichText::new(tf!("Fehler: {e}", "Error: {e}")).color(theme::RED));
     }
     let label = if app.engine.recorder().is_recording() {
-        "Aufnahme stoppen"
+        tr("Aufnahme stoppen")
     } else {
-        "Aufnahme starten"
+        tr("Aufnahme starten")
     };
     if ui.button(label).clicked() {
         app.toggle_recording();
@@ -703,21 +750,21 @@ fn record_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
 
 fn mcp_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.label(
-        RichText::new(
+        RichText::new(tr(
             "Der MCP-Server erlaubt KI-Assistenten (z. B. Claude), CrateDeck zu bedienen: \
              Bibliothek durchsuchen, Tracks laden, Play/Sync/Hot Cues/Loops, Mixer, Effekte, \
              Aufnahme und harmonisch passende Tracks vorschlagen. Er ist nur auf diesem \
              Rechner erreichbar (127.0.0.1).",
-        )
+        ))
         .color(theme::TEXT_DIM),
     );
     ui.add_space(6.0);
     let mut changed = false;
     changed |= ui
-        .checkbox(&mut app.cfg.mcp_enabled, "MCP-Server aktivieren")
+        .checkbox(&mut app.cfg.mcp_enabled, tr("MCP-Server aktivieren"))
         .changed();
     ui.horizontal(|ui| {
-        ui.label("Port:");
+        ui.label(tr("Port:"));
         let mut port = app.cfg.mcp_port as u32;
         if ui
             .add(egui::DragValue::new(&mut port).range(1024..=65535))
@@ -725,7 +772,7 @@ fn mcp_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         {
             app.cfg.mcp_port = port as u16;
         }
-        if ui.button("Übernehmen").clicked() {
+        if ui.button(tr("Übernehmen")).clicked() {
             changed = true;
         }
     });
@@ -738,15 +785,19 @@ fn mcp_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     match (&app.mcp, &app.mcp_error) {
         (Some(s), _) => {
             ui.label(
-                RichText::new(format!("● Läuft: http://127.0.0.1:{}/mcp", s.port))
-                    .color(theme::PLAY),
+                RichText::new(tf!(
+                    "● Läuft: http://127.0.0.1:{}/mcp",
+                    "● Running: http://127.0.0.1:{}/mcp",
+                    s.port
+                ))
+                .color(theme::PLAY),
             );
         }
         (None, Some(e)) => {
-            ui.label(RichText::new(format!("Fehler: {e}")).color(theme::RED));
+            ui.label(RichText::new(tf!("Fehler: {e}", "Error: {e}")).color(theme::RED));
         }
         _ => {
-            ui.label(RichText::new("Aus").color(theme::TEXT_DIM));
+            ui.label(RichText::new(tr("Aus")).color(theme::TEXT_DIM));
         }
     }
     ui.separator();
@@ -755,13 +806,13 @@ fn mcp_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let exe = std::env::current_exe()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|_| config::APP_ID.into());
-    ui.label(RichText::new("Einrichtung").strong());
-    ui.label("Claude Code (Terminal):");
+    ui.label(RichText::new(tr("Einrichtung")).strong());
+    ui.label(tr("Claude Code (Terminal):"));
     let cmd = format!("claude mcp add --transport http {} {url}", config::APP_ID);
     copy_row(ui, &cmd);
-    ui.label("Andere Clients mit HTTP-Unterstützung: Adresse");
+    ui.label(tr("Andere Clients mit HTTP-Unterstützung: Adresse"));
     copy_row(ui, &url);
-    ui.label("Clients, die ein Programm starten (z. B. Claude Desktop) – Eintrag in der MCP-Konfiguration:");
+    ui.label(tr("Clients, die ein Programm starten (z. B. Claude Desktop) – Eintrag in der MCP-Konfiguration:"));
     let json = format!(
         "{{\n  \"mcpServers\": {{\n    \"{id}\": {{\n      \"command\": {},\n      \"args\": [\"--mcp-stdio\", \"--port\", \"{port}\"]\n    }}\n  }}\n}}",
         serde_json::to_string(&exe).unwrap_or_default(),
@@ -769,8 +820,9 @@ fn mcp_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     );
     copy_row(ui, &json);
     ui.label(
-        RichText::new(format!(
+        RichText::new(tf!(
             "{} muss dabei laufen und der Server aktiviert sein.",
+            "{} must be running with the server enabled.",
             config::APP_NAME
         ))
         .color(theme::TEXT_DIM),
@@ -787,7 +839,7 @@ fn copy_row(ui: &mut egui::Ui, text: &str) {
         egui::vec2(ui.available_width(), height),
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| {
-            if ui.button("Kopieren").clicked() {
+            if ui.button(tr("Kopieren")).clicked() {
                 ui.ctx().copy_text(text.to_string());
             }
             let mut t = text.to_string();
@@ -803,17 +855,19 @@ fn copy_row(ui: &mut egui::Ui, text: &str) {
 
 fn stems_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.label(
-        RichText::new("KI-Modelle für die Stem-Trennung: siehe Reiter „Komponenten“.")
-            .color(theme::TEXT_DIM),
+        RichText::new(tr(
+            "KI-Modelle für die Stem-Trennung: siehe Reiter „Komponenten“.",
+        ))
+        .color(theme::TEXT_DIM),
     );
     ui.checkbox(
         &mut app.cfg.save_stems,
-        "Getrennte Stems speichern (beim nächsten Laden sofort da)",
+        tr("Getrennte Stems speichern (beim nächsten Laden sofort da)"),
     );
     ui.horizontal(|ui| {
         if ui
-            .button("Stems für die ganze Sammlung vorberechnen")
-            .on_hover_text("Läuft nacheinander im Hintergrund, Track für Track")
+            .button(tr("Stems für die ganze Sammlung vorberechnen"))
+            .on_hover_text(tr("Läuft nacheinander im Hintergrund, Track für Track"))
             .clicked()
         {
             let tracks: Vec<library::Track> = app
@@ -824,12 +878,16 @@ fn stems_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 .cloned()
                 .collect();
             app.set_status(
-                format!("Stems für {} Tracks werden berechnet", tracks.len()),
+                tf!(
+                    "Stems für {} Tracks werden berechnet",
+                    "Computing stems for {} tracks",
+                    tracks.len()
+                ),
                 false,
             );
             app.stem_batch.queue(tracks, app.stem_model());
         }
-        if app.stem_batch.pending() > 0 && ui.button("Abbrechen").clicked() {
+        if app.stem_batch.pending() > 0 && ui.button(tr("Abbrechen")).clicked() {
             app.stem_batch.cancel();
         }
     });
@@ -840,8 +898,9 @@ fn stems_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         .filter(|t| t.stems_cached)
         .count();
     ui.label(
-        RichText::new(format!(
+        RichText::new(tf!(
             "Gespeicherte Stems: {cached} Tracks, {:.1} GB in {}",
+            "Saved stems: {cached} tracks, {:.1} GB in {}",
             crate::stems_cache::size_bytes() as f64 / 1e9,
             crate::stems_cache::root().display()
         ))

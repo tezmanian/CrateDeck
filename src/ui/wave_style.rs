@@ -11,6 +11,7 @@
 //! Zeichnen mit egui übernimmt `ui::waveform` (ein Mesh pro Streifen,
 //! Spalten auf festem Zeitraster, gleitend sub-pixel verschoben).
 
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 
 /// RGBA-Farbe, 0..=255.
@@ -69,10 +70,10 @@ impl WaveformStyle {
     /// Anzeigename.
     pub fn label(self) -> &'static str {
         match self {
-            WaveformStyle::Classic => "Klassisch",
-            WaveformStyle::ThreeBandMuted => "3-Band (gedämpft)",
-            WaveformStyle::Spectral => "Spektral",
-            WaveformStyle::DeckColor => "Deck-Farbe",
+            WaveformStyle::Classic => tr("Klassisch"),
+            WaveformStyle::ThreeBandMuted => tr("3-Band (gedämpft)"),
+            WaveformStyle::Spectral => tr("Spektral"),
+            WaveformStyle::DeckColor => tr("Deck-Farbe"),
         }
     }
 }
@@ -291,7 +292,7 @@ pub fn peak_over(analysis: &[Bands], from: usize, to: usize) -> Bands {
 /// Auswahl für Ansicht/Einstellungen. Gibt `true` zurück, wenn geändert.
 pub fn style_picker(ui: &mut eframe::egui::Ui, style: &mut WaveformStyle) -> bool {
     let before = *style;
-    eframe::egui::ComboBox::from_label("Waveform-Stil")
+    eframe::egui::ComboBox::from_label(tr("Waveform-Stil"))
         .selected_text(style.label())
         .show_ui(ui, |ui| {
             for s in WaveformStyle::ALL {

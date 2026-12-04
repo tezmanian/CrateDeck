@@ -2,6 +2,7 @@
 //! overview with play position. Every column is one quad in a single mesh,
 //! which egui hands to wgpu as one draw call.
 
+use crate::i18n::tr;
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, FontId, Mesh, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
 };
@@ -123,8 +124,8 @@ pub fn detail(
             theme::BG,
         );
         let msg = loading
-            .map(|l| format!("Lade „{l}“ …"))
-            .unwrap_or_else(|| "Track aus der Bibliothek hierher ziehen".to_string());
+            .map(|l| tf!("Lade „{l}“ …", "Loading “{l}” …"))
+            .unwrap_or_else(|| tr("Track aus der Bibliothek hierher ziehen").to_string());
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,

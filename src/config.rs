@@ -62,6 +62,8 @@ pub struct AppConfig {
     pub waveform_style: crate::ui::wave_style::WaveformStyle,
     /// Show keys as Camelot (true) or classic notation (false).
     pub camelot: bool,
+    /// Interface language; None = follow the operating system.
+    pub language: Option<crate::i18n::Lang>,
 }
 
 impl Default for AppConfig {
@@ -81,6 +83,7 @@ impl Default for AppConfig {
             waveform_seconds: 8.0,
             watch_folders: true,
             camelot: true,
+            language: None,
             waveform_style: Default::default(),
             mcp_enabled: false,
             auto_stems: true,

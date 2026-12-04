@@ -1,6 +1,7 @@
 //! The application: owns the engine, the library and all GUI state, and
 //! glues workers, keyboard, MIDI and the views together.
 
+use crate::i18n::tr;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -226,6 +227,7 @@ impl CrateDeckApp {
         } else {
             AppConfig::load()
         };
+        crate::i18n::apply(cfg.language);
         ui::theme::apply(&cc.egui_ctx);
         cc.egui_ctx.set_zoom_factor(cfg.ui_zoom.clamp(0.6, 2.0));
         let engine = Engine::start(&cfg.audio, demo_mode);
@@ -247,7 +249,10 @@ impl CrateDeckApp {
                 Err(e) => {
                     tracing::error!("Bibliothek konnte nicht geöffnet werden: {e}");
                     status = Some((
-                        format!("Bibliothek nicht verfügbar: {e}"),
+                        tf!(
+                            "Bibliothek nicht verfügbar: {e}",
+                            "Library not available: {e}"
+                        ),
                         Instant::now(),
                         true,
                     ));
@@ -310,7 +315,10 @@ impl CrateDeckApp {
         app.rebuild_keymap();
         if let Some(e) = app.engine.last_error.clone() {
             app.set_status(
-                format!("Audioausgabe nicht verfügbar ({e}) – Einstellungen prüfen"),
+                tf!(
+                    "Audioausgabe nicht verfügbar ({e}) – Einstellungen prüfen",
+                    "Audio output not available ({e}) – check the settings"
+                ),
                 true,
             );
         }
@@ -420,8 +428,9 @@ impl CrateDeckApp {
         }
         if self.engine.shared.deck_status[deck].playing.get() {
             self.set_status(
-                format!(
+                tf!(
                     "Deck {} spielt gerade – erst stoppen, dann laden",
+                    "Deck {} is playing – stop it before loading",
                     crate::shortcuts::deck_letter(deck)
                 ),
                 true,
@@ -433,7 +442,11 @@ impl CrateDeckApp {
         };
         if !track.path.is_file() {
             self.set_status(
-                format!("Datei nicht gefunden: {}", track.path.display()),
+                tf!(
+                    "Datei nicht gefunden: {}",
+                    "File not found: {}",
+                    track.path.display()
+                ),
                 true,
             );
             return;
@@ -480,7 +493,13 @@ impl CrateDeckApp {
                 self.load_track(deck, id, ctx);
                 self.browser.view_key = None;
             }
-            Err(e) => self.set_status(format!("Datei konnte nicht übernommen werden: {e}"), true),
+            Err(e) => self.set_status(
+                tf!(
+                    "Datei konnte nicht übernommen werden: {e}",
+                    "File could not be added: {e}"
+                ),
+                true,
+            ),
         }
     }
 
@@ -598,7 +617,10 @@ impl CrateDeckApp {
                 WorkerMsg::LoadFailed { deck, gen, error } => {
                     if self.decks[deck].gen == gen {
                         self.decks[deck].loading = None;
-                        self.set_status(format!("Laden fehlgeschlagen: {error}"), true);
+                        self.set_status(
+                            tf!("Laden fehlgeschlagen: {error}", "Loading failed: {error}"),
+                            true,
+                        );
                     }
                 }
                 WorkerMsg::Analyzed { track, result } => {
@@ -653,8 +675,9 @@ impl CrateDeckApp {
                     match self.library.add_scanned(tracks) {
                         Ok(ids) => {
                             self.set_status(
-                                format!(
+                                tf!(
                                     "{} neue Tracks importiert ({} gefunden)",
+                                    "{} new tracks imported ({} found)",
                                     ids.len(),
                                     n_found
                                 ),
@@ -667,7 +690,10 @@ impl CrateDeckApp {
                                 }
                             }
                         }
-                        Err(e) => self.set_status(format!("Import fehlgeschlagen: {e}"), true),
+                        Err(e) => self.set_status(
+                            tf!("Import fehlgeschlagen: {e}", "Import failed: {e}"),
+                            true,
+                        ),
                     }
                     if let Some(f) = folder {
                         let _ = self.library.add_folder(f);
@@ -679,15 +705,21 @@ impl CrateDeckApp {
                     Ok(ext) => match self.library.merge_external(ext) {
                         Ok((added, updated, lists)) => {
                             self.set_status(
-                                format!("Import: {added} neu, {updated} aktualisiert, {lists} Playlists"),
+                                tf!("Import: {added} neu, {updated} aktualisiert, {lists} Playlists", "Import: {added} new, {updated} updated, {lists} playlists"),
                                 false,
                             );
                             self.queue_unanalyzed(ctx);
                             self.browser.view_key = None;
                         }
-                        Err(e) => self.set_status(format!("Import fehlgeschlagen: {e}"), true),
+                        Err(e) => self.set_status(
+                            tf!("Import fehlgeschlagen: {e}", "Import failed: {e}"),
+                            true,
+                        ),
                     },
-                    Err(e) => self.set_status(format!("Import fehlgeschlagen: {e}"), true),
+                    Err(e) => self.set_status(
+                        tf!("Import fehlgeschlagen: {e}", "Import failed: {e}"),
+                        true,
+                    ),
                 },
                 WorkerMsg::NewFiles(files) => {
                     let new: Vec<PathBuf> = files
@@ -743,7 +775,7 @@ impl CrateDeckApp {
         let rec = self.engine.recorder();
         if rec.is_recording() {
             rec.stop();
-            self.set_status("Aufnahme beendet", false);
+            self.set_status(tr("Aufnahme beendet"), false);
         } else {
             let dir = self
                 .cfg
@@ -751,7 +783,13 @@ impl CrateDeckApp {
                 .clone()
                 .unwrap_or_else(config::default_record_dir);
             if let Err(e) = std::fs::create_dir_all(&dir) {
-                self.set_status(format!("Aufnahmeordner nicht verfügbar: {e}"), true);
+                self.set_status(
+                    tf!(
+                        "Aufnahmeordner nicht verfügbar: {e}",
+                        "Recording folder not available: {e}"
+                    ),
+                    true,
+                );
                 return;
             }
             let stamp = chrono_like_stamp();
@@ -765,7 +803,10 @@ impl CrateDeckApp {
                 self.cfg.record_format,
                 self.engine.sample_rate(),
             );
-            self.set_status(format!("Aufnahme läuft: {}", path.display()), false);
+            self.set_status(
+                tf!("Aufnahme läuft: {}", "Recording: {}", path.display()),
+                false,
+            );
         }
     }
 
@@ -931,7 +972,13 @@ impl CrateDeckApp {
             Ok(c) => {
                 self.midi.conn = Some(c);
                 self.cfg.midi_device = Some(name.to_string());
-                self.set_status(format!("MIDI-Controller verbunden: {name}"), false);
+                self.set_status(
+                    tf!(
+                        "MIDI-Controller verbunden: {name}",
+                        "MIDI controller connected: {name}"
+                    ),
+                    false,
+                );
             }
             Err(e) => self.set_status(format!("MIDI: {e}"), true),
         }
@@ -948,7 +995,11 @@ impl CrateDeckApp {
             .map(|m| m.save(&path).map_err(|e| e.to_string()));
         match r {
             Some(Ok(())) => self.set_status(
-                format!("MIDI-Mapping gespeichert: {}", path.display()),
+                tf!(
+                    "MIDI-Mapping gespeichert: {}",
+                    "MIDI mapping saved: {}",
+                    path.display()
+                ),
                 false,
             ),
             Some(Err(e)) => self.set_status(format!("MIDI-Mapping: {e}"), true),
@@ -984,7 +1035,7 @@ impl CrateDeckApp {
         match self.engine.set_timecode(&cfg) {
             Ok(()) => self.timecode_error = None,
             Err(e) => {
-                self.set_status(format!("Timecode-Eingang: {e}"), true);
+                self.set_status(tf!("Timecode-Eingang: {e}", "Timecode input: {e}"), true);
                 self.timecode_error = Some(e);
             }
         }
@@ -1036,7 +1087,10 @@ impl CrateDeckApp {
             match m {
                 MidiUi::Action(a) => self.perform(a, true, ctx),
                 MidiUi::Learned(t, k) => {
-                    self.set_status(format!("MIDI gelernt: {t} ← {k}"), false);
+                    self.set_status(
+                        tf!("MIDI gelernt: {t} ← {k}", "MIDI learned: {t} ← {k}"),
+                        false,
+                    );
                     if !self.demo_mode {
                         self.save_mapping();
                     }
