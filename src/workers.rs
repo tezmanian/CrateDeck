@@ -128,6 +128,17 @@ pub enum WorkerMsg {
         /// Where they came from (for display).
         source: String,
     },
+    /// Loudness of a loaded track was measured.
+    Loudness {
+        /// Deck.
+        deck: usize,
+        /// Request generation.
+        gen: u64,
+        /// Track id.
+        track: TrackId,
+        /// Integrated loudness (LUFS).
+        lufs: f64,
+    },
     /// Stems of a track were stored in the cache.
     StemsCached {
         /// Track id.
@@ -186,12 +197,27 @@ pub fn spawn_load(req: LoadRequest, tx: Sender<WorkerMsg>, ctx: eframe::egui::Co
                     ctx.request_repaint();
                     if analyze {
                         let mono = analysis::downmix_stereo(&buf.samples);
-                        let result = analysis::analyze_mono(&mono, buf.sample_rate, &bpm);
+                        let mut result = analysis::analyze_mono(&mono, buf.sample_rate, &bpm);
+                        result.loudness_lufs =
+                            analysis::loudness::integrated_lufs(&buf.samples, buf.sample_rate);
                         let _ = tx.send(WorkerMsg::Analyzed {
                             track: track.id,
                             result,
                         });
                         ctx.request_repaint();
+                    } else if track.loudness.is_none() {
+                        // Analysed before Auto-Gain existed: measure loudness now.
+                        if let Some(lufs) =
+                            analysis::loudness::integrated_lufs(&buf.samples, buf.sample_rate)
+                        {
+                            let _ = tx.send(WorkerMsg::Loudness {
+                                deck,
+                                gen,
+                                track: track.id,
+                                lufs,
+                            });
+                            ctx.request_repaint();
+                        }
                     }
                     if let Some(cancel) = stems {
                         separate_stems(
@@ -263,12 +289,12 @@ impl Analyzer {
             }
             let msg = match core_audio::track::decode_native(&path, Some(&cancel)) {
                 Ok((samples, sr)) => {
+                    let loudness = analysis::loudness::integrated_lufs(&samples, sr);
                     let mono = analysis::downmix_stereo(&samples);
                     drop(samples);
-                    WorkerMsg::Analyzed {
-                        track: id,
-                        result: analysis::analyze_mono(&mono, sr, &opts),
-                    }
+                    let mut result = analysis::analyze_mono(&mono, sr, &opts);
+                    result.loudness_lufs = loudness;
+                    WorkerMsg::Analyzed { track: id, result }
                 }
                 Err(_) => WorkerMsg::AnalysisFailed { track: id },
             };

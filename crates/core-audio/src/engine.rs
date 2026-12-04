@@ -325,7 +325,8 @@ impl EngineCore {
                 self.decks[d].tempo + p.bend.get() as f64
             };
             let buf = &mut self.deck_buf[d][..n];
-            self.decks[d].render(buf, p, rate);
+            let hq = sh.mixer.keylock_hq.get();
+            self.decks[d].render(buf, p, rate, hq);
         }
         // Effect units (pre-fader, per routed deck).
         for u in 0..NUM_FX_UNITS {

@@ -68,7 +68,7 @@ Benötigte Pakete (Debian/Ubuntu):
 ```sh
 sudo apt install build-essential pkg-config libasound2-dev libudev-dev \
     libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
-    libgl1-mesa-dev libvulkan1
+    libgl1-mesa-dev libvulkan1 libdbus-1-dev
 cargo build --release
 ```
 
@@ -155,7 +155,7 @@ GUI-Thread geloggt), kein Freigeben von Speicher (ersetzte Track-Puffer gehen
 | Vorschlag | Umgesetzt | Grund |
 |-----------|-----------|-------|
 | Dekodier-Thread füllt Ringpuffer | Loader-Thread dekodiert den ganzen Track in den RAM (`Arc<TrackBuffer>`) | Sofortige Sprünge für Hot Cues, Loops, Beat Jumps und Sync ohne Nachlade-Latenz; der Callback liest nur Speicher. So arbeiten auch die großen DJ-Programme. |
-| `signalsmith-stretch` / Rubber Band | eigener Pitch-Shifter (Delay-Line, zwei überblendete Leseköpfe) | Kein C++-Compiler nötig, allokationsfrei; sauber für ±8–16 %. Austauschbar in `dsp::PitchShifter`. |
+| `signalsmith-stretch` | Signalsmith Stretch (MIT) über eine eigene schlanke Bindung in `crates/stretch` (cc, ohne bindgen/LLVM), Latenz durch Vorauslesen kompensiert; eigener Pitch-Shifter als sparsamer Rückfall (Einstellung „Keylock in hoher Qualität“) | Das fertige Crate braucht libclang für bindgen; die eigene Bindung baut mit jedem C++-Compiler. |
 | `rusqlite` (SQLite) | `redb` (eingebettete, transaktionale Pure-Rust-Datenbank) + In-Memory-Index | Baut ohne C-Compiler auf allen Plattformen; Suche/Sortierung laufen ohnehin im Speicher (50 000 Tracks in Millisekunden, Test `large_collection_search_is_fast`). |
 | `aubio` | eigene Analyse | Keine C-Abhängigkeit, mit synthetischen Signalen getestet. |
 
@@ -170,3 +170,14 @@ Weitere Details stehen als Doku-Kommentare in den Modulen (`cargo doc --open`).
 
 `<Daten>`/`<Konfig>` sind unter Windows `%APPDATA%`, unter macOS
 `~/Library/Application Support`, unter Linux `~/.local/share` bzw. `~/.config`.
+
+## Weitere Bausteine
+
+* **Echtzeit-Priorität:** Audio-Ausgabe, Timecode-Eingang und Ersatzausgabe laufen mit
+  Echtzeit-Priorität (`audio_thread_priority`: MMCSS „Pro Audio“ unter Windows,
+  Mach-Time-Constraint unter macOS, RTKit/SCHED_FIFO unter Linux).
+* **Auto-Gain:** Die Hintergrund-Analyse misst die Lautheit jedes Tracks nach EBU R128
+  (`ebur128`). Beim Laden setzt das Deck den Gain auf *Ziel − Lautheit* (Standard −11 LUFS,
+  ±12 dB) – einstellbar unter *Einstellungen → Bibliothek*. Der Gain-Regler zeigt die
+  Werte im Tooltip.
+* **realfft:** BPM-, Tonart-Analyse und DSP-Stems nutzen reelle FFTs (halber Rechenaufwand).

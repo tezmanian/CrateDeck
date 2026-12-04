@@ -123,6 +123,8 @@ pub struct MixerParams {
     pub limiter: Flag,
     /// Quantize hot cues, loops and jumps to the beatgrid.
     pub quantize: Flag,
+    /// Keylock quality: Signalsmith Stretch (true) or the light built-in shifter.
+    pub keylock_hq: Flag,
 }
 
 impl Default for MixerParams {
@@ -138,6 +140,7 @@ impl Default for MixerParams {
             cue_channel: AtomicU32Cell::new(u32::MAX),
             limiter: Flag::new(true),
             quantize: Flag::new(true),
+            keylock_hq: Flag::new(true),
         }
     }
 }
@@ -271,6 +274,8 @@ pub struct MasterStatus {
     pub rec_dropped: AtomicU64Cell,
     /// Recording is running (audio thread feeds the recorder).
     pub recording: Flag,
+    /// The audio thread runs with real-time priority.
+    pub rt_priority: Flag,
     /// Frames recorded.
     pub rec_frames: AtomicU64Cell,
 }

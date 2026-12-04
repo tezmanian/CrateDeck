@@ -40,6 +40,8 @@ pub struct DeckUi {
     pub stem_progress: Option<f32>,
     /// Where the current stems came from ("DSP, live", "… gespeichert").
     pub stem_source: Option<String>,
+    /// Auto-Gain applied to this deck: (dB, track loudness in LUFS).
+    pub auto_gain: Option<(f64, f64)>,
     /// Cancels the running stem separation of this deck.
     pub stem_cancel: Arc<std::sync::atomic::AtomicBool>,
     /// Phase-locked display clock of this deck.
@@ -317,6 +319,7 @@ impl RustDeckApp {
     fn apply_mixer_settings(&self) {
         let sh = &self.engine.shared;
         sh.mixer.quantize.set(self.cfg.quantize);
+        sh.mixer.keylock_hq.set(self.cfg.keylock_hq);
         sh.mixer.xfader_curve.set(self.cfg.crossfader_curve);
         for deck in &sh.decks {
             deck.pitch_range.set(self.cfg.pitch_range);
@@ -514,6 +517,14 @@ impl RustDeckApp {
                     }
                     let info = *info;
                     self.send_load(deck, &info, None, false);
+                    // Auto-Gain: known loudness right away, otherwise neutral until measured.
+                    self.decks[deck].auto_gain = None;
+                    if self.cfg.auto_gain {
+                        self.engine.shared.decks[deck].gain.set(1.0);
+                        if let Some(lufs) = self.library.get(info.id).and_then(|t| t.loudness) {
+                            self.apply_auto_gain(deck, lufs);
+                        }
+                    }
                     let d = &mut self.decks[deck];
                     d.loading = None;
                     d.play_secs = 0.0;
@@ -549,6 +560,17 @@ impl RustDeckApp {
                         self.engine.send(Command::SetStems { deck, stems });
                     }
                 }
+                WorkerMsg::Loudness {
+                    deck,
+                    gen,
+                    track,
+                    lufs,
+                } => {
+                    let _ = self.library.update(track, |t| t.loudness = Some(lufs));
+                    if self.decks[deck].gen == gen {
+                        self.apply_auto_gain(deck, lufs);
+                    }
+                }
                 WorkerMsg::StemsCached { track } => {
                     let _ = self.library.update(track, |t| t.stems_cached = true);
                 }
@@ -560,6 +582,14 @@ impl RustDeckApp {
                 }
                 WorkerMsg::Analyzed { track, result } => {
                     self.analyzer.finished(track);
+                    if let Some(lufs) = result.loudness_lufs {
+                        let _ = self.library.update(track, |t| t.loudness = Some(lufs));
+                        for d in 0..NUM_DECKS {
+                            if self.decks[d].loaded.as_ref().is_some_and(|l| l.id == track) {
+                                self.apply_auto_gain(d, lufs);
+                            }
+                        }
+                    }
                     let key = result.key.map(|k| k.camelot_string());
                     if let Err(e) = self.library.set_analysis(
                         track,
@@ -911,6 +941,19 @@ impl RustDeckApp {
             .as_deref()
             .and_then(crate::ai_stems::model)
             .filter(|m| crate::ai_stems::is_installed(m))
+    }
+
+    /// Set the deck trim from the track loudness (Auto-Gain). Only while the
+    /// deck is not playing, so an audible track never jumps in level.
+    pub fn apply_auto_gain(&mut self, deck: usize, lufs: f64) {
+        if !self.cfg.auto_gain || self.engine.shared.deck_status[deck].playing.get() {
+            return;
+        }
+        let db = analysis::loudness::auto_gain_db(lufs, self.cfg.auto_gain_target as f64);
+        self.engine.shared.decks[deck]
+            .gain
+            .set(core_audio::dsp::db_to_gain(db as f32));
+        self.decks[deck].auto_gain = Some((db, lufs));
     }
 
     /// (Re)start or stop the timecode vinyl input according to the settings.

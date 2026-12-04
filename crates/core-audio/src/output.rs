@@ -324,6 +324,9 @@ where
     let err_shared = shared.clone();
     let data_cb = move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
         let start = Instant::now();
+        if warmup == 0 && promote_rt((data.len() / channels.max(1)) as u32, sr as u32) {
+            shared.master.rt_priority.set(true);
+        }
         let frames = data.len() / channels.max(1);
         let expected = frames as f64 / sr;
         // Glitch detection: a callback that arrives much later than one
@@ -379,6 +382,7 @@ pub fn start_null(
     let thread = std::thread::Builder::new()
         .name("rustdeck-null-audio".into())
         .spawn(move || {
+            promote_rt(frames as u32, sample_rate);
             let mut buf = vec![0.0f32; frames * 2];
             let period = Duration::from_secs_f64(frames as f64 / sample_rate as f64);
             let mut next = Instant::now();
@@ -567,7 +571,14 @@ where
     f32: FromSample<T>,
 {
     let ch = cfg.channels as usize;
+    let mut promoted = false;
+    let rate = cfg.sample_rate.0;
     let data_cb = move |data: &[T], _: &cpal::InputCallbackInfo| {
+        if !promoted {
+            promoted = true;
+            let frames = (data.len() / ch.max(1)) as u32;
+            let _ = promote_rt(frames, rate);
+        }
         // Real-time: no allocation, no locks – decode and publish atomics.
         for frame in data.chunks_exact(ch.max(1)) {
             for (_, c, dec) in decoders.iter_mut() {
@@ -586,4 +597,35 @@ where
     device
         .build_input_stream(cfg, data_cb, err_cb, None)
         .map_err(|e| e.to_string())
+}
+
+/// Raise the calling (audio) thread to real-time priority.
+///
+/// Called once from inside the first audio callback (MMCSS "Pro Audio" on
+/// Windows, Mach time-constraint on macOS, RTKit/SCHED_FIFO on Linux). The
+/// priority stays for the thread's lifetime, so the handle is intentionally
+/// leaked. Returns `true` on success; failure is harmless (normal priority).
+fn promote_rt(buffer_frames: u32, sample_rate: u32) -> bool {
+    match audio_thread_priority::promote_current_thread_to_real_time(buffer_frames, sample_rate) {
+        Ok(handle) => {
+            // Never drop: on some platforms dropping would demote the thread.
+            let _ = std::mem::ManuallyDrop::new(handle);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod rt_tests {
+    #[test]
+    fn thread_can_be_promoted_to_real_time() {
+        let ok = std::thread::spawn(|| super::promote_rt(256, 48_000))
+            .join()
+            .unwrap();
+        // On CI containers without RT rights this may fail; it must not panic.
+        eprintln!("real-time priority: {ok}");
+        #[cfg(target_os = "windows")]
+        assert!(ok, "MMCSS promotion should work on Windows");
+    }
 }

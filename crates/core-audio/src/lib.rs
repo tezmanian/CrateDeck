@@ -92,6 +92,7 @@ pub struct Engine {
     seen_overloads: u64,
     seen_dropped: u64,
     timecode: Option<output::TimecodeInput>,
+    rt_logged: bool,
 }
 
 impl Engine {
@@ -117,6 +118,7 @@ impl Engine {
             seen_overloads: 0,
             seen_dropped: 0,
             timecode: None,
+            rt_logged: false,
         };
         let _ = e.restart(cfg, silent);
         e
@@ -235,6 +237,10 @@ impl Engine {
     /// Call regularly from the GUI thread: frees returned track buffers and
     /// logs glitches detected by the audio thread.
     pub fn maintenance(&mut self) {
+        if !self.rt_logged && self.shared.master.rt_priority.get() {
+            self.rt_logged = true;
+            tracing::info!("Audio-Thread läuft mit Echtzeit-Priorität");
+        }
         if let Some(g) = self.garbage.as_mut() {
             let mut old = Vec::new();
             while let Ok(t) = g.pop() {

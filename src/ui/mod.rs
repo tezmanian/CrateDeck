@@ -2,6 +2,7 @@
 //! waveforms stacked, deck A | mixer | deck B, effect units, library.
 
 pub mod browser;
+pub mod components_tab;
 pub mod deck;
 pub mod mixer;
 pub mod models_tab;
@@ -231,7 +232,11 @@ fn top_bar(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     .size(11.5)
                     .color(load_col),
             )
-            .on_hover_text("Auslastung des Audio-Callbacks");
+            .on_hover_text(if m.rt_priority.get() {
+                "Auslastung des Audio-Callbacks – Audio-Thread mit Echtzeit-Priorität"
+            } else {
+                "Auslastung des Audio-Callbacks – normale Thread-Priorität"
+            });
             if let Some(o) = app.engine.output() {
                 let frames = m.block_frames.get();
                 let lat = if frames > 0 {

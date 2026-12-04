@@ -13,7 +13,7 @@
 //!    the onsets over the whole track. The winning phase is the beatgrid
 //!    anchor (first beat).
 
-use rustfft::{num_complex::Complex32, FftPlanner};
+use realfft::RealFftPlanner;
 use serde::{Deserialize, Serialize};
 
 const FFT_SIZE: usize = 1024;
@@ -85,7 +85,7 @@ pub fn onset_envelope(mono: &[f32], sample_rate: u32) -> OnsetEnvelope {
         };
     }
     let frames = (mono.len() - FFT_SIZE) / hop + 1;
-    let mut planner = FftPlanner::<f32>::new();
+    let mut planner = RealFftPlanner::<f32>::new();
     let fft = planner.plan_fft_forward(FFT_SIZE);
     let window: Vec<f32> = (0..FFT_SIZE)
         .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / FFT_SIZE as f32).cos())
@@ -95,16 +95,18 @@ pub fn onset_envelope(mono: &[f32], sample_rate: u32) -> OnsetEnvelope {
     let low_bins = ((180.0 * FFT_SIZE as f64 / sr).ceil() as usize).clamp(2, bins);
     let mut prev = vec![0.0f32; bins];
     let mut cur = vec![0.0f32; bins];
-    let mut buf = vec![Complex32::new(0.0, 0.0); FFT_SIZE];
-    let mut scratch = vec![Complex32::new(0.0, 0.0); fft.get_inplace_scratch_len()];
+    let mut input = fft.make_input_vec();
+    let mut buf = fft.make_output_vec();
+    let mut scratch = fft.make_scratch_vec();
     let mut flux = Vec::with_capacity(frames);
     let mut low_flux = Vec::with_capacity(frames);
     for f in 0..frames {
         let start = f * hop;
-        for (i, c) in buf.iter_mut().enumerate() {
-            *c = Complex32::new(mono[start + i] * window[i], 0.0);
+        for (i, c) in input.iter_mut().enumerate() {
+            *c = mono[start + i] * window[i];
         }
-        fft.process_with_scratch(&mut buf, &mut scratch);
+        // Real-input FFT: half the work of a complex FFT.
+        let _ = fft.process_with_scratch(&mut input, &mut buf, &mut scratch);
         let mut sum = 0.0f32;
         let mut low = 0.0f32;
         for k in 1..bins {

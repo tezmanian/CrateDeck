@@ -15,6 +15,7 @@
 
 pub mod bpm;
 pub mod key;
+pub mod loudness;
 pub mod stems;
 pub mod waveform;
 
@@ -35,6 +36,9 @@ pub struct AnalysisResult {
     pub key: Option<MusicalKey>,
     /// Length of the analysed audio in seconds.
     pub duration_sec: f64,
+    /// Integrated loudness (EBU R128) in LUFS, if measured.
+    #[serde(default)]
+    pub loudness_lufs: Option<f64>,
 }
 
 /// Mix an interleaved stereo buffer down to mono.
@@ -56,6 +60,7 @@ pub fn analyze_mono(mono: &[f32], sample_rate: u32, opts: &BpmOptions) -> Analys
         grid_offset_sec: bpm.map(|b| b.first_beat_sec).unwrap_or(0.0),
         key,
         duration_sec: mono.len() as f64 / sample_rate.max(1) as f64,
+        loudness_lufs: None,
     }
 }
 

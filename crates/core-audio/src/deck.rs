@@ -41,6 +41,14 @@ pub struct Deck {
     eq: ThreeBandEq,
     filter: SweepFilter,
     shifter: PitchShifter,
+    // High-quality keylock (Signalsmith Stretch) and its block buffers.
+    stretch: stretch::Stretch,
+    st_in: Vec<f32>,
+    st_out: Vec<f32>,
+    st_pre: Vec<f32>,
+    st_latency: usize,
+    st_active: bool,
+    st_fade: f32,
     gain: Smoother,
     run: Smoother,
     fade_pos: f64,
@@ -53,6 +61,9 @@ pub struct Deck {
 impl Deck {
     /// Create an empty deck for a sample rate.
     pub fn new(sr: u32) -> Self {
+        // High-quality keylock engine (allocates here, never on the audio thread).
+        let hq = stretch::Stretch::new(2, sr);
+        let st_latency = hq.latency();
         let srf = sr as f32;
         Self {
             track: None,
@@ -75,6 +86,13 @@ impl Deck {
             eq: ThreeBandEq::new(srf),
             filter: SweepFilter::new(srf),
             shifter: PitchShifter::new(srf),
+            stretch: hq,
+            st_in: vec![0.0; 2 * 1024],
+            st_out: vec![0.0; 2 * 1024],
+            st_pre: vec![0.0; 2 * st_latency.max(1)],
+            st_latency,
+            st_active: false,
+            st_fade: 0.0,
             gain: Smoother::new(1.0, 10.0, srf),
             run: Smoother::new(0.0, 2.0, srf),
             fade_pos: 0.0,
@@ -474,8 +492,42 @@ impl Deck {
     /// Render `out.len()` stereo frames of the channel strip (pre-fader).
     ///
     /// `rate` is the playback speed (tempo × bend).
-    pub fn render(&mut self, out: &mut [[f32; 2]], params: &DeckParams, rate: f64) {
+    pub fn render(
+        &mut self,
+        out: &mut [[f32; 2]],
+        params: &DeckParams,
+        rate: f64,
+        hq_keylock: bool,
+    ) {
         self.last_rate = rate;
+        // High-quality keylock (Signalsmith Stretch) works on blocks and has
+        // a latency. To stay on the beat, the track is read ahead by that
+        // latency (× rate), so the stretched output lines up with `pos`.
+        let keylock_on = params.keylock.get() && rate > 0.5;
+        let use_hq = hq_keylock && keylock_on && out.len() * 2 <= self.st_in.len();
+        let ahead = if use_hq {
+            self.st_latency as f64 * rate
+        } else {
+            0.0
+        };
+        if use_hq && !self.st_active {
+            // (Re)start: pre-roll the stretcher with the audio just before the
+            // read position so it outputs sound at once (no latency gap).
+            self.stretch.reset();
+            if let Some(t) = self.track.as_deref() {
+                let n = self.st_pre.len() / 2;
+                let start = self.pos + ahead - n as f64 * rate;
+                for i in 0..n {
+                    let fr = self.read(t, start + i as f64 * rate);
+                    self.st_pre[2 * i] = fr[0];
+                    self.st_pre[2 * i + 1] = fr[1];
+                }
+                self.stretch.set_transpose((1.0 / rate) as f32);
+                self.stretch.seek(&mut self.st_pre, rate);
+            }
+            self.st_fade = 0.0;
+        }
+        self.st_active = use_hq;
         let Some(track) = self.track.clone() else {
             out.iter_mut().for_each(|f| *f = [0.0; 2]);
             return;
@@ -511,10 +563,12 @@ impl Deck {
             let st = if use_stems { stems.as_deref() } else { None };
             let mut s = [0.0f32; 2];
             if run > 0.0001 {
-                s = self.read_mix(&track, st, self.pos, g);
+                let p = self.ahead_pos(self.pos, ahead);
+                s = self.read_mix(&track, st, p, g);
                 if self.fade_left > 0 {
                     let t = self.fade_left as f32 / JUMP_FADE as f32;
-                    let o = self.read_mix(&track, st, self.fade_pos, g);
+                    let fp = self.ahead_pos(self.fade_pos, ahead);
+                    let o = self.read_mix(&track, st, fp, g);
                     s[0] = s[0] * (1.0 - t) + o[0] * t;
                     s[1] = s[1] * (1.0 - t) + o[1] * t;
                     self.fade_pos += rate;
@@ -537,16 +591,52 @@ impl Deck {
                     self.pos = 0.0;
                 }
             }
+            // Simple keylock (fallback): per-sample delay-line shifter.
             // No keylock while scratching / playing backwards.
-            if keylock && rate > 0.5 && (ratio - 1.0).abs() > 1e-4 {
+            if keylock && !use_hq && rate > 0.5 && (ratio - 1.0).abs() > 1e-4 {
                 self.shifter.process(&mut s, ratio);
             }
+            *f = s;
+        }
+        // High-quality keylock: transpose the whole block by 1/rate.
+        if use_hq {
+            let n = out.len();
+            for (i, f) in out.iter().enumerate() {
+                self.st_in[2 * i] = f[0];
+                self.st_in[2 * i + 1] = f[1];
+            }
+            self.stretch.set_transpose(ratio);
+            let (inp, outp) = (&mut self.st_in[..2 * n], &mut self.st_out[..2 * n]);
+            self.stretch.process(inp, outp);
+            // Short fade-in after (re)starting the stretcher.
+            for (i, f) in out.iter_mut().enumerate() {
+                self.st_fade = (self.st_fade + 1.0 / 256.0).min(1.0);
+                let w = self.st_fade;
+                f[0] = self.st_out[2 * i] * w;
+                f[1] = self.st_out[2 * i + 1] * w;
+            }
+        }
+        // Channel strip: trim, EQ, filter.
+        for f in out.iter_mut() {
+            let mut s = *f;
             let g = self.gain.next(gain_target);
             s[0] *= g;
             s[1] *= g;
             self.eq.process(&mut s, eq_targets);
             self.filter.process(&mut s, filter);
             *f = s;
+        }
+    }
+
+    /// Position `off` frames ahead of `pos`, wrapped into an active loop.
+    #[inline]
+    fn ahead_pos(&self, pos: f64, off: f64) -> f64 {
+        let p = pos + off;
+        if off > 0.0 && self.loop_active && self.loop_out > self.loop_in && p >= self.loop_out {
+            let len = self.loop_out - self.loop_in;
+            self.loop_in + (p - self.loop_in).rem_euclid(len)
+        } else {
+            p
         }
     }
 
@@ -611,7 +701,7 @@ mod tests {
     fn run(d: &mut Deck, frames: usize) {
         let p = DeckParams::default();
         let mut buf = vec![[0.0f32; 2]; frames];
-        d.render(&mut buf, &p, 1.0);
+        d.render(&mut buf, &p, 1.0, true);
     }
 
     #[test]
@@ -701,5 +791,86 @@ mod tests {
         d.pos = 30_000.0; // phase 0.25
         d.align_phase(0.5);
         assert!((d.beat_phase() - 0.5).abs() < 1e-9);
+    }
+}
+
+#[cfg(test)]
+mod keylock_tests {
+    use super::*;
+
+    fn zero_cross_freq(sig: &[f32], sr: f32) -> f32 {
+        let n = sig.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+        n as f32 / (sig.len() as f32 / sr)
+    }
+
+    /// Track: 440 Hz tone with a loud click at 2.0 s.
+    fn deck() -> Deck {
+        let sr = 48_000;
+        let n = sr as usize * 6;
+        let mut s = Vec::with_capacity(n * 2);
+        for i in 0..n {
+            let mut v = (std::f32::consts::TAU * 440.0 * i as f32 / sr as f32).sin() * 0.3;
+            if (96_000..96_040).contains(&i) {
+                v = 0.95;
+            }
+            s.push(v);
+            s.push(v);
+        }
+        let mut d = Deck::new(sr);
+        d.load(
+            Arc::new(TrackBuffer::new(1, s, sr)),
+            120.0,
+            0.0,
+            0.0,
+            [None; HOT_CUES],
+            0.0,
+            true,
+        );
+        d
+    }
+
+    fn render(d: &mut Deck, p: &DeckParams, rate: f64, hq: bool, secs: f32) -> Vec<f32> {
+        let mut out = Vec::new();
+        let mut buf = vec![[0.0f32; 2]; 480];
+        for _ in 0..(secs * 100.0) as usize {
+            d.render(&mut buf, p, rate, hq);
+            out.extend(buf.iter().map(|f| f[0]));
+        }
+        out
+    }
+
+    #[test]
+    fn hq_keylock_keeps_pitch_and_timing() {
+        let p = DeckParams::default();
+        p.keylock.set(true);
+        let mut d = deck();
+        let out = render(&mut d, &p, 1.1, true, 2.5);
+        // Pitch stays at 440 Hz although the deck runs 10 % faster.
+        let f = zero_cross_freq(&out[9_600..48_000], 48_000.0);
+        assert!((f - 440.0).abs() < 6.0, "pitch {f} Hz");
+        // The click (track time 2.0 s) is heard when the playhead gets there:
+        // 2.0 s / 1.1 = 1.818 s of output – latency is compensated.
+        let peak = out
+            .iter()
+            .enumerate()
+            .skip(48_000)
+            .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+            .map(|(i, _)| i)
+            .unwrap();
+        let expected = (96_000.0 / 1.1) as usize;
+        let err_ms = (peak as f64 - expected as f64).abs() / 48.0;
+        assert!(err_ms < 15.0, "click {err_ms:.1} ms off");
+    }
+
+    #[test]
+    fn switching_keylock_on_has_no_gap() {
+        let p = DeckParams::default();
+        let mut d = deck();
+        render(&mut d, &p, 1.05, true, 0.5);
+        p.keylock.set(true);
+        let out = render(&mut d, &p, 1.05, true, 0.2);
+        // After the short fade-in the tone is there right away.
+        let level = out[480..4_800].iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        assert!(level > 0.2, "level {level}");
     }
 }

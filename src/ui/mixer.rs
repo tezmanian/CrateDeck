@@ -79,7 +79,14 @@ fn channel_strip(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
         // Gain.
         let mut g = trim_gain_to_knob(p.gain.get());
         if widgets::knob(ui, &mut g, 0.5, "GAIN", true, theme::TEXT, KNOB)
-            .on_hover_text(format!("Gain {:+.1} dB", (g - 0.5) * 24.0))
+            .on_hover_text(match app.decks[d].auto_gain {
+                Some((db, lufs)) => format!(
+                    "Gain {:+.1} dB – Auto-Gain {db:+.1} dB (Track {lufs:.1} LUFS → Ziel {:.0} LUFS)",
+                    (g - 0.5) * 24.0,
+                    app.cfg.auto_gain_target
+                ),
+                None => format!("Gain {:+.1} dB", (g - 0.5) * 24.0),
+            })
             .changed()
         {
             p.gain.set(trim_knob_to_gain(g));

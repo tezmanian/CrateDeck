@@ -20,7 +20,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rustfft::{num_complex::Complex32, FftPlanner};
+use realfft::{num_complex::Complex32, RealFftPlanner};
 
 /// Three stored stems as interleaved stereo `i16` (same length as the
 /// track). The fourth stem ("melody") is the residual.
@@ -89,14 +89,13 @@ impl StemSeparator for DspSeparator {
     ) -> Result<StemSet, String> {
         let frames = interleaved.len() / 2;
         let sr = sample_rate.max(1) as f32;
-        let mut planner = FftPlanner::<f32>::new();
+        // Real-input FFTs (realfft): half the work of complex transforms.
+        let mut planner = RealFftPlanner::<f32>::new();
         let fwd = planner.plan_fft_forward(N);
         let inv = planner.plan_fft_inverse(N);
-        let mut scratch = vec![
-            Complex32::new(0.0, 0.0);
-            fwd.get_inplace_scratch_len()
-                .max(inv.get_inplace_scratch_len())
-        ];
+        let mut scratch =
+            vec![Complex32::new(0.0, 0.0); fwd.get_scratch_len().max(inv.get_scratch_len())];
+        let mut time = vec![0.0f32; N];
         // √Hann: analysis × synthesis = Hann, which sums to 1 at 50 % overlap.
         let win: Vec<f32> = (0..N)
             .map(|i| (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos()).sqrt())
@@ -120,28 +119,29 @@ impl StemSeparator for DspSeparator {
         let mut ring: std::collections::VecDeque<Frame> =
             std::collections::VecDeque::with_capacity(T_MED);
         let half_t = T_MED / 2;
-        let mut buf = vec![Complex32::new(0.0, 0.0); N];
+        let mut buf = vec![Complex32::new(0.0, 0.0); BINS];
         let mut tmp_t = [0.0f32; T_MED];
         let mut tmp_f = [0.0f32; F_MED];
         let mut masks = vec![[0.0f32; 3]; BINS];
 
         let analyze = |f: usize,
+                       time: &mut Vec<f32>,
                        buf: &mut Vec<Complex32>,
                        scratch: &mut Vec<Complex32>,
                        ch: usize|
          -> Vec<Complex32> {
             let s0 = start(f);
-            for (i, c) in buf.iter_mut().enumerate() {
+            for (i, c) in time.iter_mut().enumerate() {
                 let idx = s0 + i as isize;
                 let x = if idx >= 0 && (idx as usize) < frames {
                     interleaved[idx as usize * 2 + ch]
                 } else {
                     0.0
                 };
-                *c = Complex32::new(x * win[i], 0.0);
+                *c = x * win[i];
             }
-            fwd.process_with_scratch(buf, scratch);
-            buf[..BINS].to_vec()
+            let _ = fwd.process_with_scratch(time, buf, scratch);
+            buf.clone()
         };
 
         // Process frame `f` once frames up to f + half_t are in the ring.
@@ -150,8 +150,8 @@ impl StemSeparator for DspSeparator {
                 return Err("abgebrochen".into());
             }
             if f < total_frames {
-                let l = analyze(f, &mut buf, &mut scratch, 0);
-                let r = analyze(f, &mut buf, &mut scratch, 1);
+                let l = analyze(f, &mut time, &mut buf, &mut scratch, 0);
+                let r = analyze(f, &mut time, &mut buf, &mut scratch, 1);
                 let mag = l
                     .iter()
                     .zip(&r)
@@ -210,14 +210,14 @@ impl StemSeparator for DspSeparator {
                     for k in 0..BINS {
                         buf[k] = spec[k] * masks[k][stem];
                     }
-                    for k in 1..N - BINS + 1 {
-                        buf[N - k] = buf[k].conj();
-                    }
-                    inv.process_with_scratch(&mut buf, &mut scratch);
+                    // A real signal has purely real DC and Nyquist bins.
+                    buf[0].im = 0.0;
+                    buf[BINS - 1].im = 0.0;
+                    let _ = inv.process_with_scratch(&mut buf, &mut time, &mut scratch);
                     for i in 0..N {
                         let idx = s0 + i as isize;
                         if idx >= 0 && (idx as usize) < frames {
-                            acc[idx as usize * 2 + ch] += buf[i].re * win[i] / N as f32;
+                            acc[idx as usize * 2 + ch] += time[i] * win[i] / N as f32;
                         }
                     }
                 }

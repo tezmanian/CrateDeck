@@ -44,6 +44,12 @@ pub struct AppConfig {
     pub stem_model: Option<String>,
     /// Use the AI model also when loading a track without saved stems.
     pub stem_model_live: bool,
+    /// Keylock quality: Signalsmith Stretch (true) or the light built-in shifter.
+    pub keylock_hq: bool,
+    /// Set the trim from the track loudness when loading (Auto-Gain).
+    pub auto_gain: bool,
+    /// Auto-Gain target loudness in LUFS.
+    pub auto_gain_target: f32,
     /// Separate stems automatically after loading a track.
     pub auto_stems: bool,
     /// Keep separated stems on disk for next time.
@@ -78,6 +84,9 @@ impl Default for AppConfig {
             waveform_style: Default::default(),
             mcp_enabled: false,
             auto_stems: true,
+            auto_gain: true,
+            keylock_hq: true,
+            auto_gain_target: -11.0,
             stem_model: None,
             stem_model_live: false,
             save_stems: true,

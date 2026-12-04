@@ -7,5 +7,6 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-rustfft.workspace = true
+realfft.workspace = true
+ebur128.workspace = true
 serde.workspace = true

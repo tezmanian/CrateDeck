@@ -12,7 +12,7 @@ use crate::config;
 use crate::control::continuous_targets;
 use crate::shortcuts::{default_shortcuts, Action};
 
-const TABS: [&str; 7] = [
+const TABS: [&str; 8] = [
     "Audio",
     "Timecode",
     "MIDI",
@@ -20,6 +20,7 @@ const TABS: [&str; 7] = [
     "Bibliothek",
     "Aufnahme",
     "MCP",
+    "Komponenten",
 ];
 const BUFFER_SIZES: [u32; 7] = [64, 128, 256, 512, 1024, 2048, 4096];
 
@@ -50,7 +51,8 @@ pub fn settings_window(app: &mut RustDeckApp, ctx: &egui::Context) {
                 3 => keys_tab(app, ui),
                 4 => library_tab(app, ui, ctx),
                 5 => record_tab(app, ui),
-                _ => mcp_tab(app, ui, ctx),
+                6 => mcp_tab(app, ui, ctx),
+                _ => super::components_tab::components_tab(app, ui),
             });
         });
     if !open {
@@ -613,6 +615,27 @@ fn library_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         }
     });
     ui.checkbox(&mut app.cfg.keylock_default, "Keylock standardmäßig an");
+    if ui
+        .checkbox(
+            &mut app.cfg.keylock_hq,
+            "Keylock in hoher Qualität (Signalsmith Stretch)",
+        )
+        .on_hover_text("Aus: einfacher, sparsamer Pitch-Shifter (gut bis etwa ±8 %)")
+        .changed()
+    {
+        app.engine.shared.mixer.keylock_hq.set(app.cfg.keylock_hq);
+    }
+    ui.horizontal(|ui| {
+        ui.checkbox(
+            &mut app.cfg.auto_gain,
+            "Auto-Gain beim Laden (EBU R128), Ziel:",
+        )
+        .on_hover_text("Gleicht unterschiedlich laute Tracks über den Gain-Regler an");
+        ui.add_enabled(
+            app.cfg.auto_gain,
+            egui::Slider::new(&mut app.cfg.auto_gain_target, -18.0..=-6.0).suffix(" LUFS"),
+        );
+    });
     ui.checkbox(
         &mut app.cfg.auto_stems,
         "Stems (Vocals, Drums, Bass, Melodie) nach dem Laden automatisch trennen",
@@ -775,7 +798,10 @@ fn copy_row(ui: &mut egui::Ui, text: &str) {
 }
 
 fn stems_settings(app: &mut RustDeckApp, ui: &mut egui::Ui) {
-    super::models_tab::ai_model_settings(app, ui);
+    ui.label(
+        RichText::new("KI-Modelle für die Stem-Trennung: siehe Reiter „Komponenten“.")
+            .color(theme::TEXT_DIM),
+    );
     ui.checkbox(
         &mut app.cfg.save_stems,
         "Getrennte Stems speichern (beim nächsten Laden sofort da)",

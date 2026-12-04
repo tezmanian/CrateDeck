@@ -6,7 +6,7 @@
 //! Krumhansl–Kessler major/minor key profiles; the best Pearson correlation
 //! wins.
 
-use rustfft::{num_complex::Complex32, FftPlanner};
+use realfft::RealFftPlanner;
 use serde::{Deserialize, Serialize};
 
 const NOTE_NAMES: [&str; 12] = [
@@ -164,7 +164,7 @@ pub fn chromagram(mono: &[f32], sample_rate: u32) -> [f32; 12] {
     }
     let sr = sample_rate as f32;
     let hop = N; // non-overlapping frames are plenty for a whole-track average
-    let mut planner = FftPlanner::<f32>::new();
+    let mut planner = RealFftPlanner::<f32>::new();
     let fft = planner.plan_fft_forward(N);
     let window: Vec<f32> = (0..N)
         .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())
@@ -181,14 +181,16 @@ pub fn chromagram(mono: &[f32], sample_rate: u32) -> [f32; 12] {
             Some((k, pc))
         })
         .collect();
-    let mut buf = vec![Complex32::new(0.0, 0.0); N];
-    let mut scratch = vec![Complex32::new(0.0, 0.0); fft.get_inplace_scratch_len()];
+    let mut input = fft.make_input_vec();
+    let mut buf = fft.make_output_vec();
+    let mut scratch = fft.make_scratch_vec();
     let mut start = 0;
     while start + N <= mono.len() {
-        for (i, c) in buf.iter_mut().enumerate() {
-            *c = Complex32::new(mono[start + i] * window[i], 0.0);
+        for (i, c) in input.iter_mut().enumerate() {
+            *c = mono[start + i] * window[i];
         }
-        fft.process_with_scratch(&mut buf, &mut scratch);
+        // Real-input FFT: half the work of a complex FFT.
+        let _ = fft.process_with_scratch(&mut input, &mut buf, &mut scratch);
         let mut frame = [0.0f32; 12];
         for &(k, pc) in &bins {
             frame[pc] += buf[k].norm_sqr();
