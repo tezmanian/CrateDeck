@@ -24,6 +24,8 @@ use crate::workers;
 
 /// Draw the whole window.
 pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
+    // Ctrl +/−/0 (built into egui) change the zoom too – keep the setting in sync.
+    app.cfg.ui_zoom = ctx.zoom_factor();
     egui::TopBottomPanel::top("topbar")
         .exact_height(34.0)
         .frame(
@@ -135,15 +137,7 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             }
         });
         ui.menu_button("Ansicht", |ui| {
-            let mut z = app.cfg.ui_zoom;
-            ui.label("Zoom");
-            if ui
-                .add(egui::Slider::new(&mut z, 0.7..=1.6).step_by(0.05))
-                .changed()
-            {
-                app.cfg.ui_zoom = z;
-                ctx.set_zoom_factor(z);
-            }
+            zoom_controls(app, ui, ctx);
             ui.label("Waveform-Ausschnitt (Sekunden)");
             ui.add(egui::Slider::new(&mut app.cfg.waveform_seconds, 3.0..=30.0));
             ui.separator();
@@ -385,6 +379,58 @@ fn status_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             }
         });
     });
+}
+
+/// Zoom range of the UI.
+const ZOOM_MIN: f32 = 0.7;
+const ZOOM_MAX: f32 = 1.6;
+const ZOOM_PRESETS: [f32; 6] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
+
+/// Zoom in the "Ansicht" menu. Changing the zoom rescales the whole UI –
+/// including the slider under the mouse – so applying it while dragging
+/// made the handle jump back and forth. The slider therefore only edits a
+/// pending value (shown as %) and the zoom is applied when the mouse is
+/// released; presets and −/+ apply immediately.
+fn zoom_controls(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    let id = egui::Id::new("zoom_pending");
+    let mut z: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(app.cfg.ui_zoom);
+    let mut apply = None;
+    ui.label(format!("Zoom: {:.0} %", z * 100.0));
+    ui.horizontal(|ui| {
+        if ui.small_button("−").clicked() {
+            apply = Some(app.cfg.ui_zoom - 0.05);
+        }
+        let r = ui.add(
+            egui::Slider::new(&mut z, ZOOM_MIN..=ZOOM_MAX)
+                .step_by(0.05)
+                .show_value(false),
+        );
+        if r.drag_stopped() || (r.changed() && !r.dragged()) {
+            apply = Some(z);
+        }
+        if ui.small_button("+").clicked() {
+            apply = Some(app.cfg.ui_zoom + 0.05);
+        }
+    });
+    ui.horizontal(|ui| {
+        for p in ZOOM_PRESETS {
+            let on = (app.cfg.ui_zoom - p).abs() < 0.01;
+            if ui
+                .selectable_label(on, format!("{:.0} %", p * 100.0))
+                .clicked()
+            {
+                apply = Some(p);
+            }
+        }
+    });
+    if let Some(v) = apply {
+        let v = (v.clamp(ZOOM_MIN, ZOOM_MAX) * 20.0).round() / 20.0;
+        app.cfg.ui_zoom = v;
+        ctx.set_zoom_factor(v);
+        ui.data_mut(|d| d.remove::<f32>(id));
+    } else if (z - app.cfg.ui_zoom).abs() > f32::EPSILON {
+        ui.data_mut(|d| d.insert_temp(id, z));
+    }
 }
 
 /// Widths of the status bar slots (JetBrains Mono 11 px ≈ 6.7 px per char).
