@@ -64,6 +64,8 @@ pub struct AppConfig {
     pub sampler_bank: String,
     /// Show the sampler bar above the library.
     pub sampler_bar: bool,
+    /// Number of decks shown and used: 2 or 4.
+    pub deck_count: u8,
     /// Extra sample folders (the default `<data>/samples` is always used).
     pub sample_folders: Vec<PathBuf>,
     /// Run the built-in MCP server (localhost only).
@@ -110,6 +112,7 @@ impl Default for AppConfig {
             key_sync_target: analysis::KeySyncTarget::Harmonic,
             sampler_bank: "Default".into(),
             sampler_bar: false,
+            deck_count: 2,
             sample_folders: Vec::new(),
             timecode: Default::default(),
             mcp_port: crate::mcp::DEFAULT_PORT,
@@ -176,5 +179,31 @@ impl AppConfig {
             }
             Err(e) => tracing::warn!("Einstellungen: {e}"),
         }
+    }
+}
+
+impl AppConfig {
+    /// Decks in use (2 or 4).
+    pub fn decks(&self) -> usize {
+        if self.deck_count >= 4 {
+            4.min(core_audio::NUM_DECKS)
+        } else {
+            2
+        }
+    }
+}
+
+#[cfg(test)]
+mod deck_count_tests {
+    use super::*;
+
+    #[test]
+    fn old_config_without_deck_count_uses_two_decks() {
+        let old = "pitch_range = 0.08\nquantize = true\nui_zoom = 1.0\n";
+        let c: AppConfig = toml::from_str(old).unwrap();
+        assert_eq!(c.deck_count, 2);
+        assert_eq!(c.decks(), 2);
+        let four: AppConfig = toml::from_str("deck_count = 4\n").unwrap();
+        assert_eq!(four.decks(), 4);
     }
 }

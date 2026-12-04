@@ -8,6 +8,30 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Four decks:** *View → Number of decks: 2 / 4* (also in the settings,
+  saved). With 4 decks each side gets an A/C or B/D switch above the deck (like
+  a four-deck controller). You also get four half-height waveforms and a
+  four-channel mixer in the order C A B D. Each channel has a crossfader
+  assignment (L / thru / R); by default A and C are left, B and D right. The
+  library gets Deck C/D load buttons, a deck choice for “Matches deck …”
+  (default: sync master) and double-click loading onto the next free deck.
+  With 2 decks the interface is unchanged.
+- **Sync master:** right-click SYNC → “Set deck X as sync master”, or leave it
+  automatic (the playing deck started first). Changing the master never makes
+  the other decks jump. The engine skips empty decks.
+- **MIDI side switching:** actions “Left side: toggle A/C” and “Right side:
+  toggle B/D”; deck controls of a side follow the active deck. LED feedback
+  via `[[outputs]]` in the mapping (`side1.deck1`, `side1.deck3`,
+  `side2.deck2`, `side2.deck4`). Keyboard actions exist for decks C/D (no
+  default keys).
+- **MCP:** every deck parameter accepts `"A"`–`"D"` or `0`–`3`;
+  `get_status` reports all four decks and `deck_count`.
+
+### Fixed
+
+- Sampler bank ZIP import only accepts plain file names (no drive letters,
+  `..` or absolute paths) and at most 200 MB per audio file.
+
 - **Sampler banks:** manager window (bank menu or Settings → Sampler) with new,
   rename, duplicate, delete (with confirmation; at least one bank remains),
   ZIP export with all used audio files and import; unreadable bank files are

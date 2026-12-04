@@ -59,7 +59,7 @@ Fehler melden und mitmachen: [CONTRIBUTING.md](CONTRIBUTING.md), Änderungen:
 | 4 – Erweiterungen | Import Rekordbox-XML / Traktor-NML (inkl. Cues, Beatgrid, Playlists) | ✅ |
 | | Timecode-Vinyl (DVS), relativer Modus: 1 kHz / 2 kHz / 1,3 kHz Träger, 33/45 U/min, Scratchen, Rückwärts, Nadel-Lift-Erkennung (*Einstellungen → Timecode*, Taste VINYL pro Deck) | ✅ |
 | | Timecode absoluter Modus (Nadelposition = Trackposition) | offen |
-| | Bis zu 4 Decks | vorbereitet (`NUM_DECKS` in `core-audio`), UI zeigt 2 |
+| | Vier Decks (*Ansicht → Anzahl Decks*): Umschalter A/C und B/D pro Seite, 4-Kanal-Mixer C A B D mit Crossfader-Zuordnung, wählbarer Sync-Master, MIDI-Seitenumschaltung mit LED-Rückmeldung | ✅ |
 | | Sampler: 16 Slots (2 Seiten à 8 Pads), One-Shot/Gate/Loop, Sync-Loops (Signalsmith), quantisierter Start, eigener Mixer-Kanal, Bänke als TOML | ✅ |
 | | Stem-Trennung (Vocals, Drums, Bass, Melodie + Acapella/Instrumental) – DSP-Verfahren ohne KI-Modell, läuft nach dem Laden im Hintergrund; ein KI-Modell kann über `analysis::stems::StemSeparator` ergänzt werden | ✅ |
 | | Oberflächensprachen Deutsch / Englisch (`tr(…)` + `src/i18n_en.rs`, Test meldet fehlende Übersetzungen) | ✅ |
@@ -163,6 +163,39 @@ Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.des
 * **MIDI:** *Einstellungen → MIDI*: Controller wählen, „Lernen“ neben einer
   Funktion klicken und den Regler bewegen. Mappings werden als TOML gespeichert
   (`<Konfig>/CrateDeck/midi/mapping.toml`) und lassen sich exportieren/laden.
+
+### Vier Decks
+
+![Vier Decks](shots/four-decks.png)
+
+Umschalten über *Ansicht → Anzahl Decks: 2 / 4* (oder in den *Einstellungen*).
+Mit vier Decks zeigt jede Seite immer ein Deck, mit einem Umschalter darüber:
+links A/C, rechts B/D, wie an einem Vier-Deck-Controller.
+
+* **Warum ein Umschalter:** Das volle Deck mit Pads und Stems bleibt bei
+  1440×900 bedienbar.
+* **Derselbe Umschalter für MIDI:** Die Aktionen „Seite links: A/C umschalten“
+  und „Seite rechts: B/D umschalten“ bewegen ihn. So spielt auch ein
+  Zwei-Deck-Controller alle vier Decks.
+* **Mixer:** zeigt C A B D. Die Tasten L / – / R legen einen Kanal auf den
+  Crossfader (Standard: A und C links, B und D rechts).
+* **Sync-Master:** per Rechtsklick auf SYNC wählen. Sonst ist es das laufende
+  Deck, das zuerst gestartet wurde.
+* **Zurück auf zwei Decks:** Alles sieht aus wie bisher, C und D werden
+  pausiert.
+
+LEDs für den Seitenumschalter lassen sich in der Mapping-Datei eintragen:
+
+```toml
+[[outputs]]
+state = "side1.deck3"   # side1.deck1, side1.deck3, side2.deck2, side2.deck4
+on = 127
+off = 0
+[outputs.key]
+kind = "Note"
+channel = 0
+number = 64
+```
 
 ## Stem-Trennung (DSP und KI)
 

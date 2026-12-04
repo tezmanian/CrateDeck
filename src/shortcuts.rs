@@ -104,6 +104,8 @@ pub enum Action {
     SamplerPage,
     /// Start/stop a sample recording.
     SampleRecord,
+    /// Controller side 0 (left: A/C) or 1 (right: B/D) switches decks.
+    SideToggle(u8),
 }
 
 const DECK_ACTIONS: [DeckAction; 42] = [
@@ -273,6 +275,8 @@ impl Action {
             Action::SamplerStopAll,
             Action::SamplerPage,
             Action::SampleRecord,
+            Action::SideToggle(0),
+            Action::SideToggle(1),
         ]);
         v
     }
@@ -293,6 +297,13 @@ impl Action {
             Action::SamplerStopAll => "sampler.stop_all".into(),
             Action::SamplerPage => "sampler.page".into(),
             Action::SampleRecord => "sampler.record".into(),
+            Action::SideToggle(s) => {
+                if s == 0 {
+                    "side.left".into()
+                } else {
+                    "side.right".into()
+                }
+            }
         }
     }
 
@@ -312,6 +323,8 @@ impl Action {
             Action::SamplerStopAll => tr("Sampler: alle stoppen").into(),
             Action::SamplerPage => tr("Sampler: Seite umschalten").into(),
             Action::SampleRecord => tr("Sample aufnehmen").into(),
+            Action::SideToggle(0) => tr("Seite links: A/C umschalten").into(),
+            Action::SideToggle(_) => tr("Seite rechts: B/D umschalten").into(),
         }
     }
 

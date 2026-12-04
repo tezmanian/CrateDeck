@@ -18,6 +18,10 @@ pub const TEXT_DIM: Color32 = Color32::from_rgb(140, 148, 164);
 pub const DECK_A: Color32 = Color32::from_rgb(64, 170, 255);
 /// Deck B accent (orange).
 pub const DECK_B: Color32 = Color32::from_rgb(255, 140, 50);
+/// Deck C (lime green – apart from the melody stem's green and A's blue).
+pub const DECK_C: Color32 = Color32::from_rgb(0xA3, 0xE6, 0x35);
+/// Deck D (violet).
+pub const DECK_D: Color32 = Color32::from_rgb(0xA0, 0x7C, 0xFF);
 /// Play button.
 pub const PLAY: Color32 = Color32::from_rgb(62, 222, 120);
 /// Cue button.
@@ -57,10 +61,11 @@ pub const WAVE_BG: Color32 = Color32::from_rgb(5, 6, 8);
 
 /// Accent colour of a deck.
 pub fn deck_color(d: usize) -> Color32 {
-    if d.is_multiple_of(2) {
-        DECK_A
-    } else {
-        DECK_B
+    match d % 4 {
+        0 => DECK_A,
+        1 => DECK_B,
+        2 => DECK_C,
+        _ => DECK_D,
     }
 }
 

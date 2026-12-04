@@ -46,7 +46,7 @@ use output::RunningOutput;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 /// Number of decks.
-pub const NUM_DECKS: usize = 2;
+pub const NUM_DECKS: usize = 4;
 /// Hot cues per deck.
 pub const HOT_CUES: usize = 8;
 /// Number of effect units.

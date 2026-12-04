@@ -91,6 +91,8 @@ pub struct BrowserState {
     pub renaming: Option<(u64, String)>,
     /// Show only tracks harmonically compatible with deck A.
     pub filter_compat: bool,
+    /// Reference deck of that filter (`None` = sync master, else deck A).
+    pub compat_deck: Option<usize>,
     /// Show only tracks with pre-computed stems.
     pub filter_stems: bool,
 }
@@ -111,6 +113,7 @@ impl Default for BrowserState {
             focus_search: false,
             renaming: None,
             filter_compat: false,
+            compat_deck: None,
             filter_stems: false,
         }
     }
@@ -150,6 +153,10 @@ pub struct MidiState {
     /// Last received control (for display).
     pub last: Arc<Mutex<Option<String>>>,
     ui_tx: Sender<MidiUi>,
+    /// Output to the controller (LED feedback), if the device has one.
+    pub out: Option<midi::OutputConnection>,
+    /// Side states last sent to the LEDs.
+    pub led_sent: Option<[bool; 2]>,
     ui_rx: Receiver<MidiUi>,
 }
 
@@ -302,6 +309,8 @@ impl CrateDeckApp {
                 learn: Arc::new(Mutex::new(None)),
                 last: Arc::new(Mutex::new(None)),
                 ui_tx,
+                out: None,
+                led_sent: None,
                 ui_rx,
             },
             watcher: None,
@@ -473,8 +482,12 @@ impl CrateDeckApp {
 
     /// Load a library track onto a deck.
     pub fn load_track(&mut self, deck: usize, id: TrackId, ctx: &egui::Context) {
-        if deck >= NUM_DECKS {
+        if deck >= NUM_DECKS || deck >= self.cfg.decks() {
             return;
+        }
+        // Four decks: show the deck that gets the track on its side.
+        if self.cfg.decks() == 4 {
+            self.ctl.state.layer[deck % 2].set(deck >= 2);
         }
         if self.engine.shared.deck_status[deck].playing.get() {
             self.set_status(
@@ -1076,14 +1089,14 @@ impl CrateDeckApp {
             for b in bindings {
                 match b.mode {
                     midi::ControlMode::Button => {
-                        if let Some(a) = Action::from_id(&b.target) {
+                        if let Some(a) = Action::from_id(&b.target).map(|a| ctl.route_midi(a)) {
                             if !ctl.perform(a, ev.pressed) && ev.pressed {
                                 let _ = ui_tx.send(MidiUi::Action(a));
                             }
                         }
                     }
                     midi::ControlMode::Absolute | midi::ControlMode::Relative => {
-                        ctl.continuous(&b.target, ev.value, ev.relative());
+                        ctl.continuous(&ctl.route_target(&b.target), ev.value, ev.relative());
                     }
                 }
             }
@@ -1092,6 +1105,9 @@ impl CrateDeckApp {
         match result {
             Ok(c) => {
                 self.midi.conn = Some(c);
+                // Output for LEDs (optional – many devices have one).
+                self.midi.out = midi::connect_output(name).ok();
+                self.midi.led_sent = None;
                 self.cfg.midi_device = Some(name.to_string());
                 self.set_status(
                     tf!(
@@ -1389,6 +1405,12 @@ impl CrateDeckApp {
 
     /// Create the demo setup used for screenshots and first-time users.
     fn setup_demo(&mut self, ctx: &egui::Context) {
+        // CRATEDECK_SHOT_DECKS=4: four-deck view with all decks loaded.
+        if std::env::var("CRATEDECK_SHOT_DECKS").as_deref() == Ok("4") {
+            self.cfg.deck_count = 4;
+            self.ctl.state.four_decks.set(true);
+            self.ctl.state.layer[1].set(true);
+        }
         // CRATEDECK_SHOT_SAMPLER=1: generated sounds in a few sampler slots,
         // deck B in sampler mode and the sampler bar shown (UI checks only).
         if std::env::var("CRATEDECK_SHOT_SAMPLER").is_ok() {
@@ -1611,8 +1633,14 @@ impl CrateDeckApp {
         self.browser.selected = ids.get(2).copied();
         // Render and analyse the two demo tracks for the decks.
         let opts = self.bpm_options();
-        for (deck, spec) in crate::demo::DEMOS.iter().enumerate().take(NUM_DECKS) {
-            let id = ids[1 - deck.min(1)];
+        let deck_n = self.cfg.decks();
+        for deck in 0..deck_n {
+            let spec = &crate::demo::DEMOS[deck % crate::demo::DEMOS.len()];
+            let id = if deck < 2 {
+                ids[1 - deck]
+            } else {
+                ids[deck + 1]
+            };
             let samples = crate::demo::render(spec, sr);
             let mono = analysis::downmix_stereo(&samples);
             let res = analysis::analyze_mono(&mono, sr, &opts);
@@ -1642,7 +1670,7 @@ impl CrateDeckApp {
             } else {
                 Some(track.cue_point + 16.0 * 60.0 / track.bpm.max(1.0))
             };
-            self.send_load(deck, &info, start, deck == 0);
+            self.send_load(deck, &info, start, deck == 0 || deck == 3);
             {
                 use analysis::stems::{DspSeparator, StemSeparator};
                 let never = std::sync::atomic::AtomicBool::new(false);
@@ -1804,6 +1832,8 @@ impl eframe::App for CrateDeckApp {
         self.handle_keys(ctx);
         self.update_meters();
         self.sample_rec_poll();
+        self.ctl.state.four_decks.set(self.cfg.decks() == 4);
+        self.update_midi_leds();
         self.update_display_positions(dt);
         self.persist_cues_and_history(dt);
         self.refresh_view();
@@ -1831,6 +1861,40 @@ impl eframe::App for CrateDeckApp {
         if !self.demo_mode {
             self.cfg.ui_zoom = self.cfg.ui_zoom.clamp(0.6, 2.0);
             self.cfg.save();
+        }
+    }
+}
+
+impl CrateDeckApp {
+    /// Send the side states (A/C, B/D) to controller LEDs when they change.
+    /// States: `side1.deck1`, `side1.deck3`, `side2.deck2`, `side2.deck4`.
+    pub fn update_midi_leds(&mut self) {
+        let now = [
+            self.ctl.state.layer[0].get() && self.ctl.state.four_decks.get(),
+            self.ctl.state.layer[1].get() && self.ctl.state.four_decks.get(),
+        ];
+        if self.midi.led_sent == Some(now) {
+            return;
+        }
+        self.midi.led_sent = Some(now);
+        let Some(out) = self.midi.out.as_mut() else {
+            return;
+        };
+        let outputs = self
+            .midi
+            .mapping
+            .lock()
+            .map(|m| m.outputs.clone())
+            .unwrap_or_default();
+        for o in outputs {
+            let active = match o.state.as_str() {
+                "side1.deck1" => !now[0],
+                "side1.deck3" => now[0],
+                "side2.deck2" => !now[1],
+                "side2.deck4" => now[1],
+                _ => continue,
+            };
+            out.send(&o.message(active));
         }
     }
 }

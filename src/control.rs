@@ -46,6 +46,11 @@ pub struct ControlState {
     pub jog_bend: [AtomicF32; NUM_DECKS],
     /// Stem volume before muting, restored when the stem is switched on again.
     pub stem_prev: [[AtomicF32; 4]; NUM_DECKS],
+    /// Per controller side (0 left, 1 right): the side controls deck C/D
+    /// instead of A/B (four-deck mode).
+    pub layer: [core_audio::atomic::Flag; 2],
+    /// Four decks are in use.
+    pub four_decks: core_audio::atomic::Flag,
     /// The deck's key shift was set by KEY SYNC (pressing again resets it).
     pub key_synced: [core_audio::atomic::Flag; NUM_DECKS],
 }
@@ -56,6 +61,8 @@ impl Default for ControlState {
             loop_beats: std::array::from_fn(|_| AtomicF64::new(4.0)),
             jump_beats: std::array::from_fn(|_| AtomicF64::new(4.0)),
             jog_bend: Default::default(),
+            layer: Default::default(),
+            four_decks: core_audio::atomic::Flag::new(false),
             key_synced: std::array::from_fn(|_| core_audio::atomic::Flag::new(false)),
             stem_prev: std::array::from_fn(|_| std::array::from_fn(|_| AtomicF32::new(1.0))),
         }
@@ -220,6 +227,12 @@ impl Ctl {
                 }
                 true
             }
+            Action::SideToggle(s) => {
+                if pressed {
+                    self.toggle_side(s as usize);
+                }
+                true
+            }
             Action::SamplerPage | Action::SampleRecord => false,
             Action::LibUp | Action::LibDown | Action::FocusSearch | Action::ToggleRecord => false,
         }
@@ -367,4 +380,88 @@ pub fn continuous_targets() -> Vec<(String, String)> {
         ));
     }
     v
+}
+
+impl Ctl {
+    /// Deck a controller side (0 left, 1 right) controls right now.
+    pub fn side_deck(&self, side: usize) -> usize {
+        let side = side % 2;
+        if self.state.four_decks.get() && self.state.layer[side].get() {
+            side + 2
+        } else {
+            side
+        }
+    }
+
+    /// Switch a side between A/C or B/D (only with four decks).
+    pub fn toggle_side(&self, side: usize) {
+        if self.state.four_decks.get() {
+            self.state.layer[side % 2].toggle();
+        }
+    }
+
+    /// MIDI: bindings for decks A/B follow the side switch (so a two-deck
+    /// controller can play four decks). Bindings to C/D stay as they are.
+    pub fn route_midi(&self, a: Action) -> Action {
+        match a {
+            Action::Deck(d, da) if d < 2 => Action::Deck(self.side_deck(d), da),
+            other => other,
+        }
+    }
+
+    /// Same for continuous targets ("deck1.volume" → "deck3.volume").
+    pub fn route_target(&self, target: &str) -> String {
+        for d in 0..2 {
+            if let Some(rest) = target.strip_prefix(&format!("deck{}.", d + 1)) {
+                return format!("deck{}.{rest}", self.side_deck(d) + 1);
+            }
+        }
+        target.to_string()
+    }
+}
+
+#[cfg(test)]
+mod side_tests {
+    use super::*;
+    use crate::shortcuts::{Action, DeckAction};
+
+    fn ctl() -> Ctl {
+        let engine = core_audio::Engine::start(&core_audio::AudioConfig::default(), true);
+        Ctl {
+            engine: engine.controller(),
+            state: Arc::new(ControlState::default()),
+        }
+    }
+
+    #[test]
+    fn side_switch_routes_the_same_control_to_the_active_deck() {
+        let c = ctl();
+        let play_a = Action::Deck(0, DeckAction::Play);
+        // Two-deck mode: no routing even if the layer flag is set.
+        c.state.layer[0].set(true);
+        assert_eq!(c.route_midi(play_a), play_a);
+        c.state.layer[0].set(false);
+        c.state.four_decks.set(true);
+        assert_eq!(c.route_midi(play_a), play_a);
+        c.toggle_side(0);
+        assert_eq!(c.route_midi(play_a), Action::Deck(2, DeckAction::Play));
+        assert_eq!(c.route_target("deck1.volume"), "deck3.volume");
+        // The right side is independent.
+        assert_eq!(c.route_target("deck2.eq_low"), "deck2.eq_low");
+        c.toggle_side(1);
+        assert_eq!(
+            c.route_midi(Action::Deck(1, DeckAction::Sync)),
+            Action::Deck(3, DeckAction::Sync)
+        );
+        // Explicit C/D bindings and mixer targets are untouched.
+        assert_eq!(
+            c.route_midi(Action::Deck(2, DeckAction::Cue)),
+            Action::Deck(2, DeckAction::Cue)
+        );
+        assert_eq!(c.route_target("mixer.crossfader"), "mixer.crossfader");
+        // The routed target really moves deck C's fader.
+        assert!(c.continuous(&c.route_target("deck1.volume"), 0.25, 0));
+        assert!((c.engine.shared.decks[2].fader.get() - 0.25).abs() < 1e-6);
+        assert!((c.engine.shared.decks[0].fader.get() - 0.25).abs() > 1e-3);
+    }
 }

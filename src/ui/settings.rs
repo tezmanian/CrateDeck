@@ -653,6 +653,7 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             }
         }
     });
+    super::deck_count_picker(app, ui);
     ui.checkbox(&mut app.cfg.keylock_default, tr("Keylock standardmäßig an"));
     ui.checkbox(
         &mut app.cfg.reset_key_on_load,

@@ -19,8 +19,6 @@ pub mod widgets;
 use crate::i18n::tr;
 use eframe::egui::{self, vec2, Align, Color32, Layout, RichText};
 
-use core_audio::NUM_DECKS;
-
 use crate::app::CrateDeckApp;
 use crate::config;
 use crate::workers;
@@ -87,22 +85,25 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
             let deck_w = ((total_w - mixer_w - 16.0) / 2.0).max(200.0);
             let fx_h = 66.0;
             let h = (ui.available_height() - fx_h - 6.0).max(200.0);
+            let four = app.cfg.decks() == 4;
             ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(vec2(deck_w, h), Layout::top_down(Align::Min), |ui| {
-                    deck::deck_panel(app, ui, 0, ctx);
+                    if four {
+                        deck::side_tabs(app, ui, 0);
+                    }
+                    let d = app.ctl.side_deck(0);
+                    deck::deck_panel(app, ui, d, ctx);
                 });
                 ui.allocate_ui_with_layout(vec2(mixer_w, h), Layout::top_down(Align::Min), |ui| {
                     mixer::mixer_panel(app, ui);
                 });
-                if NUM_DECKS > 1 {
-                    ui.allocate_ui_with_layout(
-                        vec2(deck_w, h),
-                        Layout::top_down(Align::Min),
-                        |ui| {
-                            deck::deck_panel(app, ui, 1, ctx);
-                        },
-                    );
-                }
+                ui.allocate_ui_with_layout(vec2(deck_w, h), Layout::top_down(Align::Min), |ui| {
+                    if four {
+                        deck::side_tabs(app, ui, 1);
+                    }
+                    let d = app.ctl.side_deck(1);
+                    deck::deck_panel(app, ui, d, ctx);
+                });
             });
             ui.add_space(4.0);
             mixer::fx_row(app, ui);
@@ -296,8 +297,10 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
 
 fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
     let w = ui.available_width();
-    let h = 78.0;
-    for d in 0..NUM_DECKS {
+    // Four decks: the same total height, half per waveform.
+    let count = app.cfg.decks();
+    let h = if count == 4 { 33.0 } else { 78.0 };
+    for d in 0..count {
         let (rect, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
         let mut st = waveform::WaveState::from_status(&app.engine.shared.deck_status[d]);
         st.pos = app.decks[d].disp_pos;
@@ -334,8 +337,8 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
             let ctx = ui.ctx().clone();
             app.load_track(d, *id, &ctx);
         }
-        if d + 1 < NUM_DECKS {
-            ui.add_space(3.0);
+        if d + 1 < count {
+            ui.add_space(if count == 4 { 1.0 } else { 3.0 });
         }
     }
 }
@@ -765,5 +768,40 @@ fn wave_info(app: &CrateDeckApp, ui: &egui::Ui, rect: egui::Rect, d: usize) {
         let w = g.size().x;
         painter.galley(egui::pos2(x, top_right.y), g, theme::TEXT);
         x += w + gap;
+    }
+}
+
+/// "Decks: 2 / 4" (View menu and settings). Going back to two decks pauses
+/// C and D (they stay loaded).
+pub fn deck_count_picker(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.label(tr("Anzahl Decks:"));
+        let mut n = app.cfg.decks() as u8;
+        let a = ui.radio_value(&mut n, 2, "2");
+        let b = ui.radio_value(&mut n, 4, "4");
+        if (a.changed() || b.changed()) && n != app.cfg.deck_count {
+            app.set_deck_count(n);
+        }
+    });
+}
+
+impl CrateDeckApp {
+    /// Switch between two and four decks (saved in the config).
+    pub fn set_deck_count(&mut self, n: u8) {
+        self.cfg.deck_count = if n >= 4 { 4 } else { 2 };
+        let four = self.cfg.decks() == 4;
+        self.ctl.state.four_decks.set(four);
+        if !four {
+            for d in 2..core_audio::NUM_DECKS {
+                self.engine.send(core_audio::Command::Pause(d));
+            }
+            for l in &self.ctl.state.layer {
+                l.set(false);
+            }
+        }
+        if !self.demo_mode {
+            self.cfg.save();
+        }
+        self.invalidate_view();
     }
 }

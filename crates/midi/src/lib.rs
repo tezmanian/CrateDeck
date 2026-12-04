@@ -14,7 +14,7 @@
 
 use std::path::Path;
 
-use midir::{MidiInput, MidiInputConnection};
+use midir::{MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use serde::{Deserialize, Serialize};
 
 /// Message type of a control.
@@ -152,6 +152,43 @@ pub struct Binding {
     pub mode: ControlMode,
 }
 
+/// A message CrateDeck sends to the controller when a state changes.
+/// `state` names what is shown, e.g. `"side1.deck3"` (left side controls
+/// deck C) – sent with `on` when true, `off` when false.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutputBinding {
+    /// State name.
+    pub state: String,
+    /// Note or CC on this channel (1..16) and number.
+    pub key: MidiKey,
+    /// Value when the state is true.
+    #[serde(default = "default_on")]
+    pub on: u8,
+    /// Value when the state is false.
+    #[serde(default)]
+    pub off: u8,
+}
+
+fn default_on() -> u8 {
+    127
+}
+
+impl OutputBinding {
+    /// Raw MIDI bytes for a state value.
+    pub fn message(&self, active: bool) -> [u8; 3] {
+        let ch = self.key.channel.clamp(1, 16) - 1;
+        let status = match self.key.kind {
+            MidiKind::Cc => 0xB0,
+            _ => 0x90,
+        } | ch;
+        [
+            status,
+            self.key.number & 0x7F,
+            if active { self.on } else { self.off } & 0x7F,
+        ]
+    }
+}
+
 /// A controller mapping.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Mapping {
@@ -160,6 +197,9 @@ pub struct Mapping {
     /// Bindings.
     #[serde(default)]
     pub bindings: Vec<Binding>,
+    /// Feedback to the controller (LEDs), e.g. which deck a side controls.
+    #[serde(default)]
+    pub outputs: Vec<OutputBinding>,
 }
 
 /// Errors loading or saving mappings.
@@ -226,6 +266,7 @@ impl Mapping {
         let mut m = Mapping {
             name: "Generic 2-Deck".into(),
             bindings: Vec::new(),
+            outputs: Vec::new(),
         };
         let note = |ch: u8, n: u8| MidiKey {
             kind: MidiKind::Note,
@@ -345,9 +386,73 @@ where
     })
 }
 
+/// An open MIDI output (for LED feedback). Dropping it closes the port.
+pub struct OutputConnection {
+    conn: MidiOutputConnection,
+}
+
+impl OutputConnection {
+    /// Send raw bytes (errors are ignored – LEDs are best effort).
+    pub fn send(&mut self, bytes: &[u8]) {
+        let _ = self.conn.send(bytes);
+    }
+}
+
+/// Open the output port whose name matches the input `name` (most
+/// controllers use the same name for both; a contained match is accepted).
+pub fn connect_output(name: &str) -> Result<OutputConnection, String> {
+    let out = MidiOutput::new("CrateDeck").map_err(|e| e.to_string())?;
+    let ports = out.ports();
+    let port = ports
+        .iter()
+        .find(|p| out.port_name(p).map(|n| n == name).unwrap_or(false))
+        .or_else(|| {
+            ports.iter().find(|p| {
+                out.port_name(p)
+                    .map(|n| n.contains(name) || name.contains(n.as_str()))
+                    .unwrap_or(false)
+            })
+        })
+        .cloned()
+        .ok_or_else(|| format!("MIDI-Ausgang '{name}' nicht gefunden"))?;
+    let conn = out
+        .connect(&port, "cratedeck-out")
+        .map_err(|e| e.to_string())?;
+    Ok(OutputConnection { conn })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_mappings_load_and_outputs_encode() {
+        // A mapping file from before LED outputs existed.
+        let old = "name = \"Old\"
+[[bindings]]
+target = \"deck1.play\"
+mode = \"Button\"
+[bindings.key]
+kind = \"Note\"
+channel = 1
+number = 11
+";
+        let m: Mapping = toml::from_str(old).unwrap();
+        assert_eq!(m.bindings.len(), 1);
+        assert!(m.outputs.is_empty());
+        let o = OutputBinding {
+            state: "side1.deck3".into(),
+            key: MidiKey {
+                kind: MidiKind::Note,
+                channel: 2,
+                number: 0x40,
+            },
+            on: 127,
+            off: 0,
+        };
+        assert_eq!(o.message(true), [0x91, 0x40, 127]);
+        assert_eq!(o.message(false), [0x91, 0x40, 0]);
+    }
 
     #[test]
     fn parses_notes_and_ccs() {

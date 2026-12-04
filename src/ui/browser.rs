@@ -229,17 +229,51 @@ fn toolbar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 .size(11.5)
                 .color(theme::TEXT_DIM),
         );
-        let has_a = super::browser::deck_a_key(app).is_some();
-        if ui
+        // "Matches …": reference deck chosen by right-click (default: sync master).
+        let refd = compat_deck(app);
+        let has_ref = deck_a_key(app).is_some();
+        let label = if app.cfg.decks() == 2 && app.browser.compat_deck.is_none() {
+            tr("Passt zu Deck A").to_string()
+        } else {
+            tf!("Passt zu Deck {}", "Matches deck {}", deck_letter(refd))
+        };
+        let r = ui
             .add_enabled(
-                has_a,
-                egui::SelectableLabel::new(app.browser.filter_compat, tr("Passt zu Deck A")),
+                has_ref,
+                egui::SelectableLabel::new(app.browser.filter_compat, label),
             )
-            .on_hover_text(tr("Nur Tracks, deren Tonart harmonisch zu Deck A passt"))
-            .clicked()
-        {
+            .on_hover_text(tf!(
+                "Nur Tracks, deren Tonart harmonisch zu Deck {} passt – Rechtsklick: Deck wählen",
+                "Only tracks whose key mixes with deck {} – right-click: choose the deck",
+                deck_letter(refd)
+            ));
+        if r.clicked() {
             app.browser.filter_compat = !app.browser.filter_compat;
         }
+        r.context_menu(|ui| {
+            if ui
+                .radio(
+                    app.browser.compat_deck.is_none(),
+                    tr("Sync-Master (sonst Deck A)"),
+                )
+                .clicked()
+            {
+                app.browser.compat_deck = None;
+                ui.close_menu();
+            }
+            for d in 0..app.cfg.decks() {
+                if ui
+                    .radio(
+                        app.browser.compat_deck == Some(d),
+                        tf!("Deck {}", "Deck {}", deck_letter(d)),
+                    )
+                    .clicked()
+                {
+                    app.browser.compat_deck = Some(d);
+                    ui.close_menu();
+                }
+            }
+        });
         if ui
             .selectable_label(app.browser.filter_stems, tr("Nur mit Stems"))
             .on_hover_text(tr("Nur Tracks mit vorberechneten Stems"))
@@ -252,7 +286,7 @@ fn toolbar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 super::import_folder_dialog(app, ctx);
             }
             let sel = app.browser.selected;
-            for d in (0..NUM_DECKS).rev() {
+            for d in (0..app.cfg.decks()).rev() {
                 let b = ui.add_enabled(
                     sel.is_some(),
                     egui::Button::new(
@@ -358,10 +392,21 @@ fn header_cell(app: &mut CrateDeckApp, ui: &mut egui::Ui, label: &str, col: Sort
     }
 }
 
-/// Key deck A *plays* (with key shift and tempo) – reference for the
-/// harmonic hints and the "Matches deck A" filter.
+/// Reference deck for the harmonic hints and the "Matches …" filter: the
+/// chosen deck, otherwise the sync master, otherwise deck A.
+pub fn compat_deck(app: &CrateDeckApp) -> usize {
+    if let Some(d) = app.browser.compat_deck.filter(|&d| d < app.cfg.decks()) {
+        return d;
+    }
+    let st = &app.engine.shared.deck_status;
+    (0..app.cfg.decks())
+        .find(|&d| st[d].leader.get() && app.decks[d].loaded.is_some())
+        .unwrap_or(0)
+}
+
+/// Key the reference deck *plays* (with key shift and tempo).
 pub fn deck_a_key(app: &CrateDeckApp) -> Option<String> {
-    app.played_camelot(0)
+    app.played_camelot(compat_deck(app))
 }
 
 /// Stem status chip for a library row.
@@ -601,7 +646,7 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 }
                 resp.context_menu(|ui| {
                     action = Some(RowAction::Select(id));
-                    for d in 0..NUM_DECKS {
+                    for d in 0..app.cfg.decks() {
                         if ui
                             .button(tf!("In Deck {} laden", "Load into deck {}", deck_letter(d)))
                             .clicked()
@@ -664,9 +709,10 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             RowAction::LoadFree(id) => {
                 app.browser.selected = Some(id);
                 let sh = &app.engine.shared;
-                let d = (0..NUM_DECKS)
+                let count = app.cfg.decks();
+                let d = (0..count)
                     .find(|&d| app.decks[d].loaded.is_none())
-                    .or_else(|| (0..NUM_DECKS).find(|&d| !sh.deck_status[d].playing.get()))
+                    .or_else(|| (0..count).find(|&d| !sh.deck_status[d].playing.get()))
                     .unwrap_or(0);
                 app.load_track(d, id, ctx);
             }

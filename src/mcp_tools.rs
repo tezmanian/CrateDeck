@@ -11,7 +11,26 @@ use crate::app::CrateDeckApp;
 use crate::shortcuts::deck_letter;
 
 fn deck_prop() -> Value {
-    json!({"type": "string", "enum": ["A", "B"], "description": "Deck A (links) oder B (rechts)"})
+    json!({"description": "Deck: \"A\"–\"D\" oder Index 0–3 (C/D nur bei 4 Decks)",
+           "oneOf": [{"type": "string", "enum": ["A", "B", "C", "D"]},
+                     {"type": "integer", "minimum": 0, "maximum": 3}]})
+}
+
+/// "A"–"D" (also "a"), index 0–3 as number; the old strings "1"/"2" still
+/// mean A/B.
+fn parse_deck(v: &Value) -> Option<usize> {
+    if let Some(n) = v.as_u64() {
+        return (n < NUM_DECKS as u64).then_some(n as usize);
+    }
+    let s = v.as_str()?.trim().to_ascii_uppercase();
+    match s.as_str() {
+        "A" | "1" => Some(0),
+        "B" | "2" => Some(1),
+        "C" | "3" => Some(2),
+        "D" | "4" => Some(3),
+        _ => None,
+    }
+    .filter(|&d| d < NUM_DECKS)
 }
 
 fn tool(name: &str, title: &str, description: &str, props: Value, required: &[&str]) -> Value {
@@ -139,22 +158,9 @@ fn sampler_slot(args: &Value) -> Result<usize, String> {
 }
 
 fn arg_deck(args: &Value) -> Result<usize, String> {
-    let s = args
-        .get("deck")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_ascii_uppercase();
-    let d = match s.as_str() {
-        "A" | "1" => 0,
-        "B" | "2" => 1,
-        _ => return Err("Parameter 'deck' muss \"A\" oder \"B\" sein".into()),
-    };
-    if d < NUM_DECKS {
-        Ok(d)
-    } else {
-        Err("Deck nicht vorhanden".into())
-    }
+    args.get("deck")
+        .and_then(parse_deck)
+        .ok_or_else(|| "Parameter 'deck' muss \"A\"–\"D\" oder 0–3 sein".into())
 }
 
 fn num(args: &Value, k: &str) -> Option<f64> {
@@ -267,6 +273,7 @@ fn status(app: &CrateDeckApp) -> Value {
     let m = &sh.mixer;
     let out = app.engine.output();
     json!({
+        "deck_count": app.cfg.decks(),
         "decks": decks,
         "mixer": {
             "crossfader": r2(m.crossfader.get() as f64),
@@ -630,12 +637,11 @@ pub fn execute(
                 f.beats.set(v.clamp(1.0 / 16.0, 8.0) as f32);
             }
             if let Some(list) = args.get("decks").and_then(Value::as_array) {
-                let mut mask = 0;
+                // Keep non-deck routes (sampler bit).
+                let mut mask = f.assign.get() & !((1u32 << NUM_DECKS) - 1);
                 for v in list {
-                    match v.as_str().map(|s| s.to_ascii_uppercase()).as_deref() {
-                        Some("A") => mask |= 1,
-                        Some("B") => mask |= 2,
-                        _ => {}
+                    if let Some(d) = parse_deck(v) {
+                        mask |= 1 << d;
                     }
                 }
                 f.assign.set(mask);

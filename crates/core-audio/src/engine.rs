@@ -39,6 +39,10 @@ pub struct EngineCore {
     cue_buf: Vec<[f32; 2]>,
     fx: Vec<Vec<FxState>>,
     leader: Option<usize>,
+    /// Deck chosen as sync master by the user.
+    master_pref: Option<usize>,
+    /// Counter for the start order of decks.
+    start_seq: u64,
     sampler: Sampler,
     sampler_buf: Vec<[f32; 2]>,
     capture: crate::capture::Capture,
@@ -78,6 +82,8 @@ impl EngineCore {
                 .map(|_| (0..=NUM_DECKS).map(|_| FxState::new(srf)).collect())
                 .collect(),
             leader: None,
+            master_pref: None,
+            start_seq: 0,
             sampler: Sampler::new(sample_rate),
             capture: crate::capture::Capture::default(),
             sampler_buf: vec![[0.0; 2]; MAX_BLOCK],
@@ -164,12 +170,66 @@ impl EngineCore {
                 && self.decks[i].bpm > 0.0
                 && self.decks[i].playing
         };
+        // 1. The deck chosen as master, 2. the current leader, 3. the
+        // playing deck that was started first.
+        if let Some(m) = self.master_pref.filter(|&m| ok(m)) {
+            return Some(m);
+        }
         if let Some(l) = self.leader {
             if ok(l) {
                 return Some(l);
             }
         }
-        (0..NUM_DECKS).find(|&i| ok(i))
+        (0..NUM_DECKS)
+            .filter(|&i| ok(i))
+            .min_by_key(|&i| self.decks[i].started)
+    }
+
+    fn master_ok(&self, i: usize) -> bool {
+        self.decks[i].track.is_some() && self.decks[i].bpm > 0.0 && self.decks[i].playing
+    }
+
+    /// Keep the sync master valid (called every block): the chosen master
+    /// takes over when it plays; a stopped or ejected master hands over to
+    /// the playing deck started first. Followers only change their tempo
+    /// target (equal while synced), so nothing jumps.
+    fn update_leader(&mut self) {
+        let any_sync = self.decks.iter().any(|d| d.sync);
+        if !any_sync {
+            return;
+        }
+        if let Some(m) = self.master_pref.filter(|&m| self.master_ok(m)) {
+            if self.leader != Some(m) {
+                // The new master continues at the tempo the group plays now.
+                if let Some(old) = self.leader.filter(|&o| self.decks[o].bpm > 0.0) {
+                    let target = self.decks[old].effective_bpm();
+                    if self.decks[m].bpm > 0.0 {
+                        self.decks[m].tempo = target / self.decks[m].bpm;
+                        self.mirror_pitch(m);
+                    }
+                }
+                self.leader = Some(m);
+            }
+            return;
+        }
+        if self.leader.is_some_and(|l| self.master_ok(l)) {
+            return;
+        }
+        if let Some(n) = (0..NUM_DECKS)
+            .filter(|&i| self.master_ok(i))
+            .min_by_key(|&i| self.decks[i].started)
+        {
+            self.leader = Some(n);
+        }
+    }
+
+    /// Write a deck's tempo back to its pitch fader (so it stays when it
+    /// leads and follows its own fader).
+    fn mirror_pitch(&self, d: usize) {
+        let p = &self.shared.decks[d];
+        let range = p.pitch_range.get().max(0.001) as f64;
+        p.pitch
+            .set(((self.decks[d].tempo - 1.0) / range).clamp(-1.0, 1.0) as f32);
     }
 
     fn follow(&mut self, deck: usize, align: bool) {
@@ -318,6 +378,10 @@ impl EngineCore {
                 self.decks[deck].beat_jump(beats)
             }
             Command::SetSync { deck, on } if deck < NUM_DECKS => self.set_sync(deck, on),
+            Command::SetMaster(m) => {
+                self.master_pref = m.filter(|&d| d < NUM_DECKS);
+                self.update_leader();
+            }
             Command::SetStems { deck, stems } if deck < NUM_DECKS => {
                 let old = self.decks[deck].set_stems(stems);
                 self.discard_stems(old);
@@ -331,6 +395,10 @@ impl EngineCore {
     }
 
     fn start(&mut self, d: usize) {
+        if !self.decks[d].playing {
+            self.start_seq += 1;
+            self.decks[d].started = self.start_seq;
+        }
         self.decks[d].play();
         if self.decks[d].sync {
             if self.leader.is_none() || self.leader == Some(d) {
@@ -386,6 +454,7 @@ impl EngineCore {
     fn render_block(&mut self, n: usize) {
         let sh = Arc::clone(&self.shared);
         let mixer = &sh.mixer;
+        self.update_leader();
         // Tempo: leader/free decks follow their pitch fader; followers
         // follow the leader and mirror the result onto their pitch fader.
         for d in 0..NUM_DECKS {
@@ -483,6 +552,10 @@ impl EngineCore {
             *f = [0.0; 2];
         }
         for d in 0..NUM_DECKS {
+            // Empty decks cost nothing (their buffer is silent anyway).
+            if self.decks[d].track.is_none() {
+                continue;
+            }
             let p = &sh.decks[d];
             let xf = match XfaderAssign::from_u32(p.xfader_assign.get()) {
                 XfaderAssign::A => xa,
@@ -745,6 +818,99 @@ mod tests {
         (e, tx, sh, out)
     }
 
+    fn bpm(sh: &Shared, d: usize) -> f64 {
+        sh.deck_status[d].bpm.get()
+    }
+
+    #[test]
+    fn three_synced_decks_and_master_changes() {
+        let (mut e, mut tx, sh) = setup();
+        let mut out = vec![0.0f32; 2 * 4800];
+        // A starts first (master), then B and C join with SYNC.
+        load(&mut tx, 0, 1, 128.0, true);
+        e.process(&mut out, 2);
+        load(&mut tx, 1, 2, 120.0, true);
+        load(&mut tx, 2, 3, 125.0, true);
+        e.process(&mut out, 2);
+        tx.push(Command::SetSync { deck: 1, on: true }).unwrap();
+        tx.push(Command::SetSync { deck: 2, on: true }).unwrap();
+        e.process(&mut out, 2);
+        for d in [1, 2] {
+            assert!(
+                (bpm(&sh, d) - 128.0).abs() < 1e-6,
+                "deck {d}: {}",
+                bpm(&sh, d)
+            );
+        }
+        assert_eq!(e.leader, Some(0));
+        // Chosen master: C. The group keeps playing at 128 BPM, no jump.
+        let pos_b = sh.deck_status[1].position.get();
+        tx.push(Command::SetMaster(Some(2))).unwrap();
+        e.process(&mut out, 2);
+        assert_eq!(e.leader, Some(2));
+        for d in [0, 1, 2] {
+            assert!(
+                (bpm(&sh, d) - 128.0).abs() < 0.01,
+                "deck {d}: {}",
+                bpm(&sh, d)
+            );
+        }
+        let moved = sh.deck_status[1].position.get() - pos_b;
+        // B plays at 128/120: 0.1 s of output = 0.1067 s of track, no jump.
+        let expect = 0.1 * 128.0 / 120.0;
+        assert!(
+            (moved - expect).abs() < 0.002,
+            "follower moved {moved} s, expected {expect}"
+        );
+        // Master C stops: the playing deck started first (A) takes over.
+        tx.push(Command::SetMaster(None)).unwrap();
+        tx.push(Command::Pause(2)).unwrap();
+        e.process(&mut out, 2);
+        assert_eq!(e.leader, Some(0));
+        assert!((bpm(&sh, 1) - bpm(&sh, 0)).abs() < 1e-6);
+        // A stops too: B (started before C) leads, tempo unchanged.
+        let before = bpm(&sh, 1);
+        tx.push(Command::Pause(0)).unwrap();
+        e.process(&mut out, 2);
+        assert_eq!(e.leader, Some(1));
+        assert!(
+            (bpm(&sh, 1) - before).abs() < 0.01,
+            "{before} → {}",
+            bpm(&sh, 1)
+        );
+    }
+
+    #[test]
+    fn four_decks_on_the_crossfader() {
+        let (mut e, mut tx, sh) = setup();
+        let mut out = vec![0.0f32; 2 * 4800];
+        // Only C plays (left side by default): silent with the fader on B.
+        load(&mut tx, 2, 3, 120.0, true);
+        sh.mixer.crossfader.set(1.0);
+        e.process(&mut out, 2);
+        e.process(&mut out, 2);
+        assert!(
+            out.iter().all(|v| v.abs() < 1e-3),
+            "C should be on the left"
+        );
+        // D (right side) is audible there.
+        load(&mut tx, 3, 4, 120.0, true);
+        e.process(&mut out, 2);
+        e.process(&mut out, 2);
+        assert!(
+            out.iter().any(|v| v.abs() > 0.05),
+            "D should be on the right"
+        );
+        // Switch C to THRU: audible regardless of the crossfader.
+        tx.push(Command::Pause(3)).unwrap();
+        sh.decks[2]
+            .xfader_assign
+            .set(crate::params::XfaderAssign::Thru as u32);
+        e.process(&mut out, 2);
+        e.process(&mut out, 2);
+        assert!(out.iter().any(|v| v.abs() > 0.05), "C on THRU");
+    }
+
     #[test]
     fn follower_regrid_realigns_once() {
         let (mut e, mut tx, sh, mut out) = synced_pair();
@@ -998,5 +1164,94 @@ mod stem_tests {
         .unwrap();
         e.process(&mut out, 2);
         assert!(matches!(grx.pop(), Ok(Garbage::Stems(_))));
+    }
+}
+
+#[cfg(test)]
+mod deck_cost {
+    //! CPU of 2 vs 4 decks:
+    //! `cargo test --release -p core-audio deck_cost -- --ignored --nocapture`
+    use super::*;
+    use crate::track::StemBuffers;
+    use crate::HOT_CUES;
+
+    fn engine() -> (EngineCore, Producer<Command>, Arc<Shared>) {
+        let shared = Arc::new(Shared::new());
+        let (tx, rx) = rtrb::RingBuffer::new(256);
+        let (gtx, _grx) = rtrb::RingBuffer::new(64);
+        (
+            EngineCore::new(shared.clone(), 48_000, rx, gtx, None),
+            tx,
+            shared,
+        )
+    }
+
+    fn load(tx: &mut Producer<Command>, d: usize, stems: bool) {
+        let n = 48_000 * 40;
+        let s: Vec<f32> = (0..n * 2)
+            .map(|i| ((i / 2) as f32 * 0.02).sin() * 0.3)
+            .collect();
+        let id = d as u64 + 1;
+        tx.push(Command::Load {
+            deck: d,
+            track: Arc::new(TrackBuffer::new(id, s, 48_000)),
+            bpm: 124.0,
+            grid_offset: 0.0,
+            cue_point: 0.0,
+            hot_cues: [None; HOT_CUES],
+            start_at: 0.0,
+            play: true,
+        })
+        .unwrap();
+        if stems {
+            let v: Vec<i16> = (0..n * 2)
+                .map(|i| ((i as f32 * 0.01).sin() * 3000.0) as i16)
+                .collect();
+            tx.push(Command::SetStems {
+                deck: d,
+                stems: Arc::new(StemBuffers {
+                    track_id: id,
+                    vocals: v.clone(),
+                    drums: v.clone(),
+                    bass: v,
+                }),
+            })
+            .unwrap();
+        }
+    }
+
+    fn time(e: &mut EngineCore, secs: usize) -> f64 {
+        let mut out = vec![0.0f32; 2 * 512];
+        let t0 = std::time::Instant::now();
+        for _ in 0..(secs * 48_000 / 512) {
+            e.process(&mut out, 2);
+        }
+        t0.elapsed().as_secs_f64() / secs as f64 * 100.0
+    }
+
+    #[test]
+    #[ignore]
+    fn measure() {
+        let secs = 20;
+        let (mut e, mut tx, _) = engine();
+        for d in 0..2 {
+            load(&mut tx, d, false);
+        }
+        let two = time(&mut e, secs);
+        let (mut e, mut tx, _) = engine();
+        for d in 0..4 {
+            load(&mut tx, d, false);
+        }
+        let four = time(&mut e, secs);
+        let (mut e, mut tx, sh) = engine();
+        for (d, p) in sh.decks.iter().enumerate().take(4) {
+            load(&mut tx, d, true);
+            p.stems[0].set(0.7);
+            p.key_shift.set(1.0);
+        }
+        let heavy = time(&mut e, secs);
+        eprintln!(
+            "engine CPU (one core): 2 decks playing + 2 empty {two:.2} %, 4 decks playing {four:.2} %, 4 decks with stems + key shift (Signalsmith) {heavy:.2} %"
+        );
     }
 }

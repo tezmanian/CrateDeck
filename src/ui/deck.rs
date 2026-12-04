@@ -153,6 +153,88 @@ pub struct DeckView {
 }
 
 /// Draw deck `d` (left decks normal, right decks mirrored).
+/// Four-deck mode: switch a side between its two decks (A/C or B/D), like
+/// the deck buttons on a controller. Each tab shows the deck's track, tempo
+/// and play state, so the hidden deck stays in view. The same switch is used
+/// by MIDI ("side left/right").
+pub fn side_tabs(app: &mut CrateDeckApp, ui: &mut egui::Ui, side: usize) {
+    let w = ui.available_width();
+    let active = app.ctl.side_deck(side);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for d in [side, side + 2] {
+            let st = &app.engine.shared.deck_status[d];
+            let color = theme::deck_color(d);
+            let (rect, resp) = ui.allocate_exact_size(vec2((w - 4.0) / 2.0, 20.0), Sense::click());
+            let on = d == active;
+            let p = ui.painter();
+            p.rect_filled(
+                rect,
+                4.0,
+                if on {
+                    color.gamma_multiply(0.28)
+                } else if resp.hovered() {
+                    theme::BUTTON_HOVER
+                } else {
+                    theme::BUTTON
+                },
+            );
+            if on {
+                p.rect_stroke(rect, 4.0, Stroke::new(1.5_f32, color), StrokeKind::Inside);
+            }
+            let badge = Rect::from_min_size(rect.min + vec2(3.0, 2.0), vec2(16.0, 16.0));
+            p.rect_filled(badge, 3.0, color);
+            p.text(
+                badge.center(),
+                Align2::CENTER_CENTER,
+                deck_letter(d),
+                theme::semibold(11.0),
+                theme::BG,
+            );
+            // Play dot (painted – no glyph needed).
+            if st.playing.get() {
+                p.circle_filled(pos2(badge.right() + 8.0, rect.center().y), 3.5, theme::PLAY);
+            }
+            let info = match app.decks[d].loaded.as_ref() {
+                Some(t) => {
+                    let bpm = st.bpm.get();
+                    if bpm > 0.0 {
+                        format!("{}  {bpm:.1}", t.title)
+                    } else {
+                        t.title.clone()
+                    }
+                }
+                None => tr("leer").to_string(),
+            };
+            let text_rect =
+                Rect::from_min_max(pos2(badge.right() + 16.0, rect.top()), rect.right_bottom());
+            let galley = p.layout(
+                info,
+                FontId::proportional(11.5),
+                if on { theme::TEXT } else { theme::TEXT_DIM },
+                text_rect.width() - 4.0,
+            );
+            let row = galley.size().y.min(14.0);
+            p.with_clip_rect(text_rect).galley(
+                pos2(text_rect.left(), rect.center().y - row * 0.5),
+                galley,
+                theme::TEXT,
+            );
+            if resp
+                .on_hover_text(tf!(
+                    "Deck {} anzeigen (Controller-Seite umschalten)",
+                    "Show deck {} (switch the controller side)",
+                    deck_letter(d)
+                ))
+                .clicked()
+                && !on
+            {
+                app.ctl.toggle_side(side);
+            }
+        }
+    });
+}
+
 pub fn deck_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctx: &egui::Context) {
     DeckView {
         deck: d,
@@ -544,12 +626,33 @@ fn transport(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             let sync = st.sync.get();
-            if widgets::dj_button(ui, "SYNC", vec2(bw, 21.0), small(color, sync))
-                .on_hover_text(tr("Tempo und Phase an das andere Deck angleichen"))
-                .clicked()
-            {
+            let r = widgets::dj_button(ui, "SYNC", vec2(bw, 21.0), small(color, sync))
+                .on_hover_text(tr(
+                "Tempo und Phase an das andere Deck angleichen – Rechtsklick: Sync-Master wählen",
+            ));
+            if r.clicked() {
                 app.engine.send(Command::SetSync { deck: d, on: !sync });
             }
+            r.context_menu(|ui| {
+                if ui
+                    .button(tf!(
+                        "Deck {} als Sync-Master festlegen",
+                        "Make deck {} the sync master",
+                        deck_letter(d)
+                    ))
+                    .clicked()
+                {
+                    app.engine.send(Command::SetMaster(Some(d)));
+                    ui.close_menu();
+                }
+                if ui
+                    .button(tr("Sync-Master automatisch (zuerst gestartetes Deck)"))
+                    .clicked()
+                {
+                    app.engine.send(Command::SetMaster(None));
+                    ui.close_menu();
+                }
+            });
             let kl = p.keylock.get();
             if widgets::dj_button(ui, "KEYLOCK", vec2(bw, 21.0), small(theme::CUE, kl))
                 .on_hover_text(tr("Tonhöhe bei Tempoänderung beibehalten"))

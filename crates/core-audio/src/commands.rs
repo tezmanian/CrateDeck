@@ -127,6 +127,8 @@ pub enum Command {
         /// Beats to jump.
         beats: f64,
     },
+    /// Choose the sync master (`None` = automatic: the deck started first).
+    SetMaster(Option<usize>),
     /// Enable/disable sync lock.
     SetSync {
         /// Deck index.

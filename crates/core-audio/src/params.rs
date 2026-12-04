@@ -334,9 +334,13 @@ impl Shared {
     /// Initialise sensible crossfader assignments (deck A left, deck B right).
     pub fn new() -> Self {
         let s = Self::default();
-        s.decks[0].xfader_assign.set(XfaderAssign::A as u32);
-        if NUM_DECKS > 1 {
-            s.decks[1].xfader_assign.set(XfaderAssign::B as u32);
+        // A and C left, B and D right.
+        for (d, p) in s.decks.iter().enumerate() {
+            p.xfader_assign.set(if d % 2 == 0 {
+                XfaderAssign::A as u32
+            } else {
+                XfaderAssign::B as u32
+            });
         }
         s
     }

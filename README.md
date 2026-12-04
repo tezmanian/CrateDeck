@@ -60,7 +60,7 @@ Report bugs and contribute: [CONTRIBUTING.md](CONTRIBUTING.md), changes:
 | 4 – Extensions | Import of Rekordbox XML / Traktor NML (incl. cues, beatgrid, playlists) | ✅ |
 | | Timecode vinyl (DVS), relative mode: 1 kHz / 2 kHz / 1.3 kHz carrier, 33/45 rpm, scratching, reverse, needle-lift detection (*Settings → Timecode*, VINYL button per deck) | ✅ |
 | | Timecode absolute mode (needle position = track position) | open |
-| | Up to 4 decks | prepared (`NUM_DECKS` in `core-audio`), UI shows 2 |
+| | Four decks (*View → Number of decks*): A/C and B/D switch per side, 4-channel mixer C A B D with crossfader assignment, selectable sync master, MIDI side switching with LED feedback | ✅ |
 | | Sampler: 16 slots (2 pages of 8 pads), one-shot/gate/loop, synced loops (Signalsmith), quantized starts, own mixer channel, banks as TOML | ✅ |
 | | Stem separation (vocals, drums, bass, melody + acapella/instrumental) – DSP method without a model, plus AI (Demucs) via ONNX Runtime, see below | ✅ |
 | | Interface languages German / English | ✅ |
@@ -164,6 +164,36 @@ Installation with a menu entry and icons (`share/applications/cratedeck.desktop`
 * **MIDI:** *Settings → MIDI*: choose a controller, click “Learn” next to a
   function and move the control. Mappings are saved as TOML
   (`<config>/CrateDeck/midi/mapping.toml`) and can be exported/loaded.
+
+### Four decks
+
+![Four decks](shots/four-decks.png)
+
+Switch with *View → Number of decks: 2 / 4* (or in *Settings*). With four decks,
+each side shows one deck at a time, with a switch above it: left A/C, right B/D,
+like on a four-deck controller.
+
+* **Why a switch:** the full deck with pads and stems stays usable at 1440×900.
+* **Same switch for MIDI:** the actions “Left side: toggle A/C” and “Right
+  side: toggle B/D” move it, so a two-deck controller can play all four decks.
+* **Mixer:** shows C A B D. The L / – / R buttons assign a channel to the
+  crossfader (default: A and C left, B and D right).
+* **Sync master:** right-click SYNC to choose it. Otherwise it is the playing
+  deck that was started first.
+* **Back to two decks:** everything looks as before, and C and D are paused.
+
+LEDs for the side switch can be added to a mapping file:
+
+```toml
+[[outputs]]
+state = "side1.deck3"   # side1.deck1, side1.deck3, side2.deck2, side2.deck4
+on = 127
+off = 0
+[outputs.key]
+kind = "Note"
+channel = 0
+number = 64
+```
 
 ## Stem separation (DSP and AI)
 

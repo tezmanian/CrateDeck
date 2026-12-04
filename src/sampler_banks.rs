@@ -10,6 +10,20 @@ use std::path::{Path, PathBuf};
 
 use crate::sampler::{Bank, SlotDef};
 
+/// Largest audio file accepted from an imported ZIP (bytes).
+pub const MAX_IMPORT_FILE: u64 = 200 * 1024 * 1024;
+
+/// A ZIP entry name that is exactly one plain path component (no drive
+/// prefix, root, `..` or separator) – safe to join to a target folder.
+pub fn safe_entry_name(name: &str) -> bool {
+    use std::path::Component;
+    if name.is_empty() || name.contains(['/', '\\', ':']) {
+        return false;
+    }
+    let mut c = Path::new(name).components();
+    matches!((c.next(), c.next()), (Some(Component::Normal(_)), None))
+}
+
 /// Name used when the last bank was deleted.
 pub const STANDARD_BANK: &str = "Standard";
 
@@ -283,11 +297,9 @@ pub fn import_zip(zip_path: &Path, dir: &Path, samples_dir: &Path) -> Result<Str
             s.path = Some(d.clone());
             continue;
         }
-        // Only entries inside the ZIP's audio/ folder, no path tricks.
-        let Some(fname) = rel_s
-            .strip_prefix("audio/")
-            .filter(|f| !f.contains('/') && !f.contains(".."))
-        else {
+        // Only plain file names inside the ZIP's audio/ folder: no drive
+        // prefixes ("C:x.wav"), roots, ".." or separators.
+        let Some(fname) = rel_s.strip_prefix("audio/").filter(|f| safe_entry_name(f)) else {
             s.path = None;
             continue;
         };
@@ -304,8 +316,20 @@ pub fn import_zip(zip_path: &Path, dir: &Path, samples_dir: &Path) -> Result<Str
             dest = target.join(format!("{i}-{fname}"));
             i += 1;
         }
+        if entry.size() > MAX_IMPORT_FILE {
+            s.path = None;
+            continue;
+        }
         let mut out = std::fs::File::create(&dest).map_err(|e| e.to_string())?;
-        std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+        // Never trust the size in the header alone (ZIP bombs).
+        let copied = std::io::copy(&mut (&mut entry).take(MAX_IMPORT_FILE + 1), &mut out)
+            .map_err(|e| e.to_string())?;
+        drop(out);
+        if copied > MAX_IMPORT_FILE {
+            let _ = std::fs::remove_file(&dest);
+            s.path = None;
+            continue;
+        }
         done.push((rel_s.clone(), dest.clone()));
         s.path = Some(dest);
     }
@@ -397,6 +421,66 @@ mod tests {
         assert_eq!(back.slots[0].name, "Horn");
         assert_eq!(back.slots[0].volume, 0.5);
         let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dst);
+    }
+
+    #[test]
+    fn unsafe_zip_names_are_rejected() {
+        for bad in [
+            "C:x.wav",
+            "..\\x.wav",
+            "/x.wav",
+            "../x.wav",
+            "a/b.wav",
+            "",
+            "..",
+        ] {
+            assert!(!safe_entry_name(bad), "{bad:?} accepted");
+        }
+        for good in ["horn.wav", "2-drum loop.flac", "Vocal (2).mp3"] {
+            assert!(safe_entry_name(good), "{good:?} rejected");
+        }
+        // A crafted bank pointing outside the target folder imports nothing
+        // there and leaves those slots empty.
+        let src = tmp("zip_evil");
+        let zip_path = src.join("evil.zip");
+        {
+            let f = std::fs::File::create(&zip_path).unwrap();
+            let mut z = zip::ZipWriter::new(f);
+            let o = zip::write::SimpleFileOptions::default();
+            let mut bank = Bank {
+                name: "Evil".into(),
+                ..Default::default()
+            };
+            for (k, n) in [
+                "audio/C:x.wav",
+                "audio/..\\x.wav",
+                "audio//x.wav",
+                "audio/ok.wav",
+            ]
+            .iter()
+            .enumerate()
+            {
+                bank.slots[k].path = Some(PathBuf::from(n));
+                z.start_file(*n, o).unwrap();
+                z.write_all(b"data").unwrap();
+            }
+            z.start_file("bank.toml", o).unwrap();
+            z.write_all(toml::to_string(&bank).unwrap().as_bytes())
+                .unwrap();
+            z.finish().unwrap();
+        }
+        let dst = tmp("zip_evil_dst");
+        let samples = dst.join("samples");
+        let name = import_zip(&zip_path, &dst, &samples).unwrap();
+        let b = Bank::load_from(&dst, &name).unwrap();
+        assert_eq!(b.slots[0].path, None);
+        assert_eq!(b.slots[1].path, None);
+        assert_eq!(b.slots[2].path, None);
+        let ok = b.slots[3].path.clone().unwrap();
+        assert!(ok.starts_with(&samples));
+        assert!(!dst.join("x.wav").exists() && !samples.join("x.wav").exists());
+        let _ = std::fs::remove_dir_all(&src);
         let _ = std::fs::remove_dir_all(&dst);
     }
 

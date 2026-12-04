@@ -64,6 +64,15 @@ impl CrateDeckApp {
 
     /// Played key of the "other" deck for `d` (first other deck with a key).
     pub fn other_played_camelot(&self, d: usize) -> Option<String> {
+        if self.cfg.decks() == 4 {
+            // The Key Sync reference (sync master / playing deck), else the
+            // deck shown on the other side.
+            let other_side = self.ctl.side_deck(1 - d % 2);
+            return self
+                .key_reference(d)
+                .and_then(|r| self.played_camelot(r))
+                .or_else(|| self.played_camelot(other_side));
+        }
         (0..NUM_DECKS)
             .filter(|&o| o != d)
             .find_map(|o| self.played_camelot(o))
@@ -73,10 +82,22 @@ impl CrateDeckApp {
     /// SYNC master.
     fn key_reference(&self, d: usize) -> Option<usize> {
         let st = &self.engine.shared.deck_status;
-        (0..NUM_DECKS)
+        let count = self.cfg.decks();
+        let master =
+            (0..count).find(|&o| o != d && st[o].leader.get() && self.decks[o].loaded.is_some());
+        if count == 4 {
+            // Four decks: the sync master, else the first other playing deck.
+            return master.or_else(|| {
+                (0..count)
+                    .filter(|&o| o != d && self.decks[o].loaded.is_some())
+                    .find(|&o| st[o].playing.get())
+            });
+        }
+        // Two decks: the other deck if it plays, else the sync master.
+        (0..count)
             .filter(|&o| o != d && self.decks[o].loaded.is_some())
             .find(|&o| st[o].playing.get())
-            .or_else(|| (0..NUM_DECKS).find(|&o| o != d && st[o].leader.get()))
+            .or(master)
     }
 
     /// KEY SYNC: match the key of the reference deck with the smallest

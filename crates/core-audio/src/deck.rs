@@ -41,6 +41,8 @@ pub struct Deck {
     grid_offset: f64,
     /// Sync lock.
     pub sync: bool,
+    /// Order in which decks were started (for choosing the sync master).
+    pub started: u64,
     /// Current tempo ratio.
     pub tempo: f64,
     eq: ThreeBandEq,
@@ -96,6 +98,7 @@ impl Deck {
             bpm: 0.0,
             grid_offset: 0.0,
             sync: false,
+            started: 0,
             tempo: 1.0,
             eq: ThreeBandEq::new(srf),
             filter: SweepFilter::new(srf),
@@ -521,6 +524,12 @@ impl Deck {
     ) {
         self.last_rate = rate;
         self.stem_peak = [0.0; 4];
+        // Empty deck: nothing to do (no reading, stretching or strip DSP).
+        if self.track.is_none() {
+            out.iter_mut().for_each(|f| *f = [0.0; 2]);
+            self.st_active = false;
+            return;
+        }
         // High-quality keylock (Signalsmith Stretch) works on blocks and has
         // a latency. To stay on the beat, the track is read ahead by that
         // latency (× rate), so the stretched output lines up with `pos`.

@@ -31,11 +31,22 @@ pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             let full_h = ui.available_height();
             let w = ui.available_width();
             let xfader_h = 54.0;
-            let strip_w = (w - 96.0) / 2.0;
+            // Two decks: A | master | B. Four decks: C A | master | B D
+            // (the usual order on four-channel DJ mixers).
+            let four = app.cfg.decks() == 4;
+            let (left, right): (&[usize], &[usize]) = if four {
+                (&[2, 0], &[1, 3])
+            } else {
+                (&[0], &[1])
+            };
+            let n = (left.len() + right.len()) as f32;
+            let strip_w = (w - 96.0 - (n - 2.0) * 4.0) / n;
             let body_h = full_h - xfader_h;
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                channel_strip(app, ui, 0, strip_w, body_h);
+                for &d in left {
+                    channel_strip(app, ui, d, strip_w, body_h, four);
+                }
                 ui.allocate_ui_with_layout(
                     vec2(84.0, body_h),
                     Layout::top_down(Align::Center),
@@ -43,14 +54,18 @@ pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                         master_section(app, ui, body_h);
                     },
                 );
-                if NUM_DECKS > 1 {
-                    channel_strip(app, ui, 1, strip_w, body_h);
+                for &d in right {
+                    channel_strip(app, ui, d, strip_w, body_h, four);
                 }
             });
             // Crossfader.
             ui.vertical_centered(|ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("A").strong().color(theme::DECK_A));
+                    ui.label(
+                        RichText::new(if four { "A C" } else { "A" })
+                            .strong()
+                            .color(theme::DECK_A),
+                    );
                     let mut x = sh.mixer.crossfader.get();
                     let fw = ui.available_width() - 24.0;
                     if widgets::hfader(ui, &mut x, vec2(fw, 30.0), theme::TEXT)
@@ -59,15 +74,28 @@ pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                     {
                         sh.mixer.crossfader.set(x);
                     }
-                    ui.label(RichText::new("B").strong().color(theme::DECK_B));
+                    ui.label(
+                        RichText::new(if four { "B D" } else { "B" })
+                            .strong()
+                            .color(theme::DECK_B),
+                    );
                 });
             });
         });
 }
 
-fn channel_strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f32) {
+fn channel_strip(
+    app: &mut CrateDeckApp,
+    ui: &mut egui::Ui,
+    d: usize,
+    w: f32,
+    h: f32,
+    show_xfader: bool,
+) {
     let sh = app.engine.shared.clone();
     let p = &sh.decks[d];
+    // Four channels: slightly smaller knobs so the strip fits the same height.
+    let knob_d = if show_xfader { KNOB - 4.0 } else { KNOB };
     let color = theme::deck_color(d);
     ui.allocate_ui_with_layout(vec2(w, h), Layout::top_down(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
@@ -79,7 +107,7 @@ fn channel_strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h:
         );
         // Gain.
         let mut g = trim_gain_to_knob(p.gain.get());
-        if widgets::knob(ui, &mut g, 0.5, "GAIN", true, theme::TEXT, KNOB)
+        if widgets::knob(ui, &mut g, 0.5, "GAIN", true, theme::TEXT, knob_d)
             .on_hover_text(match app.decks[d].auto_gain {
                 Some((db, lufs)) => tf!(
                     "Gain {:+.1} dB – Auto-Gain {db:+.1} dB (Track {lufs:.1} LUFS → Ziel {:.0} LUFS)", "Gain {:+.1} dB – auto-gain {db:+.1} dB (track {lufs:.1} LUFS → target {:.0} LUFS)",
@@ -119,7 +147,7 @@ fn channel_strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h:
                     label,
                     true,
                     if kill { theme::RED } else { color },
-                    KNOB,
+                    knob_d,
                 );
                 if resp.changed() {
                     p.eq[band].set(eq_knob_to_gain(v));
@@ -135,7 +163,7 @@ fn channel_strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h:
         } else {
             "HPF".into()
         };
-        if widgets::knob(ui, &mut f, 0.5, &txt, true, theme::CUE, KNOB)
+        if widgets::knob(ui, &mut f, 0.5, &txt, true, theme::CUE, knob_d)
             .on_hover_text(tr("Links: Low-Pass, rechts: High-Pass, Mitte: aus"))
             .changed()
         {
@@ -157,6 +185,9 @@ fn channel_strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h:
         .clicked()
         {
             p.pfl.toggle();
+        }
+        if show_xfader {
+            xfader_assign(ui, p, d);
         }
         ui.add_space(3.0);
         // Fader + meter.
@@ -472,4 +503,34 @@ fn fx_beats_label(b: f32) -> String {
     } else {
         format!("1/{}", (1.0 / b).round() as u32)
     }
+}
+
+/// Crossfader side of a channel: left, thru (not on the crossfader), right.
+fn xfader_assign(ui: &mut egui::Ui, p: &core_audio::params::DeckParams, d: usize) {
+    use core_audio::params::XfaderAssign;
+    let cur = XfaderAssign::from_u32(p.xfader_assign.get());
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 1.0;
+        for (a, label, hint) in [
+            (XfaderAssign::A, "L", tr("Crossfader links")),
+            (XfaderAssign::Thru, "–", tr("Nicht am Crossfader (durch)")),
+            (XfaderAssign::B, "R", tr("Crossfader rechts")),
+        ] {
+            if widgets::dj_button(
+                ui,
+                label,
+                vec2(15.0, 15.0),
+                ButtonStyle {
+                    color: theme::deck_color(d),
+                    active: cur == a,
+                    text_size: 9.5,
+                },
+            )
+            .on_hover_text(hint)
+            .clicked()
+            {
+                p.xfader_assign.set(a as u32);
+            }
+        }
+    });
 }
