@@ -1,6 +1,6 @@
 [package]
 name = "midi"
-description = "RustDeck MIDI controller support: device I/O, MIDI learn and mappings"
+description = "CrateDeck MIDI controller support: device I/O, MIDI learn and mappings"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

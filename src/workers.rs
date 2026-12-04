@@ -174,7 +174,7 @@ pub fn make_loaded(track: &Track, buffer: Arc<TrackBuffer>) -> LoadedTrack {
 /// Spawn a loader thread for one request.
 pub fn spawn_load(req: LoadRequest, tx: Sender<WorkerMsg>, ctx: eframe::egui::Context) {
     let _ = std::thread::Builder::new()
-        .name("rustdeck-loader".into())
+        .name("cratedeck-loader".into())
         .spawn(move || {
             let LoadRequest {
                 deck,
@@ -258,7 +258,7 @@ impl Analyzer {
             .unwrap_or(1);
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
-            .thread_name(|i| format!("rustdeck-analysis-{i}"))
+            .thread_name(|i| format!("cratedeck-analysis-{i}"))
             .build()
             .ok();
         Self {
@@ -328,7 +328,7 @@ impl Drop for Analyzer {
 /// Import a folder in the background.
 pub fn spawn_import(folder: PathBuf, tx: Sender<WorkerMsg>, ctx: eframe::egui::Context) {
     let _ = std::thread::Builder::new()
-        .name("rustdeck-import".into())
+        .name("cratedeck-import".into())
         .spawn(move || {
             let files = library::scan::find_audio_files(&folder, None);
             let total = files.len();
@@ -351,7 +351,7 @@ pub fn spawn_import(folder: PathBuf, tx: Sender<WorkerMsg>, ctx: eframe::egui::C
 /// Read tags of individual files in the background.
 pub fn spawn_scan_files(files: Vec<PathBuf>, tx: Sender<WorkerMsg>, ctx: eframe::egui::Context) {
     let _ = std::thread::Builder::new()
-        .name("rustdeck-scan".into())
+        .name("cratedeck-scan".into())
         .spawn(move || {
             let tracks = library::scan::read_tracks(&files, None, &|_, _| {});
             let _ = tx.send(WorkerMsg::ImportDone {
@@ -365,7 +365,7 @@ pub fn spawn_scan_files(files: Vec<PathBuf>, tx: Sender<WorkerMsg>, ctx: eframe:
 /// Parse a Rekordbox XML / Traktor NML file in the background.
 pub fn spawn_external(path: PathBuf, tx: Sender<WorkerMsg>, ctx: eframe::egui::Context) {
     let _ = std::thread::Builder::new()
-        .name("rustdeck-ext-import".into())
+        .name("cratedeck-ext-import".into())
         .spawn(move || {
             let r = library::external::parse_file(&path).map_err(|e| e.to_string());
             let _ = tx.send(WorkerMsg::External(r));
@@ -555,7 +555,7 @@ impl StemBatch {
             engine.clone(),
         );
         let _ = std::thread::Builder::new()
-            .name("rustdeck-stem-batch".into())
+            .name("cratedeck-stem-batch".into())
             .spawn(move || {
                 use analysis::stems::{DspSeparator, StemSeparator};
                 while let Ok((track, model)) = rx.recv() {

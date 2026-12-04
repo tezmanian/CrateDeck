@@ -1,7 +1,7 @@
 //! AI stem separation with ONNX Runtime (`ort`) and Demucs models that are
 //! downloaded from Hugging Face on demand.
 //!
-//! * Models live in the user data folder (`<data>/RustDeck/Models`), never
+//! * Models live in the user data folder (`<data>/CrateDeck/Models`), never
 //!   in the project. Each download is verified against the SHA-256 that
 //!   Hugging Face publishes for the LFS file.
 //! * Model contract (HTDemucs ONNX conversions by `smank/htdemucs-onnx`,
@@ -105,7 +105,7 @@ pub fn download(
     let resp = ureq::get(&url(m))
         .set(
             "User-Agent",
-            concat!("RustDeck/", env!("CARGO_PKG_VERSION")),
+            concat!("CrateDeck/", env!("CARGO_PKG_VERSION")),
         )
         .call()
         .map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
@@ -199,7 +199,7 @@ pub fn start_download(
     state.total.store(m.size, Ordering::Relaxed);
     let st = state.clone();
     let _ = std::thread::Builder::new()
-        .name("rustdeck-model-download".into())
+        .name("cratedeck-model-download".into())
         .spawn(move || {
             let r = download(
                 m,

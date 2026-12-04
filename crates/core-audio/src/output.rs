@@ -380,7 +380,7 @@ pub fn start_null(
     let frames = buffer_frames.max(64) as usize;
     shared.master.channels.set(2);
     let thread = std::thread::Builder::new()
-        .name("rustdeck-null-audio".into())
+        .name("cratedeck-null-audio".into())
         .spawn(move || {
             promote_rt(frames as u32, sample_rate);
             let mut buf = vec![0.0f32; frames * 2];

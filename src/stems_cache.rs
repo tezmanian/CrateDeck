@@ -159,7 +159,7 @@ mod tests {
 
     #[test]
     fn save_and_load_roundtrip() {
-        let dir = std::env::temp_dir().join("rustdeck_stem_cache_test");
+        let dir = std::env::temp_dir().join("cratedeck_stem_cache_test");
         std::fs::create_dir_all(&dir).unwrap();
         let audio = dir.join("t.wav");
         std::fs::write(&audio, vec![0u8; 1234]).unwrap();

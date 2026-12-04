@@ -1,13 +1,13 @@
 //! Built-in MCP server (Model Context Protocol).
 //!
 //! Lets AI assistants (Claude Code, Claude Desktop, other MCP clients)
-//! browse the library and operate RustDeck: load tracks, transport, sync,
+//! browse the library and operate CrateDeck: load tracks, transport, sync,
 //! hot cues, loops, mixer, recording and harmonic track suggestions.
 //!
 //! * **Transport:** "Streamable HTTP" – JSON-RPC 2.0 via `POST /mcp` on
 //!   `127.0.0.1` only (never reachable from the network). Requests with a
 //!   foreign `Origin` header are rejected (DNS-rebinding protection).
-//! * **stdio bridge:** `rustdeck --mcp-stdio` forwards stdin/stdout to the
+//! * **stdio bridge:** `cratedeck --mcp-stdio` forwards stdin/stdout to the
 //!   running app, for clients that can only start a local program.
 //! * **Threading:** the HTTP thread never touches app state. Tool calls are
 //!   sent to the GUI thread through a channel and executed there between
@@ -21,6 +21,8 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
 use serde_json::{json, Value};
+
+use crate::config::{APP_ID, APP_NAME};
 
 /// Default TCP port.
 pub const DEFAULT_PORT: u16 = 7381;
@@ -62,7 +64,7 @@ pub fn start(
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
     std::thread::Builder::new()
-        .name("rustdeck-mcp".into())
+        .name("cratedeck-mcp".into())
         .spawn(move || {
             for stream in listener.incoming() {
                 if stop2.load(Ordering::Relaxed) {
@@ -72,7 +74,7 @@ pub fn start(
                 let tx = tx.clone();
                 let ctx = ctx.clone();
                 let _ = std::thread::Builder::new()
-                    .name("rustdeck-mcp-conn".into())
+                    .name("cratedeck-mcp-conn".into())
                     .spawn(move || handle_connection(stream, &tx, &ctx));
             }
         })
@@ -242,8 +244,8 @@ fn handle_one(msg: Value, tx: &Sender<ToolCall>, ctx: &eframe::egui::Context) ->
             json!({
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": false}},
-                "serverInfo": {"name": "rustdeck", "title": "RustDeck DJ", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "RustDeck ist eine DJ-Software mit zwei Decks (A, B). Nutze get_status für den aktuellen Zustand, search_library um Tracks zu finden (IDs), load_track zum Laden, deck_control für Play/Pause/Cue/Sync, suggest_next_tracks für harmonisch passende Tracks. Ein spielendes Deck kann nicht neu geladen werden."
+                "serverInfo": {"name": APP_ID, "title": format!("{APP_NAME} DJ"), "version": env!("CARGO_PKG_VERSION")},
+                "instructions": "CrateDeck ist eine DJ-Software mit zwei Decks (A, B). Nutze get_status für den aktuellen Zustand, search_library um Tracks zu finden (IDs), load_track zum Laden, deck_control für Play/Pause/Cue/Sync, suggest_next_tracks für harmonisch passende Tracks. Ein spielendes Deck kann nicht neu geladen werden."
             })
         }
         "ping" => json!({}),
@@ -267,7 +269,11 @@ fn handle_one(msg: Value, tx: &Sender<ToolCall>, ctx: &eframe::egui::Context) ->
                 })
                 .is_err()
             {
-                return Some(error_response(id, -32603, "RustDeck wird beendet"));
+                return Some(error_response(
+                    id,
+                    -32603,
+                    &format!("{APP_NAME} wird beendet"),
+                ));
             }
             ctx.request_repaint();
             match rrx.recv_timeout(Duration::from_secs(10)) {
@@ -281,7 +287,7 @@ fn handle_one(msg: Value, tx: &Sender<ToolCall>, ctx: &eframe::egui::Context) ->
                     return Some(error_response(
                         id,
                         -32603,
-                        "Zeitüberschreitung: RustDeck antwortet nicht",
+                        &format!("Zeitüberschreitung: {APP_NAME} antwortet nicht"),
                     ))
                 }
             }
@@ -336,7 +342,7 @@ fn post(port: u16, body: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&body).to_string())
 }
 
-/// Run as stdio ↔ HTTP bridge to the running app (`rustdeck --mcp-stdio`).
+/// Run as stdio ↔ HTTP bridge to the running app (`cratedeck --mcp-stdio`).
 pub fn run_stdio_bridge(port: u16) {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
@@ -357,7 +363,7 @@ pub fn run_stdio_bridge(port: u16) {
                 if let Ok(v) = serde_json::from_str::<Value>(&line) {
                     if let Some(id) = v.get("id") {
                         let msg = format!(
-                            "RustDeck ist nicht erreichbar (läuft das Programm und ist der MCP-Server unter Einstellungen → MCP aktiviert? Port {port}): {e}"
+                            "{APP_NAME} ist nicht erreichbar (läuft das Programm und ist der MCP-Server unter Einstellungen → MCP aktiviert? Port {port}): {e}"
                         );
                         let _ = writeln!(stdout, "{}", error_response(id.clone(), -32000, &msg));
                         let _ = stdout.flush();
@@ -382,7 +388,7 @@ mod tests {
     fn initialize_and_list_tools() {
         let r = roundtrip(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"1"}}})).unwrap();
         assert_eq!(r["result"]["protocolVersion"], "2025-03-26");
-        assert_eq!(r["result"]["serverInfo"]["name"], "rustdeck");
+        assert_eq!(r["result"]["serverInfo"]["name"], "cratedeck");
         assert!(roundtrip(json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let t = roundtrip(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
         let tools = t["result"]["tools"].as_array().unwrap();

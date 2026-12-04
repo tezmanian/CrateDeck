@@ -7,10 +7,10 @@ use eframe::egui::{self, RichText};
 
 use super::theme;
 use crate::ai_stems::{self, MODELS};
-use crate::app::RustDeckApp;
+use crate::app::CrateDeckApp;
 
 /// Draw the AI model section.
-pub fn ai_model_settings(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+pub fn ai_model_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.add_space(4.0);
     ui.label(RichText::new("KI-Stem-Trennung (Demucs, ONNX Runtime)").strong());
     ui.label(

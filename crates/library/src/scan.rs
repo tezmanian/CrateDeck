@@ -10,7 +10,7 @@ use lofty::prelude::*;
 
 use crate::model::{now_secs, Track};
 
-/// File extensions RustDeck can play.
+/// File extensions CrateDeck can play.
 pub const AUDIO_EXTENSIONS: [&str; 10] = [
     "mp3", "flac", "wav", "wave", "aif", "aiff", "m4a", "aac", "ogg", "mp4",
 ];
@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn untagged_file_uses_filename() {
-        let dir = std::env::temp_dir().join("rustdeck_scan_test");
+        let dir = std::env::temp_dir().join("cratedeck_scan_test");
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("Some Artist - Great Tune.wav");
         std::fs::write(&p, b"not really audio").unwrap();

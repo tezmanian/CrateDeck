@@ -9,11 +9,11 @@ use core_audio::NUM_DECKS;
 use library::{ListKind, SortColumn, Source, TrackId};
 
 use super::{theme, widgets};
-use crate::app::RustDeckApp;
+use crate::app::CrateDeckApp;
 use crate::shortcuts::deck_letter;
 
 /// Draw the browser.
-pub fn browser(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+pub fn browser(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.horizontal_top(|ui| {
         let h = ui.available_height();
         ui.allocate_ui_with_layout(vec2(200.0, h), Layout::top_down(Align::Min), |ui| {
@@ -37,7 +37,7 @@ pub fn browser(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
 }
 
 fn source_entry(
-    app: &mut RustDeckApp,
+    app: &mut CrateDeckApp,
     ui: &mut egui::Ui,
     src: Source,
     label: String,
@@ -57,7 +57,7 @@ fn source_entry(
     resp
 }
 
-fn sidebar(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+fn sidebar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     egui::ScrollArea::vertical()
         .id_salt("sidebar")
         .show(ui, |ui| {
@@ -164,7 +164,7 @@ fn sidebar(app: &mut RustDeckApp, ui: &mut egui::Ui) {
         });
 }
 
-fn toolbar(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+fn toolbar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.horizontal(|ui| {
         let search = ui.add(
             egui::TextEdit::singleline(&mut app.browser.query)
@@ -230,7 +230,7 @@ fn toolbar(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     });
 }
 
-fn welcome(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+fn welcome(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.add_space(20.0);
     ui.vertical_centered(|ui| {
         ui.label(
@@ -280,7 +280,7 @@ fn welcome(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     });
 }
 
-fn header_cell(app: &mut RustDeckApp, ui: &mut egui::Ui, label: &str, col: SortColumn) {
+fn header_cell(app: &mut CrateDeckApp, ui: &mut egui::Ui, label: &str, col: SortColumn) {
     let active = app.browser.sort == col;
     let text = RichText::new(label).strong().size(12.0).color(if active {
         theme::TEXT
@@ -319,7 +319,7 @@ fn header_cell(app: &mut RustDeckApp, ui: &mut egui::Ui, label: &str, col: SortC
 }
 
 /// Key of the track on deck A (reference for the harmonic hints).
-pub fn deck_a_key(app: &RustDeckApp) -> Option<String> {
+pub fn deck_a_key(app: &CrateDeckApp) -> Option<String> {
     app.decks[0]
         .loaded
         .as_ref()
@@ -328,7 +328,7 @@ pub fn deck_a_key(app: &RustDeckApp) -> Option<String> {
 }
 
 /// Stem status chip for a library row.
-fn stem_cell(app: &RustDeckApp, ui: &mut egui::Ui, t: &library::Track) {
+fn stem_cell(app: &CrateDeckApp, ui: &mut egui::Ui, t: &library::Track) {
     let pink = super::deck::AI_PINK;
     let (txt, col, tip) = if app
         .stem_batch
@@ -380,7 +380,7 @@ fn stem_cell(app: &RustDeckApp, ui: &mut egui::Ui, t: &library::Track) {
         .on_hover_text(tip);
 }
 
-fn table(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let view = app.browser.view.clone();
     let mkey = deck_a_key(app);
     let scroll_to = if app.browser.scroll_to_selected {

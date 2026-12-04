@@ -1,6 +1,6 @@
 [package]
 name = "core-audio"
-description = "RustDeck audio engine: decks, mixer, effects, recorder (no GUI dependencies)"
+description = "CrateDeck audio engine: decks, mixer, effects, recorder (no GUI dependencies)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

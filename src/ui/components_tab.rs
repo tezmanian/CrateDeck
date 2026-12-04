@@ -1,7 +1,7 @@
 //! Settings tab "Komponenten": every optional building block with its
 //! status, source and the fallback that is active when it is missing.
 //!
-//! This is the user-facing side of RustDeck's component model: features that
+//! This is the user-facing side of CrateDeck's component model: features that
 //! depend on something external (a driver SDK, a model download, a native
 //! library) always have a built-in fallback, and this tab shows which one is
 //! in use. Downloadable parts (AI models) can be installed from here.
@@ -9,7 +9,7 @@
 use eframe::egui::{self, RichText};
 
 use super::theme;
-use crate::app::RustDeckApp;
+use crate::app::CrateDeckApp;
 
 /// State of one component.
 enum State {
@@ -29,7 +29,7 @@ struct Row {
     fallback: &'static str,
 }
 
-fn rows(app: &RustDeckApp) -> Vec<Row> {
+fn rows(app: &CrateDeckApp) -> Vec<Row> {
     let hosts = core_audio::output::list_hosts();
     let has = |h: &str| hosts.iter().any(|x| x.eq_ignore_ascii_case(h));
     let mut v = Vec::new();
@@ -134,10 +134,10 @@ fn rows(app: &RustDeckApp) -> Vec<Row> {
 }
 
 /// Draw the tab.
-pub fn components_tab(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+pub fn components_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.label(
         RichText::new(
-            "Optionale Bausteine und was RustDeck stattdessen nutzt, wenn einer fehlt. \
+            "Optionale Bausteine und was CrateDeck stattdessen nutzt, wenn einer fehlt. \
              Grün = aktiv, gelb = ausgeschaltet, grau = nicht vorhanden (Rückfall aktiv).",
         )
         .color(theme::TEXT_DIM),

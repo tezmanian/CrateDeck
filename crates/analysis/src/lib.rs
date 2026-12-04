@@ -1,6 +1,6 @@
 //! # analysis
 //!
-//! Offline audio analysis for RustDeck. Everything in this crate is pure,
+//! Offline audio analysis for CrateDeck. Everything in this crate is pure,
 //! deterministic Rust without I/O so it can run on any background thread
 //! (the app uses a `rayon` thread pool) and is easy to unit-test with
 //! synthetic signals.

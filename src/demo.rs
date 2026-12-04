@@ -1,4 +1,4 @@
-//! Synthesised demo tracks, so RustDeck can be tried without a music
+//! Synthesised demo tracks, so CrateDeck can be tried without a music
 //! collection (and so screenshots show something meaningful).
 
 use std::f32::consts::TAU;
@@ -24,7 +24,7 @@ pub struct DemoSpec {
 pub const DEMOS: [DemoSpec; 2] = [
     DemoSpec {
         title: "Demo Groove",
-        artist: "RustDeck",
+        artist: "CrateDeck",
         bpm: 124.0,
         root: 45, // A
         minor: true,
@@ -32,7 +32,7 @@ pub const DEMOS: [DemoSpec; 2] = [
     },
     DemoSpec {
         title: "Night Signal",
-        artist: "RustDeck",
+        artist: "CrateDeck",
         bpm: 128.0,
         root: 40, // E
         minor: true,

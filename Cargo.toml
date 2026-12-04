@@ -8,7 +8,7 @@ version = "0.3.0"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
-authors = ["RustDeck contributors"]
+authors = ["CrateDeck contributors"]
 
 [workspace.dependencies]
 core-audio = { path = "crates/core-audio" }
@@ -46,17 +46,18 @@ percent-encoding = "2"
 # so that `cargo build` / `cargo run` work directly in this folder.
 # ---------------------------------------------------------------------------
 [package]
-name = "rustdeck"
-description = "RustDeck – cross-platform DJ software written in Rust"
+name = "cratedeck"
+description = "CrateDeck – cross-platform DJ software written in Rust"
+build = "build.rs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-default-run = "rustdeck"
+default-run = "cratedeck"
 
 [[bin]]
-name = "rustdeck"
+name = "cratedeck"
 path = "src/main.rs"
 
 [features]
@@ -97,6 +98,18 @@ sha2 = "0.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = "0.30"
+
+# Windows: app icon, product name and description inside the .exe (build.rs).
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+# macOS app bundle (`cargo bundle --release`).
+[package.metadata.bundle]
+name = "CrateDeck"
+identifier = "org.cratedeck.CrateDeck"
+icon = ["assets/branding/cratedeck.icns", "assets/branding/png/cratedeck-icon-*.png"]
+category = "public.app-category.music"
+short_description = "Plattformübergreifende DJ-Software"
 
 [profile.dev]
 opt-level = 1

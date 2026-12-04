@@ -9,7 +9,7 @@ use core_audio::{NUM_DECKS, NUM_FX_UNITS};
 
 use super::theme;
 use super::widgets::{self, ButtonStyle};
-use crate::app::RustDeckApp;
+use crate::app::CrateDeckApp;
 use crate::shortcuts::deck_letter;
 
 const KNOB: f32 = 30.0;
@@ -18,7 +18,7 @@ const KNOB: f32 = 30.0;
 const FX_BEATS: [f32; 9] = [1.0 / 16.0, 0.125, 0.25, 0.5, 0.75, 1.0, 2.0, 4.0, 8.0];
 
 /// Draw the mixer section.
-pub fn mixer_panel(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     let sh = app.engine.shared.clone();
     egui::Frame::new()
         .fill(theme::PANEL)
@@ -64,7 +64,7 @@ pub fn mixer_panel(app: &mut RustDeckApp, ui: &mut egui::Ui) {
         });
 }
 
-fn channel_strip(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f32) {
+fn channel_strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f32) {
     let sh = app.engine.shared.clone();
     let p = &sh.decks[d];
     let color = theme::deck_color(d);
@@ -172,7 +172,7 @@ fn channel_strip(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
     });
 }
 
-fn master_section(app: &mut RustDeckApp, ui: &mut egui::Ui, h: f32) {
+fn master_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, h: f32) {
     let sh = app.engine.shared.clone();
     let m = &sh.mixer;
     ui.spacing_mut().item_spacing.y = 1.0;
@@ -218,7 +218,7 @@ fn master_section(app: &mut RustDeckApp, ui: &mut egui::Ui, h: f32) {
 }
 
 /// The two effect units.
-pub fn fx_row(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+pub fn fx_row(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     let sh = app.engine.shared.clone();
     let w = ui.available_width();
     ui.horizontal(|ui| {

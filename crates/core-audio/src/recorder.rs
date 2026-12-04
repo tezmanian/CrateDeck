@@ -316,7 +316,7 @@ impl Recorder {
         let i2 = info.clone();
         let s2 = shared.clone();
         let thread = std::thread::Builder::new()
-            .name("rustdeck-recorder".into())
+            .name("cratedeck-recorder".into())
             .spawn(move || worker(rx, source, i2, s2))
             .ok();
         Self {
@@ -374,7 +374,7 @@ mod tests {
         let shared = Arc::new(Shared::new());
         let (mut tx, rx) = rtrb::RingBuffer::new(1 << 18);
         let rec = Recorder::spawn(shared.clone(), rx);
-        let dir = std::env::temp_dir().join("rustdeck_rec_test");
+        let dir = std::env::temp_dir().join("cratedeck_rec_test");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(format!("t.{}", format.extension()));
         rec.start(path.clone(), format, 44_100);

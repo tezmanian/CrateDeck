@@ -17,7 +17,7 @@ use core_audio::{Command, NUM_DECKS};
 
 use super::widgets::{self, ButtonStyle, Icon};
 use super::{theme, waveform};
-use crate::app::RustDeckApp;
+use crate::app::CrateDeckApp;
 use crate::control::Ctl;
 use crate::shortcuts::{deck_letter, Action, DeckAction};
 
@@ -115,7 +115,7 @@ pub struct DeckView {
 }
 
 /// Draw deck `d` (left decks normal, right decks mirrored).
-pub fn deck_panel(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctx: &egui::Context) {
+pub fn deck_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctx: &egui::Context) {
     DeckView {
         deck: d,
         mirrored: d % 2 == 1,
@@ -125,7 +125,7 @@ pub fn deck_panel(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctx: &egui
 
 impl DeckView {
     /// Draw the deck into the available space.
-    pub fn show(&self, app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    pub fn show(&self, app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         let d = self.deck;
         let color = theme::deck_color(d);
         let frame = egui::Frame::new()
@@ -174,7 +174,7 @@ impl DeckView {
     }
 
     /// Single header line: badge, title – artist | key, BPM, tempo, remaining.
-    fn header(&self, app: &mut RustDeckApp, ui: &mut egui::Ui) {
+    fn header(&self, app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         let d = self.deck;
         let sh = app.engine.shared.clone();
         let st = &sh.deck_status[d];
@@ -296,7 +296,7 @@ impl DeckView {
     }
 
     /// Overview waveform plus elapsed time and bar counter.
-    fn overview(&self, app: &mut RustDeckApp, ui: &mut egui::Ui) {
+    fn overview(&self, app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         let d = self.deck;
         let sh = app.engine.shared.clone();
         let st = &sh.deck_status[d];
@@ -365,7 +365,7 @@ fn small(color: Color32, active: bool) -> ButtonStyle {
     }
 }
 
-fn transport(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
+fn transport(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
     let sh = app.engine.shared.clone();
     let st = &sh.deck_status[d];
     let p = &sh.decks[d];
@@ -494,7 +494,7 @@ fn pad(
 }
 
 /// Mode switches + 2×4 pad grid + one mode-specific row.
-fn pads(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
+fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
     let sh = app.engine.shared.clone();
     let st = &sh.deck_status[d];
     let p = &sh.decks[d];
@@ -651,7 +651,7 @@ fn pads(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
 }
 
 /// Stems as four mini channels: level meter + mute, with a source badge.
-fn stem_channels(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize) {
+fn stem_channels(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize) {
     let sh = app.engine.shared.clone();
     let st = &sh.deck_status[d];
     let p = &sh.decks[d];
@@ -735,7 +735,7 @@ fn stem_channels(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize) {
     });
 }
 
-fn pitch_column(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f32) {
+fn pitch_column(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f32) {
     let sh = app.engine.shared.clone();
     let p = &sh.decks[d];
     let st = &sh.deck_status[d];
@@ -862,7 +862,7 @@ mod tests {
             "KI · vorberechnet"
         );
         assert_eq!(
-            stem_badge(Some("RustDeck DSP, live"), None).unwrap().0,
+            stem_badge(Some("CrateDeck DSP, live"), None).unwrap().0,
             "DSP · live"
         );
         assert!(stem_badge(None, Some(0.5)).unwrap().0.contains("50 %"));

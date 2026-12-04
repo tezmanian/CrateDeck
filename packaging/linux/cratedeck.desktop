@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=CrateDeck
+GenericName=DJ-Software
+Comment=Zwei Decks, Mixer, Bibliothek und Stems
+Exec=cratedeck %F
+Icon=cratedeck
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=DJ;Mixer;Audio;Music;
+StartupWMClass=cratedeck

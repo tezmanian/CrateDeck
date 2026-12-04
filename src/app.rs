@@ -158,8 +158,8 @@ struct Screenshot {
     requested: bool,
 }
 
-/// The RustDeck application.
-pub struct RustDeckApp {
+/// The CrateDeck application.
+pub struct CrateDeckApp {
     /// Settings.
     pub cfg: AppConfig,
     /// Audio engine.
@@ -217,7 +217,7 @@ pub struct RustDeckApp {
     pub stem_batch: workers::StemBatch,
 }
 
-impl RustDeckApp {
+impl CrateDeckApp {
     /// Create the app. `screenshot` switches to a deterministic demo setup.
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> Self {
         let demo_mode = screenshot.is_some();
@@ -240,7 +240,10 @@ impl RustDeckApp {
             Library::in_memory()
         } else {
             match Library::open(&config::data_dir().join("library.redb")) {
-                Ok(l) => l,
+                Ok(mut l) => {
+                    crate::migrate::fix_library(&mut l);
+                    l
+                }
                 Err(e) => {
                     tracing::error!("Bibliothek konnte nicht geöffnet werden: {e}");
                     status = Some((
@@ -753,7 +756,8 @@ impl RustDeckApp {
             }
             let stamp = chrono_like_stamp();
             let path = dir.join(format!(
-                "RustDeck {stamp}.{}",
+                "{} {stamp}.{}",
+                config::APP_NAME,
                 self.cfg.record_format.extension()
             ));
             rec.start(
@@ -991,9 +995,9 @@ impl RustDeckApp {
         self.mcp = None;
         self.mcp_rx = None;
         self.mcp_error = None;
-        // RUSTDECK_MCP_PORT forces the server on (also in demo mode) – used for
+        // CRATEDECK_MCP_PORT forces the server on (also in demo mode) – used for
         // automated end-to-end checks.
-        let forced: Option<u16> = std::env::var("RUSTDECK_MCP_PORT")
+        let forced: Option<u16> = std::env::var("CRATEDECK_MCP_PORT")
             .ok()
             .and_then(|p| p.parse().ok());
         if forced.is_none() && (!self.cfg.mcp_enabled || self.demo_mode) {
@@ -1206,8 +1210,8 @@ impl RustDeckApp {
 
     /// Create the demo setup used for screenshots and first-time users.
     fn setup_demo(&mut self, ctx: &egui::Context) {
-        // RUSTDECK_SHOT_SETTINGS=<tab> opens the settings window (UI checks).
-        if let Some(tab) = std::env::var("RUSTDECK_SHOT_SETTINGS")
+        // CRATEDECK_SHOT_SETTINGS=<tab> opens the settings window (UI checks).
+        if let Some(tab) = std::env::var("CRATEDECK_SHOT_SETTINGS")
             .ok()
             .and_then(|t| t.parse().ok())
         {
@@ -1217,8 +1221,8 @@ impl RustDeckApp {
         let sr = self.engine.sample_rate();
         // A believable collection to show in the browser.
         let rows: [(&str, &str, &str, f64, &str, f64); 14] = [
-            ("Night Signal", "RustDeck", "Techno", 128.0, "9A", 96.0),
-            ("Demo Groove", "RustDeck", "House", 124.0, "8A", 96.0),
+            ("Night Signal", "CrateDeck", "Techno", 128.0, "9A", 96.0),
+            ("Demo Groove", "CrateDeck", "House", 124.0, "8A", 96.0),
             (
                 "Harbour Lights",
                 "Kalea Moss",
@@ -1381,7 +1385,7 @@ impl RustDeckApp {
                 }
             }
             self.decks[deck].loaded = Some(info);
-            self.decks[deck].stem_source = Some("RustDeck DSP, live".into());
+            self.decks[deck].stem_source = Some("CrateDeck DSP, live".into());
         }
         let sh = &self.engine.shared;
         sh.mixer.crossfader.set(-0.35);
@@ -1438,8 +1442,8 @@ impl RustDeckApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        // RUSTDECK_SHOT_FRAMES lets diagnostics run longer (e.g. to record pacing).
-        let wait: u32 = std::env::var("RUSTDECK_SHOT_FRAMES")
+        // CRATEDECK_SHOT_FRAMES lets diagnostics run longer (e.g. to record pacing).
+        let wait: u32 = std::env::var("CRATEDECK_SHOT_FRAMES")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(120);
@@ -1500,7 +1504,7 @@ fn chrono_like_stamp() -> String {
     )
 }
 
-impl eframe::App for RustDeckApp {
+impl eframe::App for CrateDeckApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f64().min(0.5);

@@ -1,6 +1,6 @@
 [package]
 name = "library"
-description = "RustDeck music library: database, import, search, playlists, crates, history"
+description = "CrateDeck music library: database, import, search, playlists, crates, history"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

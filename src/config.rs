@@ -96,18 +96,23 @@ impl Default for AppConfig {
     }
 }
 
+/// Product name shown in the UI, window title, logs and folder names.
+pub const APP_NAME: &str = "CrateDeck";
+/// Lower-case id (binary, log file, MCP server name, thread names).
+pub const APP_ID: &str = "cratedeck";
+
 /// Directory for settings and MIDI mappings.
 pub fn config_dir() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("RustDeck")
+        .join(APP_NAME)
 }
 
 /// Directory for the library database, logs and demo tracks.
 pub fn data_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("RustDeck")
+        .join(APP_NAME)
 }
 
 /// Default recordings folder.
@@ -115,7 +120,7 @@ pub fn default_record_dir() -> PathBuf {
     dirs::audio_dir()
         .or_else(dirs::home_dir)
         .unwrap_or_else(std::env::temp_dir)
-        .join("RustDeck Aufnahmen")
+        .join(format!("{APP_NAME} Aufnahmen"))
 }
 
 impl AppConfig {

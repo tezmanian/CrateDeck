@@ -7,7 +7,7 @@ use core_audio::{output, AudioConfig, RecordFormat};
 
 use super::theme;
 use super::timecode_tab::timecode_tab;
-use crate::app::RustDeckApp;
+use crate::app::CrateDeckApp;
 use crate::config;
 use crate::control::continuous_targets;
 use crate::shortcuts::{default_shortcuts, Action};
@@ -25,7 +25,7 @@ const TABS: [&str; 8] = [
 const BUFFER_SIZES: [u32; 7] = [64, 128, 256, 512, 1024, 2048, 4096];
 
 /// Show the settings window if open.
-pub fn settings_window(app: &mut RustDeckApp, ctx: &egui::Context) {
+pub fn settings_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
     if !app.settings.open {
         return;
     }
@@ -64,7 +64,7 @@ pub fn settings_window(app: &mut RustDeckApp, ctx: &egui::Context) {
     }
 }
 
-fn audio_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     if app.settings.audio.is_none() {
         app.settings.audio = Some(app.cfg.audio.clone());
     }
@@ -344,7 +344,7 @@ fn audio_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     app.settings.audio = Some(pending);
 }
 
-fn midi_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     if app.settings.midi_ports.is_empty() {
         app.settings.midi_ports = midi::list_inputs();
     }
@@ -489,7 +489,7 @@ fn midi_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         });
 }
 
-fn keys_tab(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+fn keys_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.label(
         RichText::new("Auf „Ändern“ klicken und die neue Taste drücken (Esc bricht ab).")
             .color(theme::TEXT_DIM),
@@ -540,7 +540,7 @@ fn keys_tab(app: &mut RustDeckApp, ui: &mut egui::Ui) {
         });
 }
 
-fn library_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.label(RichText::new("Unterstützte Importformate").strong());
     super::formats_info(ui);
     ui.separator();
@@ -656,7 +656,7 @@ fn library_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     );
 }
 
-fn record_tab(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+fn record_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.label("Format:");
         for (f, l) in [
@@ -701,10 +701,10 @@ fn record_tab(app: &mut RustDeckApp, ui: &mut egui::Ui) {
     }
 }
 
-fn mcp_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+fn mcp_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.label(
         RichText::new(
-            "Der MCP-Server erlaubt KI-Assistenten (z. B. Claude), RustDeck zu bedienen: \
+            "Der MCP-Server erlaubt KI-Assistenten (z. B. Claude), CrateDeck zu bedienen: \
              Bibliothek durchsuchen, Tracks laden, Play/Sync/Hot Cues/Loops, Mixer, Effekte, \
              Aufnahme und harmonisch passende Tracks vorschlagen. Er ist nur auf diesem \
              Rechner erreichbar (127.0.0.1).",
@@ -754,22 +754,26 @@ fn mcp_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let url = format!("http://127.0.0.1:{port}/mcp");
     let exe = std::env::current_exe()
         .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| "rustdeck".into());
+        .unwrap_or_else(|_| config::APP_ID.into());
     ui.label(RichText::new("Einrichtung").strong());
     ui.label("Claude Code (Terminal):");
-    let cmd = format!("claude mcp add --transport http rustdeck {url}");
+    let cmd = format!("claude mcp add --transport http {} {url}", config::APP_ID);
     copy_row(ui, &cmd);
     ui.label("Andere Clients mit HTTP-Unterstützung: Adresse");
     copy_row(ui, &url);
     ui.label("Clients, die ein Programm starten (z. B. Claude Desktop) – Eintrag in der MCP-Konfiguration:");
     let json = format!(
-        "{{\n  \"mcpServers\": {{\n    \"rustdeck\": {{\n      \"command\": {},\n      \"args\": [\"--mcp-stdio\", \"--port\", \"{port}\"]\n    }}\n  }}\n}}",
-        serde_json::to_string(&exe).unwrap_or_default()
+        "{{\n  \"mcpServers\": {{\n    \"{id}\": {{\n      \"command\": {},\n      \"args\": [\"--mcp-stdio\", \"--port\", \"{port}\"]\n    }}\n  }}\n}}",
+        serde_json::to_string(&exe).unwrap_or_default(),
+        id = config::APP_ID
     );
     copy_row(ui, &json);
     ui.label(
-        RichText::new("RustDeck muss dabei laufen und der Server aktiviert sein.")
-            .color(theme::TEXT_DIM),
+        RichText::new(format!(
+            "{} muss dabei laufen und der Server aktiviert sein.",
+            config::APP_NAME
+        ))
+        .color(theme::TEXT_DIM),
     );
 }
 
@@ -797,7 +801,7 @@ fn copy_row(ui: &mut egui::Ui, text: &str) {
     );
 }
 
-fn stems_settings(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+fn stems_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.label(
         RichText::new("KI-Modelle für die Stem-Trennung: siehe Reiter „Komponenten“.")
             .color(theme::TEXT_DIM),

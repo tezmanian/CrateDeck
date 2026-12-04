@@ -1,6 +1,6 @@
 [package]
 name = "analysis"
-description = "RustDeck analysis: BPM, beatgrid, musical key (Camelot) and waveform data"
+description = "CrateDeck analysis: BPM, beatgrid, musical key (Camelot) and waveform data"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

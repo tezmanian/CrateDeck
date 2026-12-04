@@ -1,6 +1,6 @@
 [package]
 name = "stretch"
-description = "Minimal binding to Signalsmith Stretch (MIT) for RustDeck's keylock – compiled with `cc`, no bindgen/LLVM needed"
+description = "Minimal binding to Signalsmith Stretch (MIT) for CrateDeck's keylock – compiled with `cc`, no bindgen/LLVM needed"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

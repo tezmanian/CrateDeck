@@ -1,7 +1,7 @@
 //! Minimal safe binding to [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch)
 //! (MIT, © Geraint Luff / Signalsmith Audio; C wrapper MIT © Colin Marc).
 //!
-//! Only what RustDeck's keylock needs: create (allocates), set the pitch
+//! Only what CrateDeck's keylock needs: create (allocates), set the pitch
 //! transpose factor and process interleaved blocks of equal input/output
 //! length (= pitch shift without time stretch). `process` and
 //! `set_transpose` do not allocate and can run on the audio thread.

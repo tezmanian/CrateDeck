@@ -77,7 +77,7 @@ struct Frame {
 
 impl StemSeparator for DspSeparator {
     fn name(&self) -> &str {
-        "RustDeck DSP"
+        "CrateDeck DSP"
     }
 
     fn separate(

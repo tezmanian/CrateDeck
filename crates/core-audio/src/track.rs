@@ -306,7 +306,7 @@ mod tests {
 
     #[test]
     fn decodes_wav_written_by_hound() {
-        let dir = std::env::temp_dir().join("rustdeck_test_decode");
+        let dir = std::env::temp_dir().join("cratedeck_test_decode");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.wav");
         let spec = hound::WavSpec {

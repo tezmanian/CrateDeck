@@ -7,7 +7,7 @@ use eframe::egui;
 use library::{SortColumn, Source, Track, TrackId};
 use serde_json::{json, Value};
 
-use crate::app::RustDeckApp;
+use crate::app::CrateDeckApp;
 use crate::shortcuts::deck_letter;
 
 fn deck_prop() -> Value {
@@ -130,7 +130,7 @@ fn r2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
-fn status(app: &RustDeckApp) -> Value {
+fn status(app: &CrateDeckApp) -> Value {
     let sh = &app.engine.shared;
     let decks: Vec<Value> = (0..NUM_DECKS)
         .map(|d| {
@@ -229,7 +229,7 @@ fn sort_column(s: &str) -> SortColumn {
     }
 }
 
-fn tracks_of(app: &RustDeckApp, ids: &[TrackId], limit: usize) -> Value {
+fn tracks_of(app: &CrateDeckApp, ids: &[TrackId], limit: usize) -> Value {
     let list: Vec<Value> = ids
         .iter()
         .filter_map(|id| app.library.get(*id))
@@ -273,7 +273,7 @@ fn match_score(
 
 /// Execute a tool call (GUI thread).
 pub fn execute(
-    app: &mut RustDeckApp,
+    app: &mut CrateDeckApp,
     ctx: &egui::Context,
     name: &str,
     args: &Value,

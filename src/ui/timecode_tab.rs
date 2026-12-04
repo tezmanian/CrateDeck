@@ -5,15 +5,15 @@ use core_audio::timecode::TimecodeType;
 use eframe::egui::{self, RichText};
 
 use super::theme;
-use crate::app::RustDeckApp;
+use crate::app::CrateDeckApp;
 
 /// Draw the "Timecode" settings tab.
-pub fn timecode_tab(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+pub fn timecode_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.label(
         RichText::new(
             "Timecode-Vinyl (DVS): Plattenspieler mit Timecode-Platten steuern die Decks. \
              Die Plattenspieler werden an die Eingänge eines Audio-Interfaces angeschlossen \
-             (Phono/Line-Umschalter beachten). RustDeck arbeitet im relativen Modus: Tempo, \
+             (Phono/Line-Umschalter beachten). CrateDeck arbeitet im relativen Modus: Tempo, \
              Richtung und Scratches folgen der Platte, Nadel anheben stoppt das Deck. \
              Den Modus pro Deck mit der Taste VINYL einschalten.",
         )
@@ -191,7 +191,7 @@ pub fn timecode_tab(app: &mut RustDeckApp, ui: &mut egui::Ui) {
 }
 
 /// Live signal quality bar + platter speed of one deck.
-pub fn signal_meter(app: &RustDeckApp, ui: &mut egui::Ui, d: usize) {
+pub fn signal_meter(app: &CrateDeckApp, ui: &mut egui::Ui, d: usize) {
     let p = &app.engine.shared.decks[d];
     let q = p.vinyl_signal.get();
     let (r, _) = ui.allocate_exact_size(egui::vec2(90.0, 12.0), egui::Sense::hover());

@@ -1,6 +1,6 @@
 //! # midi
 //!
-//! MIDI controller support for RustDeck:
+//! MIDI controller support for CrateDeck:
 //! * device enumeration and input connections (`midir`, cross-platform),
 //! * parsing of the messages DJ controllers send (notes, CCs, pitch bend,
 //!   relative jog encoders),
@@ -296,7 +296,7 @@ impl Mapping {
 
 /// Names of the available MIDI input ports.
 pub fn list_inputs() -> Vec<String> {
-    let Ok(input) = MidiInput::new("RustDeck-scan") else {
+    let Ok(input) = MidiInput::new("CrateDeck-scan") else {
         return Vec::new();
     };
     input
@@ -319,7 +319,7 @@ pub fn connect<F>(name: &str, mut on_event: F) -> Result<InputConnection, String
 where
     F: FnMut(MidiEvent) + Send + 'static,
 {
-    let mut input = MidiInput::new("RustDeck").map_err(|e| e.to_string())?;
+    let mut input = MidiInput::new("CrateDeck").map_err(|e| e.to_string())?;
     input.ignore(midir::Ignore::SysexAndTime);
     let port = input
         .ports()
@@ -329,7 +329,7 @@ where
     let conn = input
         .connect(
             &port,
-            "rustdeck-in",
+            "cratedeck-in",
             move |_ts, bytes, _| {
                 if let Some(ev) = parse(bytes) {
                     on_event(ev);
@@ -403,7 +403,7 @@ mod tests {
         m.learn(k2, "deck1.cue", ControlMode::Button);
         assert_eq!(m.bindings.len(), 1);
         assert_eq!(m.lookup(&k2).count(), 1);
-        let dir = std::env::temp_dir().join("rustdeck_midi_test");
+        let dir = std::env::temp_dir().join("cratedeck_midi_test");
         let p = dir.join("map.toml");
         m.save(&p).unwrap();
         assert_eq!(Mapping::load(&p).unwrap(), m);

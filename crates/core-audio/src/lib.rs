@@ -1,6 +1,6 @@
 //! # core-audio
 //!
-//! The RustDeck audio engine. It has no GUI dependencies and can be driven
+//! The CrateDeck audio engine. It has no GUI dependencies and can be driven
 //! by any front-end.
 //!
 //! ## Threads and data flow
@@ -250,7 +250,7 @@ impl Engine {
                 // Freeing a decoded track (tens of MB) can take several ms;
                 // do it off the GUI thread so the display never hitches.
                 let _ = std::thread::Builder::new()
-                    .name("rustdeck-free".into())
+                    .name("cratedeck-free".into())
                     .spawn(move || drop(old));
             }
         }

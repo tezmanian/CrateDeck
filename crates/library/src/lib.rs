@@ -1,6 +1,6 @@
 //! # library
 //!
-//! RustDeck's music collection: persistent storage, folder import, instant
+//! CrateDeck's music collection: persistent storage, folder import, instant
 //! search, sorting, playlists, crates and play history.
 //!
 //! ## Storage
@@ -9,7 +9,7 @@
 //! stored as JSON documents keyed by id. **Why not SQLite (`rusqlite`)?**
 //! `rusqlite` needs a C compiler for its bundled SQLite; `redb` builds with
 //! nothing but `cargo` on every platform, which keeps the build simple. All
-//! queries RustDeck needs (search, sort, filters) run on an in-memory index
+//! queries CrateDeck needs (search, sort, filters) run on an in-memory index
 //! anyway, which is what makes searching 50 000+ tracks instant.
 //!
 //! The in-memory index holds every [`Track`] plus a lower-cased search
@@ -745,7 +745,7 @@ mod tests {
 
     #[test]
     fn persists_to_disk() {
-        let dir = std::env::temp_dir().join(format!("rustdeck_lib_test_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("cratedeck_lib_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("lib.redb");
         let id;

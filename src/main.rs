@@ -1,9 +1,9 @@
-//! RustDeck – cross-platform DJ software.
+//! CrateDeck – cross-platform DJ software.
 //!
 //! Usage:
 //! ```text
-//! rustdeck                       start normally
-//! rustdeck --screenshot out.png  start with demo content, render ~120 frames,
+//! cratedeck                       start normally
+//! cratedeck --screenshot out.png  start with demo content, render ~120 frames,
 //!                                save a screenshot and exit
 //! ```
 
@@ -16,6 +16,7 @@ mod control;
 mod demo;
 mod mcp;
 mod mcp_tools;
+mod migrate;
 mod playhead;
 mod shortcuts;
 mod stems_cache;
@@ -36,7 +37,7 @@ fn init_logging() {
     });
     let dir = config::data_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let file = std::fs::File::create(dir.join("rustdeck.log")).ok();
+    let file = std::fs::File::create(dir.join(format!("{}.log", config::APP_ID))).ok();
     let stderr_layer = tracing_subscriber::fmt::layer().with_writer(std::io::stderr);
     let registry = tracing_subscriber::registry()
         .with(filter)
@@ -67,9 +68,18 @@ fn parse_args() -> Option<PathBuf> {
     shot
 }
 
+/// Window/taskbar icon (all systems), from the embedded 256 px PNG.
+fn app_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!(
+        "../assets/branding/png/cratedeck-icon-256.png"
+    ))
+    .unwrap_or_default()
+}
+
 fn options(screenshot: bool, renderer: eframe::Renderer) -> eframe::NativeOptions {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("RustDeck")
+        .with_title(config::APP_NAME)
+        .with_icon(std::sync::Arc::new(app_icon()))
         .with_inner_size([1600.0, 1000.0])
         .with_min_inner_size([1100.0, 720.0])
         .with_drag_and_drop(true);
@@ -104,18 +114,19 @@ fn options(screenshot: bool, renderer: eframe::Renderer) -> eframe::NativeOption
 fn run(screenshot: Option<PathBuf>, renderer: eframe::Renderer) -> eframe::Result {
     let shot = screenshot.clone();
     eframe::run_native(
-        "RustDeck",
+        config::APP_NAME,
         options(shot.is_some(), renderer),
-        Box::new(move |cc| Ok(Box::new(app::RustDeckApp::new(cc, screenshot)))),
+        Box::new(move |cc| Ok(Box::new(app::CrateDeckApp::new(cc, screenshot)))),
     )
 }
 
 fn main() {
-    // `rustdeck --mcp-stdio [--port N]`: stdio ↔ HTTP bridge to the running
+    // `cratedeck --mcp-stdio [--port N]`: stdio ↔ HTTP bridge to the running
     // app for MCP clients that start a local program. No window, no logging
     // on stdout (stdout carries the protocol).
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--mcp-stdio") {
+        let _ = migrate::run();
         let port = args
             .iter()
             .position(|a| a == "--port")
@@ -125,15 +136,17 @@ fn main() {
         mcp::run_stdio_bridge(port);
         return;
     }
+    let migrated = migrate::run();
     init_logging();
     let screenshot = parse_args();
-    tracing::info!("RustDeck {} startet", env!("CARGO_PKG_VERSION"));
+    tracing::info!("{} {} startet", config::APP_NAME, env!("CARGO_PKG_VERSION"));
+    migrate::log(&migrated);
     // Renderer choice: on Windows the OpenGL path presents frames evenly at
     // the display refresh (measured: 16.7 ms, max 17 ms), while wgpu's Vulkan
     // path showed irregular presentation (up to 53 ms) that made the scrolling
-    // waveforms stutter. Elsewhere wgpu is the default. RUSTDECK_RENDERER=
+    // waveforms stutter. Elsewhere wgpu is the default. CRATEDECK_RENDERER=
     // wgpu|gl overrides; the other renderer is the fallback.
-    let prefer_gl = match std::env::var("RUSTDECK_RENDERER").ok().as_deref() {
+    let prefer_gl = match std::env::var("CRATEDECK_RENDERER").ok().as_deref() {
         Some("wgpu") => false,
         Some("gl") | Some("glow") | Some("opengl") => true,
         _ => cfg!(target_os = "windows"),

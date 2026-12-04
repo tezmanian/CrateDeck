@@ -1,4 +1,4 @@
-//! Waveform-Stile für RustDeck.
+//! Waveform-Stile für CrateDeck.
 //!
 //! Drei umschaltbare Stile + Ist-Zustand ("Classic"), alle auf denselben
 //! 3-Band-Daten (low / mid / high, je 0.0..=1.0 pro Pixelspalte).

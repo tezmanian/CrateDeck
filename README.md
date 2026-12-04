@@ -1,4 +1,17 @@
-# RustDeck
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/cratedeck-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/cratedeck-logo-light.svg">
+    <img alt="CrateDeck" src="assets/branding/cratedeck-logo-dark.svg" height="72">
+  </picture>
+</p>
+
+# CrateDeck
+
+> Früher „RustDeck“. Beim ersten Start übernimmt CrateDeck Einstellungen,
+> Bibliothek (`library.redb`), Stem-Cache und KI-Modelle aus dem alten Ordner
+> `RustDeck` (Kopie, der alte Ordner bleibt erhalten und kann danach gelöscht
+> werden). Das Log (`cratedeck.log`) vermerkt die Übernahme.
 
 Plattformübergreifende DJ-Software (Windows, macOS, Linux) in Rust – zwei Decks,
 Mixer mit 3-Band-EQ und Filter, GPU-gerenderte Waveforms, automatische BPM-,
@@ -33,7 +46,7 @@ cargo clippy --workspace --all-targets   # ohne Warnungen
 cargo fmt --all
 ```
 
-`rustdeck --screenshot bild.png` startet mit Demo-Inhalten, rendert ~120 Frames,
+`cratedeck --screenshot bild.png` startet mit Demo-Inhalten, rendert ~120 Frames,
 speichert ein Bildschirmfoto und beendet sich.
 
 ### Windows
@@ -50,6 +63,8 @@ speichert ein Bildschirmfoto und beendet sich.
   3. LLVM/Clang installieren (für `bindgen`, `LIBCLANG_PATH` setzen),
   4. `cargo build --release --features asio`.
   Danach erscheint „ASIO“ unter *Einstellungen → Audio → Treiber*.
+* Icon, Produktname und Beschreibung werden per `build.rs` (Crate `winresource`)
+  in `cratedeck.exe` eingebettet.
 
 ### macOS
 
@@ -59,7 +74,8 @@ cargo build --release
 ```
 
 Audio über **CoreAudio**. Beim ersten MIDI-Zugriff fragt macOS ggf. nach
-Berechtigungen. Für ein App-Bundle z. B. `cargo bundle` verwenden.
+Berechtigungen. App-Bundle `CrateDeck.app` (Icon `cratedeck.icns`, Bundle-ID
+`org.cratedeck.CrateDeck`): `packaging/macos/make-app.sh` oder `cargo bundle --release`.
 
 ### Linux
 
@@ -75,6 +91,10 @@ cargo build --release
 Fedora: `alsa-lib-devel systemd-devel libxkbcommon-devel wayland-devel libX11-devel`.
 Audio über **ALSA** (PipeWire/PulseAudio über deren ALSA-Plugin). **JACK**:
 `libjack-jackd2-dev` installieren und `cargo build --release --features jack`.
+
+Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.desktop`,
+`share/icons/hicolor/<Größe>/apps/cratedeck.png`): `packaging/linux/install.sh [PREFIX]`
+(Standard `~/.local`).
 
 ## Bedienung (Kurzfassung)
 
@@ -94,7 +114,7 @@ Audio über **ALSA** (PipeWire/PulseAudio über deren ALSA-Plugin). **JACK**:
   `Strg+F` Suche, `Strg+R` Aufnahme.
 * **MIDI:** *Einstellungen → MIDI*: Controller wählen, „Lernen“ neben einer
   Funktion klicken und den Regler bewegen. Mappings werden als TOML gespeichert
-  (`<Konfig>/RustDeck/midi/mapping.toml`) und lassen sich exportieren/laden.
+  (`<Konfig>/CrateDeck/midi/mapping.toml`) und lassen sich exportieren/laden.
 
 ## Stem-Trennung (DSP und KI)
 
@@ -104,22 +124,22 @@ Audio über **ALSA** (PipeWire/PulseAudio über deren ALSA-Plugin). **JACK**:
   KI-Stem-Trennung* ein Modell von Hugging Face herunterladen
   ([smank/htdemucs-onnx](https://huggingface.co/smank/htdemucs-onnx), MIT):
   *HTDemucs* (304 MB) oder *HTDemucs FT* (811 MB, beste Qualität). Die Dateien landen im
-  Benutzer-Datenordner (`<Daten>/RustDeck/Models`), nicht im Projekt, und werden per
+  Benutzer-Datenordner (`<Daten>/CrateDeck/Models`), nicht im Projekt, und werden per
   SHA-256 geprüft.
 * **Vorberechnen:** Rechtsklick auf Track/Playlist → *Stems vorberechnen* oder die ganze
   Sammlung in den Einstellungen. Ergebnisse liegen verlustfrei (FLAC) in
-  `<Daten>/RustDeck/Stems` und werden beim Laden sofort verwendet; ohne gespeicherte
+  `<Daten>/CrateDeck/Stems` und werden beim Laden sofort verwendet; ohne gespeicherte
   Stems trennt das Deck live (DSP, optional KI).
 * Test mit echtem Modell: `cargo test --release ai_stems -- --ignored --nocapture`.
 
 ## MCP-Server (KI-Assistenten)
 
-RustDeck enthält einen MCP-Server (Model Context Protocol). Aktivieren unter
+CrateDeck enthält einen MCP-Server (Model Context Protocol). Aktivieren unter
 *Einstellungen → MCP*; er lauscht nur auf `127.0.0.1` (Standard-Port 7381).
 
-* **Claude Code:** `claude mcp add --transport http rustdeck http://127.0.0.1:7381/mcp`
+* **Claude Code:** `claude mcp add --transport http cratedeck http://127.0.0.1:7381/mcp`
 * **Clients, die ein Programm starten** (z. B. Claude Desktop):
-  `{"mcpServers":{"rustdeck":{"command":"<Pfad>/rustdeck(.exe)","args":["--mcp-stdio"]}}}`
+  `{"mcpServers":{"cratedeck":{"command":"<Pfad>/cratedeck(.exe)","args":["--mcp-stdio"]}}}`
   – `--mcp-stdio` leitet an die laufende App weiter.
 
 Werkzeuge: `get_status`, `search_library`, `list_playlists`, `get_playlist`,
@@ -134,7 +154,7 @@ bleibt unberührt (Befehle wie bei Tastatur/MIDI über die lock-freie Queue).
 ## Architektur
 
 ```
-app/                     Cargo-Workspace (Wurzel = GUI-Crate „rustdeck“)
+app/                     Cargo-Workspace (Wurzel = GUI-Crate „cratedeck“)
 ├── src/                 GUI + Anwendungslogik (eframe/egui, wgpu)
 ├── crates/core-audio    Engine: Decks, Mixer, EQ, Filter, Effekte, Keylock, Recorder, cpal
 ├── crates/analysis      BPM/Beatgrid (Spectral Flux + Autokorrelation), Tonart (Chroma + Krumhansl), Waveforms
@@ -163,10 +183,10 @@ Weitere Details stehen als Doku-Kommentare in den Modulen (`cargo doc --open`).
 
 ## Dateien
 
-* Bibliothek: `<Daten>/RustDeck/library.redb`, Log: `<Daten>/RustDeck/rustdeck.log`
+* Bibliothek: `<Daten>/CrateDeck/library.redb`, Log: `<Daten>/CrateDeck/cratedeck.log`
   (Audio-Aussetzer werden dort als `WARN` protokolliert)
-* Einstellungen: `<Konfig>/RustDeck/config.toml`
-* Aufnahmen: `<Musik>/RustDeck Aufnahmen/`
+* Einstellungen: `<Konfig>/CrateDeck/config.toml`
+* Aufnahmen: `<Musik>/CrateDeck Aufnahmen/`
 
 `<Daten>`/`<Konfig>` sind unter Windows `%APPDATA%`, unter macOS
 `~/Library/Application Support`, unter Linux `~/.local/share` bzw. `~/.config`.

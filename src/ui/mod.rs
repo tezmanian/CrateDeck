@@ -4,6 +4,7 @@
 pub mod browser;
 pub mod components_tab;
 pub mod deck;
+pub mod logo;
 pub mod mixer;
 pub mod models_tab;
 pub mod settings;
@@ -17,12 +18,12 @@ use eframe::egui::{self, vec2, Align, Color32, Layout, RichText};
 
 use core_audio::NUM_DECKS;
 
-use crate::app::RustDeckApp;
+use crate::app::CrateDeckApp;
 use crate::config;
 use crate::workers;
 
 /// Draw the whole window.
-pub fn draw(app: &mut RustDeckApp, ctx: &egui::Context) {
+pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
     egui::TopBottomPanel::top("topbar")
         .exact_height(34.0)
         .frame(
@@ -98,25 +99,14 @@ pub fn draw(app: &mut RustDeckApp, ctx: &egui::Context) {
     drag_preview(app, ctx);
 }
 
-fn top_bar(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.horizontal_centered(|ui| {
-        // Logo: two overlapping "platters" in the deck colours.
-        let (r, _) = ui.allocate_exact_size(vec2(30.0, 22.0), egui::Sense::hover());
-        ui.painter()
-            .circle_filled(r.center() - vec2(5.0, 0.0), 9.0, theme::DECK_A);
-        ui.painter().circle_filled(
-            r.center() + vec2(6.0, 0.0),
-            9.0,
-            theme::DECK_B.gamma_multiply(0.9),
-        );
-        ui.painter()
-            .circle_filled(r.center() + vec2(6.0, 0.0), 2.5, theme::BG);
-        ui.label(
-            RichText::new("RustDeck")
-                .size(17.0)
-                .strong()
-                .color(theme::TEXT),
-        );
+        // Logo: two overlapping "platters" with the shared lens, plus word mark.
+        logo::logo(ui, 22.0).on_hover_text(format!(
+            "{} {}",
+            config::APP_NAME,
+            env!("CARGO_PKG_VERSION")
+        ));
         ui.add_space(10.0);
         ui.menu_button("Datei", |ui| {
             if ui
@@ -171,7 +161,7 @@ fn top_bar(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         }
         if ui
             .button("?")
-            .on_hover_text("Über RustDeck / Tastenkürzel")
+            .on_hover_text(format!("Über {} / Tastenkürzel", config::APP_NAME))
             .clicked()
         {
             app.about_open = !app.about_open;
@@ -274,7 +264,7 @@ fn top_bar(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     });
 }
 
-fn waves(app: &mut RustDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
+fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
     let w = ui.available_width();
     let h = 78.0;
     for d in 0..NUM_DECKS {
@@ -313,7 +303,7 @@ fn waves(app: &mut RustDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
     }
 }
 
-fn status_bar(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+fn status_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.horizontal_centered(|ui| {
         if let Some((msg, t, err)) = &app.status {
             if t.elapsed().as_secs() < 12 {
@@ -389,7 +379,7 @@ fn status_bar(app: &mut RustDeckApp, ui: &mut egui::Ui) {
 }
 
 /// Ask for a folder and import it.
-pub fn import_folder_dialog(app: &mut RustDeckApp, ctx: &egui::Context) {
+pub fn import_folder_dialog(app: &mut CrateDeckApp, ctx: &egui::Context) {
     if let Some(folder) = rfd::FileDialog::new()
         .set_title("Musikordner importieren")
         .pick_folder()
@@ -400,7 +390,7 @@ pub fn import_folder_dialog(app: &mut RustDeckApp, ctx: &egui::Context) {
 }
 
 /// Ask for a Rekordbox/Traktor file and import it.
-pub fn import_external_dialog(app: &mut RustDeckApp, ctx: &egui::Context) {
+pub fn import_external_dialog(app: &mut CrateDeckApp, ctx: &egui::Context) {
     if let Some(f) = rfd::FileDialog::new()
         .set_title("Rekordbox-XML oder Traktor-NML wählen")
         .add_filter("DJ-Bibliothek", &["xml", "nml"])
@@ -411,7 +401,7 @@ pub fn import_external_dialog(app: &mut RustDeckApp, ctx: &egui::Context) {
 }
 
 /// Write the demo tracks to the data folder and import them.
-pub fn create_demo_tracks(app: &mut RustDeckApp, ctx: &egui::Context) {
+pub fn create_demo_tracks(app: &mut CrateDeckApp, ctx: &egui::Context) {
     let dir = config::data_dir().join("Demo");
     match crate::demo::write_demo_files(&dir) {
         Ok(files) => {
@@ -422,7 +412,7 @@ pub fn create_demo_tracks(app: &mut RustDeckApp, ctx: &egui::Context) {
     }
 }
 
-fn drag_preview(app: &RustDeckApp, ctx: &egui::Context) {
+fn drag_preview(app: &CrateDeckApp, ctx: &egui::Context) {
     let Some(id) = egui::DragAndDrop::payload::<library::TrackId>(ctx) else {
         return;
     };
@@ -450,13 +440,15 @@ fn drag_preview(app: &RustDeckApp, ctx: &egui::Context) {
         });
 }
 
-fn about_window(app: &mut RustDeckApp, ctx: &egui::Context) {
+fn about_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
     let mut open = app.about_open;
-    egui::Window::new("Über RustDeck")
+    egui::Window::new(format!("Über {}", config::APP_NAME))
         .open(&mut open)
         .default_width(420.0)
         .show(ctx, |ui| {
-            ui.label(RichText::new("RustDeck").size(20.0).strong());
+            ui.horizontal(|ui| {
+                logo::logo(ui, 40.0);
+            });
             ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
             ui.label("Plattformübergreifende DJ-Software in Rust (egui/wgpu, cpal, symphonia).");
             ui.separator();
@@ -553,7 +545,7 @@ fn fixed_label(ui: &mut egui::Ui, width: f32, text: RichText) -> egui::Response 
 }
 
 /// Info chip on a detail waveform: BPM, key and sync state of the deck.
-fn wave_info(app: &RustDeckApp, ui: &egui::Ui, rect: egui::Rect, d: usize) {
+fn wave_info(app: &CrateDeckApp, ui: &egui::Ui, rect: egui::Rect, d: usize) {
     let Some(t) = app.decks[d].loaded.as_ref() else {
         return;
     };
