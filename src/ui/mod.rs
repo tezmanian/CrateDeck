@@ -314,15 +314,21 @@ fn status_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 }));
             }
         }
+        // Fixed slots (right to left) with monospaced, padded numbers: values
+        // that change while playing never shift the other entries.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(
-                RichText::new(format!(
-                    "{} Tracks · UI {:.0} Hz",
-                    app.library.len(),
-                    app.ui_fps()
-                ))
-                .size(11.5)
-                .color(theme::TEXT_DIM),
+            let mono = |t: String, c: Color32| RichText::new(t).monospace().size(11.0).color(c);
+            fixed_label(
+                ui,
+                STATUS_INFO_W,
+                mono(
+                    format!(
+                        "{:>6} Tracks · UI {:>3.0} Hz",
+                        app.library.len(),
+                        app.ui_fps().clamp(0.0, 999.0)
+                    ),
+                    theme::TEXT_DIM,
+                ),
             );
             let stem_jobs = app.stem_batch.pending();
             if stem_jobs > 0 {
@@ -333,25 +339,28 @@ fn status_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 {
                     app.stem_batch.cancel();
                 }
-                ui.label(
-                    RichText::new(format!(
-                        "Stems ({}): {stem_jobs} ausstehend – aktueller Track {:.0} %",
-                        app.stem_batch.engine_name(),
-                        app.stem_batch.current_progress() * 100.0
-                    ))
-                    .size(11.5)
-                    .color(theme::CUE),
-                );
+                fixed_label(
+                    ui,
+                    STATUS_STEMS_W,
+                    mono(
+                        format!(
+                            "Stems: {stem_jobs:>4} ausstehend · {:>3.0} %",
+                            app.stem_batch.current_progress() * 100.0
+                        ),
+                        theme::CUE,
+                    ),
+                )
+                .on_hover_text(format!("Verfahren: {}", app.stem_batch.engine_name()));
                 ui.spinner();
             }
             if app.analyzer.pending > 0 {
-                ui.label(
-                    RichText::new(format!(
-                        "Analyse läuft: {} ausstehend",
-                        app.analyzer.pending
-                    ))
-                    .size(11.5)
-                    .color(theme::CUE),
+                fixed_label(
+                    ui,
+                    STATUS_ANALYSIS_W,
+                    mono(
+                        format!("Analyse: {:>5} ausstehend", app.analyzer.pending),
+                        theme::CUE,
+                    ),
                 );
                 ui.spinner();
             }
@@ -363,20 +372,27 @@ fn status_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 };
                 ui.add(
                     egui::ProgressBar::new(f)
-                        .desired_width(160.0)
-                        .text(format!("Import {done}/{total}")),
+                        .desired_width(STATUS_IMPORT_W)
+                        .text(RichText::new(format!("Import {done:>6}/{total:<6}")).monospace()),
                 );
             }
             if app.midi.conn.is_some() {
-                ui.label(
-                    RichText::new("MIDI verbunden")
-                        .size(11.5)
-                        .color(theme::PLAY),
+                fixed_label(
+                    ui,
+                    STATUS_MIDI_W,
+                    mono("MIDI verbunden".into(), theme::PLAY),
                 );
             }
         });
     });
 }
+
+/// Widths of the status bar slots (JetBrains Mono 11 px ≈ 6.7 px per char).
+const STATUS_INFO_W: f32 = 190.0;
+const STATUS_STEMS_W: f32 = 240.0;
+const STATUS_ANALYSIS_W: f32 = 180.0;
+const STATUS_IMPORT_W: f32 = 190.0;
+const STATUS_MIDI_W: f32 = 100.0;
 
 /// Ask for a folder and import it.
 pub fn import_folder_dialog(app: &mut CrateDeckApp, ctx: &egui::Context) {
