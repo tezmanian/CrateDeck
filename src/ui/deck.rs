@@ -39,16 +39,19 @@ pub enum PadMode {
     Grid,
     /// Key shift −3 … +3 and Key Sync.
     Key,
+    /// Sampler slots (two pages of 8).
+    Sampler,
 }
 
 impl PadMode {
-    const ALL: [PadMode; 6] = [
+    const ALL: [PadMode; 7] = [
         PadMode::HotCues,
         PadMode::Loop,
         PadMode::Stems,
         PadMode::BeatJump,
         PadMode::Grid,
         PadMode::Key,
+        PadMode::Sampler,
     ];
     fn label(self) -> &'static str {
         match self {
@@ -58,6 +61,7 @@ impl PadMode {
             PadMode::BeatJump => "JUMP",
             PadMode::Grid => "GRID",
             PadMode::Key => "KEY",
+            PadMode::Sampler => "SAMPLER",
         }
     }
 }
@@ -754,6 +758,10 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             app.engine.send(Command::BeatJump { deck: d, beats: b });
                         }
                     }
+                    PadMode::Sampler => {
+                        let slot = app.sampler.page.min(1) * 8 + i;
+                        super::sampler_ui::sampler_pad(app, ui, slot, vec2(pad_w, pad_h));
+                    }
                     PadMode::Key => {
                         // −3 −2 −1 RESET / +1 +2 +3 KEY SYNC; the pad of the
                         // current shift lights up.
@@ -863,6 +871,7 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                     }
                 }
             }
+            PadMode::Sampler => super::sampler_ui::sampler_row(app, ui, w),
             PadMode::Key => {
                 let text = match app.played_key(d) {
                     Some(pk) => crate::key_shift::played_tooltip(&pk),

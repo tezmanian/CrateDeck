@@ -31,6 +31,7 @@ mod mcp;
 mod mcp_tools;
 mod migrate;
 mod playhead;
+mod sampler;
 mod shortcuts;
 mod stems_cache;
 mod ui;

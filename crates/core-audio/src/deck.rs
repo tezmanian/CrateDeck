@@ -138,6 +138,11 @@ impl Deck {
         ((pos - self.grid_offset) / self.beat_len()).rem_euclid(1.0)
     }
 
+    /// Fractional beat index at the play position (0 = first downbeat).
+    pub fn beat_index(&self) -> f64 {
+        (self.pos - self.grid_offset) / self.beat_len()
+    }
+
     /// Current beat phase.
     pub fn beat_phase(&self) -> f64 {
         self.beat_phase_at(self.pos)

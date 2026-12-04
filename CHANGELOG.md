@@ -8,6 +8,15 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Sampler:** 16 slots in banks (2 pages of 8 pads) as a new pad mode in every
+  deck and as an optional bar above the library. One-shot, gate and loop modes,
+  loops synced to the master tempo with Signalsmith Stretch (up to 4 at once),
+  quantized loop starts on the next beat/bar, retrigger with a short fade. Load by
+  click, drag & drop (library track or file) or take the active loop of a deck.
+  Own mixer channel (volume, filter, PFL, meter, stop all), not on the crossfader,
+  included in recordings, FX units can be routed to it. Banks are TOML files that
+  reference the audio files. MIDI/keyboard actions, MCP tools `sampler_status`,
+  `sampler_trigger`, `sampler_stop`, `sampler_load`.
 - **Stem channels:** volume 0–100 % per stem (drag, mouse wheel, double-click
   100 %), mute remembers the previous volume, a one-knob filter per stem
   (low-pass/high-pass like the channel filter), and acapella/instrumental/drums

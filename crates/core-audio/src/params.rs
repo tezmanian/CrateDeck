@@ -307,6 +307,10 @@ pub struct Shared {
     pub fx: [FxParams; NUM_FX_UNITS],
     /// Master/stream status.
     pub master: MasterStatus,
+    /// Sampler settings.
+    pub sampler: SamplerParams,
+    /// Sampler status.
+    pub sampler_status: SamplerStatus,
     /// Common time base for position timestamps (audio and GUI threads).
     pub epoch: std::time::Instant,
 }
@@ -319,6 +323,8 @@ impl Default for Shared {
             mixer: MixerParams::default(),
             fx: std::array::from_fn(FxParams::new),
             master: MasterStatus::default(),
+            sampler: SamplerParams::default(),
+            sampler_status: SamplerStatus::default(),
             epoch: std::time::Instant::now(),
         }
     }
@@ -411,4 +417,107 @@ mod tests {
         st.write_position(3.0, 0, 0.0);
         assert_eq!(extrapolate(st.read_position(), 9_000_000_000, 0.01), 3.0);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Sampler
+// ---------------------------------------------------------------------------
+
+/// Number of sampler slots (2 pages of 8 pads).
+pub const SAMPLER_SLOTS: usize = 16;
+
+/// Bit in [`FxParams::assign`] that routes an effect unit to the sampler.
+pub const SAMPLER_FX_BIT: u32 = 1 << 16;
+
+/// How a sampler slot plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SampleMode {
+    /// Plays once completely.
+    #[default]
+    OneShot = 0,
+    /// Plays while the pad is held.
+    Gate = 1,
+    /// Loops until pressed again.
+    Loop = 2,
+}
+
+impl SampleMode {
+    /// From the stored integer.
+    pub fn from_u32(v: u32) -> Self {
+        match v {
+            1 => SampleMode::Gate,
+            2 => SampleMode::Loop,
+            _ => SampleMode::OneShot,
+        }
+    }
+}
+
+/// Settings of one sampler slot.
+#[derive(Debug)]
+pub struct SamplerSlotParams {
+    /// Volume 0..1.
+    pub volume: AtomicF32,
+    /// [`SampleMode`] as integer.
+    pub mode: AtomicU32Cell,
+    /// Stretch loops to the tempo of the sync master.
+    pub sync: Flag,
+    /// Length of the sample in beats (for sync and quantized starts).
+    pub beats: AtomicF32,
+}
+
+impl Default for SamplerSlotParams {
+    fn default() -> Self {
+        Self {
+            volume: AtomicF32::new(1.0),
+            mode: AtomicU32Cell::new(0),
+            sync: Flag::new(false),
+            beats: AtomicF32::new(4.0),
+        }
+    }
+}
+
+/// Sampler channel and slot settings (GUI → audio thread).
+#[derive(Debug)]
+pub struct SamplerParams {
+    /// The slots.
+    pub slots: [SamplerSlotParams; SAMPLER_SLOTS],
+    /// Channel volume 0..1.
+    pub volume: AtomicF32,
+    /// Channel sweep filter −1 … 0 … +1.
+    pub filter: AtomicF32,
+    /// Headphone cue.
+    pub pfl: Flag,
+}
+
+impl Default for SamplerParams {
+    fn default() -> Self {
+        Self {
+            slots: Default::default(),
+            volume: AtomicF32::new(0.8),
+            filter: AtomicF32::new(0.0),
+            pfl: Flag::new(false),
+        }
+    }
+}
+
+/// What the audio thread reports about one slot.
+#[derive(Debug, Default)]
+pub struct SamplerSlotStatus {
+    /// A sample is loaded.
+    pub loaded: Flag,
+    /// Playing (or fading out).
+    pub playing: Flag,
+    /// Waiting for a quantized start.
+    pub waiting: Flag,
+    /// Play position 0..1.
+    pub position: AtomicF32,
+}
+
+/// Sampler status for the GUI.
+#[derive(Debug, Default)]
+pub struct SamplerStatus {
+    /// Per slot.
+    pub slots: [SamplerSlotStatus; SAMPLER_SLOTS],
+    /// Channel peak (L/R) since the GUI last read it.
+    pub peak: [AtomicF32; 2],
 }

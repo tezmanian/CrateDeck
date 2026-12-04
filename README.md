@@ -61,7 +61,7 @@ Report bugs and contribute: [CONTRIBUTING.md](CONTRIBUTING.md), changes:
 | | Timecode vinyl (DVS), relative mode: 1 kHz / 2 kHz / 1.3 kHz carrier, 33/45 rpm, scratching, reverse, needle-lift detection (*Settings → Timecode*, VINYL button per deck) | ✅ |
 | | Timecode absolute mode (needle position = track position) | open |
 | | Up to 4 decks | prepared (`NUM_DECKS` in `core-audio`), UI shows 2 |
-| | Sampler with pads | open |
+| | Sampler: 16 slots (2 pages of 8 pads), one-shot/gate/loop, synced loops (Signalsmith), quantized starts, own mixer channel, banks as TOML | ✅ |
 | | Stem separation (vocals, drums, bass, melody + acapella/instrumental) – DSP method without a model, plus AI (Demucs) via ONNX Runtime, see below | ✅ |
 | | Interface languages German / English | ✅ |
 | | Manual beatgrid and BPM correction (constant grid): downbeat/beat here, grid ±1/10 ms, BPM ±0.01/0.1 around the play position, ×2/÷2, tap tempo, typed BPM, reset, lock – saved in the library, never overwritten by analysis or import | ✅ |
@@ -196,6 +196,26 @@ Installation with a menu entry and icons (`share/applications/cratedeck.desktop`
   `9A → ≈2A` (“≈” = more than 25 cent off). Shifts of ±3 and more are yellow (audible
   artefacts possible). All key hints (library, filters, MCP) use the played key. MIDI
   learn/keyboard: Key −1/+1/Reset/Sync and a −6 … +6 control; MCP: `set_key`.
+* **Sampler:** pad mode **SAMPLER** in every deck (pages *1–8* / *9–16*, *STOP*,
+  bank menu) or, under *View*, a sampler bar above the library with all 16 slots.
+  Load a sample by clicking an empty pad, dragging a library track or an audio file
+  onto a pad, or right-click → *Load sample …* / *Take the loop from deck A/B*
+  (the active loop becomes a synced loop sample). Right-click a pad for **One-Shot**
+  (plays once; pressing again restarts), **Gate** (plays while held) or **Loop**
+  (until pressed again), *Sync* (loops are stretched to the master tempo without
+  changing the pitch), length in beats (from the file name such as “4 beats” or
+  “2 bars”, the tempo analysis or set by hand), volume, name and colour. With QUANT
+  on, loops start on the next beat of the master (on the next bar from 4 beats).
+  The sampler has its own channel in the effect row (volume, filter, PFL, meter,
+  STOP); it does not go through the crossfader, is included in recordings, and the
+  FX units can be routed to it with their *S* button. Samples up to 60 s.
+  **Banks** (e.g. “Wedding”, “Club”) are saved as `<data>/CrateDeck/samplers/<name>.toml`
+  and only *reference* the audio files; a missing file leaves the slot empty with a
+  hint. CrateDeck ships no samples – use your own or free sounds with a suitable
+  license (e.g. freesound.org with CC0, or the sample packs of your DAW). MIDI/keyboard:
+  “Sampler 1–16” (note on = trigger, note off = gate release), stop all, switch page,
+  volume and filter; MCP: `sampler_status`, `sampler_trigger`, `sampler_stop`,
+  `sampler_load` (library tracks only).
 * **Effect on single stems:** right-click the A/B button of an FX unit and tick stems,
   e.g. echo on the vocals only (the button then shows `AV`). The effect gets the stem
   before the mix, so an echo rings out after the stem is muted. Without ready stems

@@ -230,7 +230,7 @@ pub fn fx_row(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 .corner_radius(6)
                 .inner_margin(egui::Margin::symmetric(8, 4))
                 .show(ui, |ui| {
-                    ui.set_width((w - 26.0) / NUM_FX_UNITS as f32);
+                    ui.set_width((w - 26.0 - SAMPLER_W - 18.0) / NUM_FX_UNITS as f32);
                     ui.set_height(52.0);
                     ui.horizontal_centered(|ui| {
                         let on = fx.enabled.get();
@@ -345,6 +345,28 @@ pub fn fx_row(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                                         );
                                     });
                                 }
+                                // Sampler channel as an FX target.
+                                let sbit = core_audio::params::SAMPLER_FX_BIT;
+                                let on = fx.assign.get() & sbit != 0;
+                                if widgets::dj_button(
+                                    ui,
+                                    "S",
+                                    vec2(20.0, 18.0),
+                                    ButtonStyle {
+                                        color: theme::LOOP,
+                                        active: on,
+                                        text_size: 11.0,
+                                    },
+                                )
+                                .on_hover_text(tf!(
+                                    "FX {} auf den Sampler",
+                                    "FX {} on the sampler",
+                                    u + 1
+                                ))
+                                .clicked()
+                                {
+                                    fx.assign.set(fx.assign.get() ^ sbit);
+                                }
                             });
                         });
                         let kind = FxKind::from_u32(fx.kind.get());
@@ -425,8 +447,22 @@ pub fn fx_row(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                     });
                 });
         }
+        // Sampler channel (not on the crossfader).
+        egui::Frame::new()
+            .fill(theme::PANEL)
+            .stroke(Stroke::new(1.0_f32, theme::BORDER))
+            .corner_radius(6)
+            .inner_margin(egui::Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.set_width(SAMPLER_W);
+                ui.set_height(52.0);
+                super::sampler_ui::sampler_channel(app, ui);
+            });
     });
 }
+
+/// Width of the sampler channel in the effect row.
+const SAMPLER_W: f32 = 250.0;
 
 fn fx_beats_label(b: f32) -> String {
     if (b - 0.75).abs() < 1e-3 {

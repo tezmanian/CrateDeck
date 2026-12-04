@@ -148,6 +148,26 @@ pub enum WorkerMsg {
     },
     /// New audio files appeared in a watched folder.
     NewFiles(Vec<PathBuf>),
+    /// A sampler slot is decoded.
+    SampleReady {
+        /// Slot.
+        slot: usize,
+        /// Request generation.
+        gen: u64,
+        /// Audio at the engine rate.
+        buffer: Arc<core_audio::sampler::SampleBuffer>,
+        /// Length in beats from the name or tempo analysis.
+        beats_guess: Option<f32>,
+    },
+    /// A sampler slot could not be loaded.
+    SampleFailed {
+        /// Slot.
+        slot: usize,
+        /// Request generation.
+        gen: u64,
+        /// Message.
+        error: String,
+    },
 }
 
 /// Number of points of the overview waveform.

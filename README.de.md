@@ -60,7 +60,7 @@ Fehler melden und mitmachen: [CONTRIBUTING.md](CONTRIBUTING.md), Änderungen:
 | | Timecode-Vinyl (DVS), relativer Modus: 1 kHz / 2 kHz / 1,3 kHz Träger, 33/45 U/min, Scratchen, Rückwärts, Nadel-Lift-Erkennung (*Einstellungen → Timecode*, Taste VINYL pro Deck) | ✅ |
 | | Timecode absoluter Modus (Nadelposition = Trackposition) | offen |
 | | Bis zu 4 Decks | vorbereitet (`NUM_DECKS` in `core-audio`), UI zeigt 2 |
-| | Sampler mit Pads | offen |
+| | Sampler: 16 Slots (2 Seiten à 8 Pads), One-Shot/Gate/Loop, Sync-Loops (Signalsmith), quantisierter Start, eigener Mixer-Kanal, Bänke als TOML | ✅ |
 | | Stem-Trennung (Vocals, Drums, Bass, Melodie + Acapella/Instrumental) – DSP-Verfahren ohne KI-Modell, läuft nach dem Laden im Hintergrund; ein KI-Modell kann über `analysis::stems::StemSeparator` ergänzt werden | ✅ |
 | | Oberflächensprachen Deutsch / Englisch (`tr(…)` + `src/i18n_en.rs`, Test meldet fehlende Übersetzungen) | ✅ |
 | | Beatgrid und BPM manuell korrigieren (konstantes Raster): Downbeat/Beat hier, Raster ±1/10 ms, BPM ±0,01/0,1 um die Abspielposition, ×2/÷2, Tap Tempo, BPM eintippen, Zurücksetzen, Sperren – gespeichert in der Bibliothek, von Analyse und Import nicht überschrieben | ✅ |
@@ -197,6 +197,27 @@ Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.des
   als 25 Cent daneben). Ab ±3 Halbtönen gelb (hörbare Artefakte möglich). Alle
   Tonart-Hinweise (Bibliothek, Filter, MCP) nutzen die gespielte Tonart. MIDI-Learn/
   Tastatur: Key −1/+1/Reset/Sync und ein Regler −6 … +6; MCP: `set_key`.
+* **Sampler:** Pad-Modus **SAMPLER** in jedem Deck (Seiten *1–8* / *9–16*, *STOP*,
+  Bank-Menü) oder unter *Ansicht* eine Sampler-Leiste über der Bibliothek mit allen 16
+  Slots. Samples laden: Klick auf ein leeres Pad, Track aus der Bibliothek oder eine
+  Audiodatei auf ein Pad ziehen, oder Rechtsklick → *Sample laden …* / *Loop aus Deck
+  A/B übernehmen* (der aktive Loop wird zum Sync-Loop-Sample). Rechtsklick auf ein Pad:
+  **One-Shot** (spielt einmal; erneut drücken startet neu), **Gate** (spielt, solange
+  gedrückt) oder **Loop** (bis zum nächsten Druck), *Sync* (Loops werden ohne
+  Tonhöhenänderung auf das Master-Tempo gestreckt), Länge in Beats (aus dem Dateinamen
+  wie „4 beats“ oder „2 bars“, aus der Tempo-Analyse oder von Hand), Lautstärke, Name
+  und Farbe. Ist QUANT an, starten Loops auf dem nächsten Beat des Masters (ab 4 Beats
+  auf dem nächsten Takt). Der Sampler hat einen eigenen Kanal in der Effekt-Zeile
+  (Lautstärke, Filter, PFL, Pegel, STOP), läuft nicht über den Crossfader, ist in der
+  Aufnahme enthalten, und die FX-Einheiten lassen sich mit ihrer *S*-Taste auf ihn legen.
+  Samples bis 60 s. **Bänke** (z. B. „Hochzeit“, „Club“) werden als
+  `<Daten>/CrateDeck/samplers/<Name>.toml` gespeichert und *verweisen* nur auf die
+  Audiodateien; fehlt eine Datei, bleibt der Slot leer und zeigt einen Hinweis.
+  CrateDeck liefert keine Samples mit – eigene verwenden oder freie Klänge mit passender
+  Lizenz (z. B. freesound.org mit CC0 oder die Sample-Pakete der eigenen DAW).
+  MIDI/Tastatur: „Sampler 1–16“ (Note an = auslösen, Note aus = Gate loslassen), alle
+  stoppen, Seite umschalten, Lautstärke und Filter; MCP: `sampler_status`,
+  `sampler_trigger`, `sampler_stop`, `sampler_load` (nur Bibliotheks-Tracks).
 * **Effekt nur auf einzelne Stems:** Rechtsklick auf die A/B-Taste einer FX-Einheit
   und Stems ankreuzen, z. B. Echo nur auf den Vocals (die Taste zeigt dann `AV`). Der
   Effekt bekommt den Stem vor der Summierung, ein Echo klingt nach dem Stummschalten aus.

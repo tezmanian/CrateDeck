@@ -16,9 +16,10 @@ use rtrb::{Consumer, Producer};
 
 use crate::commands::Command;
 use crate::deck::Deck;
-use crate::dsp::{channel_fader_gain, crossfader_gains, soft_limit, Smoother};
+use crate::dsp::{channel_fader_gain, crossfader_gains, soft_limit, Smoother, SweepFilter};
 use crate::fx::{FxKind, FxState};
-use crate::params::{Shared, XfaderAssign};
+use crate::params::{SampleMode, Shared, XfaderAssign, SAMPLER_FX_BIT};
+use crate::sampler::{MasterClock, Sampler};
 use crate::track::{Garbage, StemBuffers, TrackBuffer};
 use crate::{NUM_DECKS, NUM_FX_UNITS};
 
@@ -38,6 +39,11 @@ pub struct EngineCore {
     cue_buf: Vec<[f32; 2]>,
     fx: Vec<Vec<FxState>>,
     leader: Option<usize>,
+    sampler: Sampler,
+    sampler_buf: Vec<[f32; 2]>,
+    sampler_vol: Smoother,
+    sampler_pfl: Smoother,
+    sampler_filter: SweepFilter,
     fader: Vec<Smoother>,
     pfl: Vec<Smoother>,
     master_vol: Smoother,
@@ -66,10 +72,16 @@ impl EngineCore {
             deck_buf: vec![vec![[0.0; 2]; MAX_BLOCK]; NUM_DECKS],
             master_buf: vec![[0.0; 2]; MAX_BLOCK],
             cue_buf: vec![[0.0; 2]; MAX_BLOCK],
+            // One state per deck plus one for the sampler channel (index NUM_DECKS).
             fx: (0..NUM_FX_UNITS)
-                .map(|_| (0..NUM_DECKS).map(|_| FxState::new(srf)).collect())
+                .map(|_| (0..=NUM_DECKS).map(|_| FxState::new(srf)).collect())
                 .collect(),
             leader: None,
+            sampler: Sampler::new(sample_rate),
+            sampler_buf: vec![[0.0; 2]; MAX_BLOCK],
+            sampler_vol: Smoother::new(0.8, 8.0, srf),
+            sampler_pfl: Smoother::new(0.0, 8.0, srf),
+            sampler_filter: SweepFilter::new(srf),
             fader: vec![Smoother::new(1.0, 8.0, srf); NUM_DECKS],
             pfl: vec![Smoother::new(0.0, 8.0, srf); NUM_DECKS],
             master_vol: Smoother::new(0.8, 10.0, srf),
@@ -86,6 +98,42 @@ impl EngineCore {
         if let Some(t) = old {
             self.discard_any(Garbage::Track(t));
         }
+    }
+
+    fn sampler_mode(&self, k: usize) -> SampleMode {
+        self.shared
+            .sampler
+            .slots
+            .get(k)
+            .map(|s| SampleMode::from_u32(s.mode.get()))
+            .unwrap_or_default()
+    }
+
+    /// Tempo reference for the sampler: the SYNC master, else the first
+    /// playing deck with a known tempo. Sampled before the decks render.
+    fn master_clock(&self) -> Option<MasterClock> {
+        let sh = &self.shared;
+        let m = self
+            .leader
+            .filter(|&l| self.decks[l].playing && self.decks[l].bpm > 0.0)
+            .or_else(|| {
+                (0..NUM_DECKS).find(|&d| self.decks[d].playing && self.decks[d].bpm > 0.0)
+            })?;
+        let deck = &self.decks[m];
+        let p = &sh.decks[m];
+        let rate = if p.vinyl.get() {
+            deck.tempo
+        } else {
+            deck.tempo + p.bend.get() as f64
+        };
+        if rate <= 0.01 {
+            return None;
+        }
+        Some(MasterClock {
+            beat: deck.beat_index(),
+            frames_per_beat: deck.beat_len() / rate,
+            bpm: deck.bpm * rate,
+        })
     }
 
     fn discard_stems(&mut self, old: Option<Arc<StemBuffers>>) {
@@ -191,6 +239,21 @@ impl EngineCore {
                     }
                 }
             }
+            Command::SamplerLoad { slot, buffer } => {
+                if let Some(old) = self.sampler.load(slot, buffer) {
+                    self.discard_any(Garbage::Sample(old));
+                }
+            }
+            Command::SamplerTrigger(k) => {
+                let mode = self.sampler_mode(k);
+                self.sampler.trigger(k, mode, q);
+            }
+            Command::SamplerRelease(k) => {
+                let mode = self.sampler_mode(k);
+                self.sampler.release(k, mode);
+            }
+            Command::SamplerStop(k) => self.sampler.stop(k),
+            Command::SamplerStopAll => self.sampler.stop_all(),
             Command::SetBeatgrid {
                 deck,
                 track_id,
@@ -334,6 +397,11 @@ impl EngineCore {
                 sh.decks[d].pitch.set(pitch as f32);
             }
         }
+        // Sampler: clock taken before the decks advance in this block.
+        let clock = self.master_clock();
+        let quant = mixer.quantize.get();
+        self.sampler
+            .render(&mut self.sampler_buf[..n], &sh.sampler, clock, quant);
         // Decks → channel strips.
         for d in 0..NUM_DECKS {
             let p = &sh.decks[d];
@@ -373,6 +441,22 @@ impl EngineCore {
                 }
             }
         }
+        // Effect units routed to the sampler channel.
+        for u in 0..NUM_FX_UNITS {
+            let fp = &sh.fx[u];
+            let enabled = fp.enabled.get();
+            let routed = fp.assign.get() & SAMPLER_FX_BIT != 0;
+            let st = &mut self.fx[u][NUM_DECKS];
+            if st.idle(enabled && routed) {
+                continue;
+            }
+            let kind = FxKind::from_u32(fp.kind.get());
+            let (wet, param, beats) = (fp.wet.get(), fp.param.get(), fp.beats.get());
+            let beat_sec = clock.map(|c| (60.0 / c.bpm) as f32).unwrap_or(0.5);
+            for f in self.sampler_buf[..n].iter_mut() {
+                st.process(f, kind, enabled && routed, wet, param, beats, beat_sec);
+            }
+        }
         // Mix.
         let (xa, xb) = crossfader_gains(mixer.crossfader.get(), mixer.xfader_curve.get());
         for f in self.master_buf[..n].iter_mut() {
@@ -404,6 +488,28 @@ impl EngineCore {
             }
             sh.deck_status[d].peak[0].fetch_max(pk_l);
             sh.deck_status[d].peak[1].fetch_max(pk_r);
+        }
+        // Sampler channel: filter, volume, PFL – not through the crossfader.
+        {
+            let sp = &sh.sampler;
+            let vol = sp.volume.get();
+            let filter = sp.filter.get();
+            let pfl_target = if sp.pfl.get() { 1.0 } else { 0.0 };
+            let (mut pk_l, mut pk_r) = (0.0f32, 0.0f32);
+            for i in 0..n {
+                let mut s = self.sampler_buf[i];
+                self.sampler_filter.process(&mut s, filter);
+                let g = self.sampler_vol.next(vol);
+                let c = self.sampler_pfl.next(pfl_target);
+                pk_l = pk_l.max((s[0] * g).abs());
+                pk_r = pk_r.max((s[1] * g).abs());
+                self.master_buf[i][0] += s[0] * g;
+                self.master_buf[i][1] += s[1] * g;
+                self.cue_buf[i][0] += s[0] * c;
+                self.cue_buf[i][1] += s[1] * c;
+            }
+            sh.sampler_status.peak[0].fetch_max(pk_l);
+            sh.sampler_status.peak[1].fetch_max(pk_r);
         }
         // Master bus.
         let mv = mixer.master_volume.get();
@@ -492,6 +598,7 @@ impl EngineCore {
     fn publish(&self) {
         // Timestamp once per callback (a cheap clock read, no syscall-heavy work).
         let stamp = self.shared.epoch.elapsed().as_nanos() as u64;
+        self.sampler.publish(&self.shared.sampler_status);
         for (d, deck) in self.decks.iter().enumerate() {
             let st = &self.shared.deck_status[d];
             deck.publish(st, stamp);
@@ -682,6 +789,53 @@ mod tests {
     }
 
     #[test]
+    fn sampler_loads_through_the_queue_and_plays_past_the_crossfader() {
+        use crate::sampler::SampleBuffer;
+        let shared = Arc::new(Shared::new());
+        let (mut tx, rx) = rtrb::RingBuffer::new(64);
+        let (gtx, mut grx) = rtrb::RingBuffer::new(8);
+        let mut e = EngineCore::new(shared.clone(), 48_000, rx, gtx, None);
+        let tone = |id| {
+            Arc::new(SampleBuffer {
+                id,
+                samples: (0..9_600)
+                    .flat_map(|i| {
+                        let v = (i as f32 * 0.05).sin() * 0.5;
+                        [v, v]
+                    })
+                    .collect(),
+            })
+        };
+        tx.push(Command::SamplerLoad {
+            slot: 3,
+            buffer: Some(tone(1)),
+        })
+        .unwrap();
+        tx.push(Command::SamplerLoad {
+            slot: 3,
+            buffer: Some(tone(2)),
+        })
+        .unwrap();
+        // Crossfader fully to B: the sampler is not on the crossfader.
+        shared.mixer.crossfader.set(1.0);
+        tx.push(Command::SamplerTrigger(3)).unwrap();
+        let mut out = vec![0.0f32; 2 * 2_048];
+        e.process(&mut out, 2);
+        assert!(out.iter().any(|v| v.abs() > 0.05), "sampler not audible");
+        assert!(shared.sampler_status.slots[3].playing.get());
+        assert!(shared.sampler_status.slots[3].loaded.get());
+        // The first buffer came back to be freed outside the audio thread.
+        match grx.pop().expect("old sample returned") {
+            Garbage::Sample(s) => assert_eq!(s.id, 1),
+            _ => panic!("expected a sample"),
+        }
+        tx.push(Command::SamplerStopAll).unwrap();
+        e.process(&mut out, 2);
+        e.process(&mut out, 2);
+        assert!(!shared.sampler_status.slots[3].playing.get());
+    }
+
+    #[test]
     fn replaced_tracks_are_returned_not_freed() {
         let shared = Arc::new(Shared::new());
         let (mut tx, rx) = rtrb::RingBuffer::new(64);
@@ -694,7 +848,7 @@ mod tests {
         let old = grx.pop().expect("old track returned");
         match old {
             Garbage::Track(t) => assert_eq!(t.id, 1),
-            Garbage::Stems(_) => panic!("expected a track"),
+            _ => panic!("expected a track"),
         }
     }
 }

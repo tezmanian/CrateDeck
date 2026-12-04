@@ -197,6 +197,8 @@ pub struct CrateDeckApp {
     pub import_progress: Option<(usize, usize)>,
     /// Smoothed master meter.
     pub master_meter: [f32; 2],
+    /// Smoothed sampler channel meter.
+    pub sampler_meter: f32,
     /// Smoothed headphone meter.
     pub cue_meter: f32,
     screenshot: Option<Screenshot>,
@@ -226,6 +228,8 @@ pub struct CrateDeckApp {
     pub stem_batch: workers::StemBatch,
     /// UI context (repaint requests from app logic).
     pub egui_ctx: egui::Context,
+    /// Sampler bank and pad state.
+    pub sampler: crate::sampler::SamplerUi,
 }
 
 impl CrateDeckApp {
@@ -300,6 +304,7 @@ impl CrateDeckApp {
             status,
             import_progress: None,
             master_meter: [0.0; 2],
+            sampler_meter: 0.0,
             cue_meter: 0.0,
             screenshot: screenshot.map(|path| Screenshot {
                 path,
@@ -320,6 +325,7 @@ impl CrateDeckApp {
             timecode_error: None,
             stem_batch,
             egui_ctx: cc.egui_ctx.clone(),
+            sampler: crate::sampler::SamplerUi::new(crate::sampler::Bank::default()),
             model_downloads: Default::default(),
         };
         app.apply_mixer_settings();
@@ -349,6 +355,12 @@ impl CrateDeckApp {
                 app.restart_timecode();
             }
             app.queue_unanalyzed(&cc.egui_ctx);
+            // Last used sampler bank (files are referenced, loaded in the background).
+            let name = app.cfg.sampler_bank.clone();
+            if let Ok(bank) = crate::sampler::Bank::load_from(&crate::sampler::Bank::dir(), &name) {
+                app.sampler = crate::sampler::SamplerUi::new(bank);
+                app.sampler_reload_all(&cc.egui_ctx);
+            }
         }
         app
     }
@@ -763,6 +775,15 @@ impl CrateDeckApp {
                         true,
                     ),
                 },
+                WorkerMsg::SampleReady {
+                    slot,
+                    gen,
+                    buffer,
+                    beats_guess,
+                } => self.sampler_loaded(slot, gen, Ok((buffer, beats_guess))),
+                WorkerMsg::SampleFailed { slot, gen, error } => {
+                    self.sampler_loaded(slot, gen, Err(error))
+                }
                 WorkerMsg::NewFiles(files) => {
                     let new: Vec<PathBuf> = files
                         .into_iter()
@@ -812,6 +833,7 @@ impl CrateDeckApp {
                     self.grid_action_status(d, g);
                 }
             }
+            Action::SamplerPage => self.sampler.page = 1 - self.sampler.page.min(1),
             Action::FocusSearch => self.browser.focus_search = true,
             Action::ToggleRecord => self.toggle_recording(),
             _ => {}
@@ -945,6 +967,21 @@ impl CrateDeckApp {
             return;
         }
         let paths: Vec<PathBuf> = files.into_iter().filter_map(|f| f.path).collect();
+        // Dropped onto a sampler pad (areas from the last frame)?
+        if let (Some(p), Some(path)) = (pointer, paths.first()) {
+            let hit = self
+                .sampler
+                .pad_rects
+                .iter()
+                .find(|(_, r)| r.contains(p))
+                .map(|(k, _)| *k);
+            if let Some(slot) = hit {
+                if workers::is_playable(path) {
+                    self.sampler_set_file(slot, path.clone(), None, None, ctx);
+                }
+                return;
+            }
+        }
         let deck_zone = pointer
             .map(|p| p.y < ctx.screen_rect().height() * 0.62)
             .unwrap_or(false);
@@ -1219,6 +1256,10 @@ impl CrateDeckApp {
             let v = sh.master.peak[ch].take();
             self.master_meter[ch] = v.max(self.master_meter[ch] * decay);
         }
+        let sv = sh.sampler_status.peak[0]
+            .take()
+            .max(sh.sampler_status.peak[1].take());
+        self.sampler_meter = sv.max(self.sampler_meter * decay);
         for d in 0..NUM_DECKS {
             for k in 0..4 {
                 let v = sh.deck_status[d].stem_peak[k].take();
@@ -1312,6 +1353,53 @@ impl CrateDeckApp {
 
     /// Create the demo setup used for screenshots and first-time users.
     fn setup_demo(&mut self, ctx: &egui::Context) {
+        // CRATEDECK_SHOT_SAMPLER=1: generated sounds in a few sampler slots,
+        // deck B in sampler mode and the sampler bar shown (UI checks only).
+        if std::env::var("CRATEDECK_SHOT_SAMPLER").is_ok() {
+            let sr = self.engine.sample_rate();
+            let names = [
+                "Air Horn",
+                "Vocal Hey",
+                "Drum Loop",
+                "Riser",
+                "Siren",
+                "Clap",
+            ];
+            for (k, name) in names.iter().enumerate() {
+                let len = sr as usize * (1 + k % 3);
+                let f = 220.0 * (k + 1) as f32;
+                let samples: Vec<f32> = (0..len)
+                    .flat_map(|i| {
+                        let env = (1.0 - i as f32 / len as f32).max(0.0);
+                        let v =
+                            (std::f32::consts::TAU * f * i as f32 / sr as f32).sin() * 0.3 * env;
+                        [v, v]
+                    })
+                    .collect();
+                let def = &mut self.sampler.bank.slots[k];
+                def.name = name.to_string();
+                def.path = Some(PathBuf::from(format!("{name}.wav")));
+                def.color = library::HOT_CUE_COLORS[k % 8];
+                if k == 2 {
+                    def.mode = crate::sampler::Mode::Loop;
+                    def.sync = true;
+                }
+                if k == 4 {
+                    def.mode = crate::sampler::Mode::Gate;
+                }
+                self.sampler_apply_params(k);
+                self.engine.send(Command::SamplerLoad {
+                    slot: k,
+                    buffer: Some(Arc::new(core_audio::sampler::SampleBuffer {
+                        id: k as u64,
+                        samples,
+                    })),
+                });
+            }
+            self.engine.send(Command::SamplerTrigger(2));
+            self.decks[1].pad_mode = crate::ui::deck::PadMode::Sampler;
+            self.cfg.sampler_bar = true;
+        }
         // CRATEDECK_SHOT_SETTINGS=<tab> opens the settings window (UI checks).
         if let Some(tab) = std::env::var("CRATEDECK_SHOT_SETTINGS")
             .ok()

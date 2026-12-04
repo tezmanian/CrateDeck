@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use crate::sampler::SampleBuffer;
 use crate::track::TrackBuffer;
 use crate::HOT_CUES;
 
@@ -33,6 +34,21 @@ pub enum Command {
     },
     /// Remove the track from a deck.
     Eject(usize),
+    /// Put a sample into a sampler slot (`None` empties it).
+    SamplerLoad {
+        /// Slot 0..16.
+        slot: usize,
+        /// Decoded sample at the engine sample rate.
+        buffer: Option<Arc<SampleBuffer>>,
+    },
+    /// Sampler pad pressed.
+    SamplerTrigger(usize),
+    /// Sampler pad released (gate slots stop).
+    SamplerRelease(usize),
+    /// Stop one sampler slot.
+    SamplerStop(usize),
+    /// Stop all sampler slots.
+    SamplerStopAll,
     /// Update the beatgrid of the loaded track (analysis finished).
     SetBeatgrid {
         /// Deck index.

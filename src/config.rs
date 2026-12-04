@@ -60,6 +60,10 @@ pub struct AppConfig {
     pub reset_key_on_load: bool,
     /// What KEY SYNC aims for (same key or harmonic).
     pub key_sync_target: analysis::KeySyncTarget,
+    /// Last used sampler bank.
+    pub sampler_bank: String,
+    /// Show the sampler bar above the library.
+    pub sampler_bar: bool,
     /// Run the built-in MCP server (localhost only).
     pub mcp_enabled: bool,
     /// TCP port of the MCP server.
@@ -102,6 +106,8 @@ impl Default for AppConfig {
             reset_stems_on_load: true,
             reset_key_on_load: true,
             key_sync_target: analysis::KeySyncTarget::Harmonic,
+            sampler_bank: "Default".into(),
+            sampler_bar: false,
             timecode: Default::default(),
             mcp_port: crate::mcp::DEFAULT_PORT,
         }

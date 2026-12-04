@@ -96,6 +96,12 @@ pub enum Action {
     ToggleRecord,
     /// Effect unit on/off.
     FxToggle(usize),
+    /// Sampler slot 0..16 (press = trigger, release = gate release).
+    SamplerSlot(u8),
+    /// Stop all sampler slots.
+    SamplerStopAll,
+    /// Switch the sampler page (slots 1–8 / 9–16).
+    SamplerPage,
 }
 
 const DECK_ACTIONS: [DeckAction; 42] = [
@@ -258,6 +264,10 @@ impl Action {
             Action::FxToggle(0),
             Action::FxToggle(1),
         ]);
+        for k in 0..core_audio::params::SAMPLER_SLOTS as u8 {
+            v.push(Action::SamplerSlot(k));
+        }
+        v.extend([Action::SamplerStopAll, Action::SamplerPage]);
         v
     }
 
@@ -273,6 +283,9 @@ impl Action {
             Action::FocusSearch => "library.search".into(),
             Action::ToggleRecord => "master.record".into(),
             Action::FxToggle(u) => format!("fx{}.on", u + 1),
+            Action::SamplerSlot(k) => format!("sampler.slot{}", k + 1),
+            Action::SamplerStopAll => "sampler.stop_all".into(),
+            Action::SamplerPage => "sampler.page".into(),
         }
     }
 
@@ -288,6 +301,9 @@ impl Action {
             Action::FocusSearch => tr("Suche fokussieren").into(),
             Action::ToggleRecord => tr("Aufnahme starten/stoppen").into(),
             Action::FxToggle(u) => tf!("FX {} ein/aus", "FX {} on/off", u + 1),
+            Action::SamplerSlot(k) => format!("Sampler {}", k + 1),
+            Action::SamplerStopAll => tr("Sampler: alle stoppen").into(),
+            Action::SamplerPage => tr("Sampler: Seite umschalten").into(),
         }
     }
 
@@ -299,6 +315,7 @@ impl Action {
     /// Does the action react to the release as well?
     pub fn is_momentary(self) -> bool {
         matches!(self, Action::Deck(_, a) if a.is_momentary())
+            || matches!(self, Action::SamplerSlot(_))
     }
 }
 

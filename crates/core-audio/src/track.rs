@@ -366,4 +366,6 @@ pub enum Garbage {
     Track(Arc<TrackBuffer>),
     /// Replaced stems.
     Stems(Arc<StemBuffers>),
+    /// A replaced sampler sample.
+    Sample(Arc<crate::sampler::SampleBuffer>),
 }

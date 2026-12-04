@@ -205,6 +205,22 @@ impl Ctl {
                 }
                 true
             }
+            Action::SamplerSlot(k) => {
+                let k = k as usize;
+                self.engine.send(if pressed {
+                    Command::SamplerTrigger(k)
+                } else {
+                    Command::SamplerRelease(k)
+                });
+                true
+            }
+            Action::SamplerStopAll => {
+                if pressed {
+                    self.engine.send(Command::SamplerStopAll);
+                }
+                true
+            }
+            Action::SamplerPage => false,
             Action::LibUp | Action::LibDown | Action::FocusSearch | Action::ToggleRecord => false,
         }
     }
@@ -213,6 +229,14 @@ impl Ctl {
     /// Returns `true` if the target was recognised.
     pub fn continuous(&self, target: &str, value: f32, relative: i32) -> bool {
         let sh = &self.engine.shared;
+        if let Some(rest) = target.strip_prefix("sampler.") {
+            match rest {
+                "volume" => sh.sampler.volume.set(value.clamp(0.0, 1.0)),
+                "filter" => sh.sampler.filter.set(value * 2.0 - 1.0),
+                _ => return false,
+            }
+            return true;
+        }
         if let Some(rest) = target.strip_prefix("mixer.") {
             match rest {
                 "crossfader" => sh.mixer.crossfader.set(value * 2.0 - 1.0),
@@ -330,6 +354,8 @@ pub fn continuous_targets() -> Vec<(String, String)> {
     v.push(("mixer.master".into(), tr("Master-Lautstärke").into()));
     v.push(("mixer.cue_mix".into(), tr("Kopfhörer Cue/Master").into()));
     v.push(("mixer.cue_volume".into(), tr("Kopfhörer-Lautstärke").into()));
+    v.push(("sampler.volume".into(), tr("Sampler – Lautstärke").into()));
+    v.push(("sampler.filter".into(), tr("Sampler – Filter").into()));
     for u in 0..NUM_FX_UNITS {
         v.push((
             format!("fx{}.wet", u + 1),

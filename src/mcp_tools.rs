@@ -99,6 +99,14 @@ pub fn definitions() -> Vec<Value> {
                    "shift": {"type": "integer", "minimum": -12, "maximum": 12},
                    "sync": {"type": "boolean"},
                    "reset": {"type": "boolean"}}), &["deck"]),
+        tool("sampler_status", "Sampler-Status", "Aktuelle Sampler-Bank mit 16 Slots: Name, Modus (one-shot/gate/loop), Sync, Beats, Lautstärke, geladen, läuft, wartet (Quantize).",
+            json!({}), &[]),
+        tool("sampler_trigger", "Sampler-Slot auslösen", "Startet Slot 1–16 (One-Shot spielt einmal, Loop startet bzw. stoppt beim zweiten Mal; Gate-Slots werden kurz angespielt und mit sampler_stop beendet).",
+            json!({"slot": {"type": "integer", "minimum": 1, "maximum": 16}}), &["slot"]),
+        tool("sampler_stop", "Sampler stoppen", "Stoppt einen Slot (slot 1–16) oder alle (ohne slot).",
+            json!({"slot": {"type": "integer", "minimum": 1, "maximum": 16}}), &[]),
+        tool("sampler_load", "Sample aus der Bibliothek laden", "Legt einen Track aus der Bibliothek (track_id aus search_library) auf einen Sampler-Slot (höchstens 60 s). Beliebige Dateipfade sind nicht erlaubt.",
+            json!({"slot": {"type": "integer", "minimum": 1, "maximum": 16}, "track_id": {"type": "integer"}}), &["slot", "track_id"]),
         tool("recording", "Aufnahme", "Aufnahme des Master-Mix starten, stoppen oder Status abfragen.",
             json!({"action": {"type": "string", "enum": ["start", "stop", "status"]}}), &["action"]),
         tool("suggest_next_tracks", "Passende Tracks vorschlagen",
@@ -107,6 +115,18 @@ pub fn definitions() -> Vec<Value> {
                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10},
                    "bpm_tolerance_percent": {"type": "number", "minimum": 0, "maximum": 20, "default": 6}}), &[]),
     ]
+}
+
+fn sampler_slot(args: &Value) -> Result<usize, String> {
+    let n = args
+        .get("slot")
+        .and_then(Value::as_u64)
+        .ok_or("slot fehlt (1–16)")?;
+    if (1..=16).contains(&n) {
+        Ok(n as usize - 1)
+    } else {
+        Err("slot muss 1–16 sein".into())
+    }
 }
 
 fn arg_deck(args: &Value) -> Result<usize, String> {
@@ -677,6 +697,51 @@ pub fn execute(
                 "key_shift": app.ctl.key_shift(d),
                 "analysed": pk.map(|k| k.analysed.camelot_string()),
                 "played": pk.map(|k| k.played.camelot_string())}))
+        }
+        "sampler_status" => {
+            let ss = &sh.sampler_status;
+            let slots: Vec<Value> = app
+                .sampler
+                .bank
+                .slots
+                .iter()
+                .enumerate()
+                .map(|(k, s)| {
+                    let st = &ss.slots[k];
+                    json!({"slot": k + 1, "name": s.name, "mode": s.mode.label(), "sync": s.sync,
+                        "beats": s.beats, "volume": r2(s.volume as f64),
+                        "loaded": st.loaded.get(), "playing": st.playing.get(), "waiting": st.waiting.get(),
+                        "problem": app.sampler.problem[k]})
+                })
+                .collect();
+            Ok(
+                json!({"bank": app.sampler.bank.name, "volume": r2(sh.sampler.volume.get() as f64), "slots": slots}),
+            )
+        }
+        "sampler_trigger" => {
+            let k = sampler_slot(args)?;
+            if !sh.sampler_status.slots[k].loaded.get() {
+                return Err(format!("Slot {} ist leer", k + 1));
+            }
+            app.engine.send(Command::SamplerTrigger(k));
+            Ok(json!({"ok": true}))
+        }
+        "sampler_stop" => {
+            match args.get("slot") {
+                Some(_) => app.engine.send(Command::SamplerStop(sampler_slot(args)?)),
+                None => app.engine.send(Command::SamplerStopAll),
+            };
+            Ok(json!({"ok": true}))
+        }
+        "sampler_load" => {
+            let k = sampler_slot(args)?;
+            let id = args
+                .get("track_id")
+                .and_then(Value::as_u64)
+                .ok_or("track_id fehlt")?;
+            let ctx = app.egui_ctx.clone();
+            app.sampler_set_track(k, id, &ctx)?;
+            Ok(json!({"ok": true, "message": "Wird im Hintergrund geladen"}))
         }
         "suggest_next_tracks" => {
             let reference = match args.get("deck") {

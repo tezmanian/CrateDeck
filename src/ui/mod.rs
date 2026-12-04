@@ -7,6 +7,7 @@ pub mod deck;
 pub mod logo;
 pub mod mixer;
 pub mod models_tab;
+pub mod sampler_ui;
 pub mod settings;
 pub mod theme;
 pub mod timecode_tab;
@@ -25,6 +26,8 @@ use crate::workers;
 
 /// Draw the whole window.
 pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
+    // Sampler pads register their screen area again this frame.
+    app.sampler.pad_rects.clear();
     // Ctrl +/−/0 (built into egui) change the zoom too – keep the setting in sync.
     app.cfg.ui_zoom = ctx.zoom_factor();
     egui::TopBottomPanel::top("topbar")
@@ -62,7 +65,14 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
                 .fill(theme::PANEL)
                 .inner_margin(egui::Margin::same(6)),
         )
-        .show(ctx, |ui| browser::browser(app, ui, ctx));
+        .show(ctx, |ui| {
+            // Optional sampler bar at the top of the library area (View menu).
+            if app.cfg.sampler_bar {
+                sampler_ui::sampler_bar(app, ui);
+                ui.add_space(4.0);
+            }
+            browser::browser(app, ui, ctx)
+        });
 
     egui::CentralPanel::default()
         .frame(
@@ -153,6 +163,10 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             }
             ui.separator();
             ui.checkbox(&mut app.cfg.camelot, tr("Tonart als Camelot (8A) anzeigen"));
+            ui.checkbox(
+                &mut app.cfg.sampler_bar,
+                tr("Sampler-Leiste über der Bibliothek"),
+            );
             ui.separator();
             ui.label(tr("Sprache"));
             language_picker(app, ui, false);
