@@ -1,0 +1,368 @@
+//! Actions shared by keyboard shortcuts and MIDI buttons, plus key-combo
+//! parsing/formatting.
+
+use std::collections::BTreeMap;
+
+use eframe::egui::{Key, Modifiers};
+
+/// Per-deck actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DeckAction {
+    /// Play/pause.
+    Play,
+    /// Cue (held).
+    Cue,
+    /// Sync on/off.
+    Sync,
+    /// Keylock on/off.
+    Keylock,
+    /// Headphone cue on/off.
+    Pfl,
+    /// Hot cue pad 0..8.
+    HotCue(u8),
+    /// Auto loop with the selected length.
+    AutoLoop,
+    /// Halve loop.
+    LoopHalve,
+    /// Double loop.
+    LoopDouble,
+    /// Loop in.
+    LoopIn,
+    /// Loop out.
+    LoopOut,
+    /// Reloop / exit.
+    Reloop,
+    /// Beat jump forward.
+    JumpFwd,
+    /// Beat jump back.
+    JumpBack,
+    /// Load the selected library track.
+    Load,
+    /// Temporary speed up (held).
+    BendUp,
+    /// Temporary slow down (held).
+    BendDown,
+}
+
+/// Every action that can be bound to a key or MIDI button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Action {
+    /// Deck action.
+    Deck(usize, DeckAction),
+    /// Crossfader a step to the left.
+    XfaderLeft,
+    /// Crossfader a step to the right.
+    XfaderRight,
+    /// Crossfader to the centre.
+    XfaderCenter,
+    /// Previous library row.
+    LibUp,
+    /// Next library row.
+    LibDown,
+    /// Focus the search field.
+    FocusSearch,
+    /// Start/stop recording.
+    ToggleRecord,
+    /// Effect unit on/off.
+    FxToggle(usize),
+}
+
+const DECK_ACTIONS: [DeckAction; 24] = [
+    DeckAction::Play,
+    DeckAction::Cue,
+    DeckAction::Sync,
+    DeckAction::Keylock,
+    DeckAction::Pfl,
+    DeckAction::HotCue(0),
+    DeckAction::HotCue(1),
+    DeckAction::HotCue(2),
+    DeckAction::HotCue(3),
+    DeckAction::HotCue(4),
+    DeckAction::HotCue(5),
+    DeckAction::HotCue(6),
+    DeckAction::HotCue(7),
+    DeckAction::AutoLoop,
+    DeckAction::LoopHalve,
+    DeckAction::LoopDouble,
+    DeckAction::LoopIn,
+    DeckAction::LoopOut,
+    DeckAction::Reloop,
+    DeckAction::JumpFwd,
+    DeckAction::JumpBack,
+    DeckAction::Load,
+    DeckAction::BendUp,
+    DeckAction::BendDown,
+];
+
+impl DeckAction {
+    fn id(self) -> String {
+        match self {
+            DeckAction::Play => "play".into(),
+            DeckAction::Cue => "cue".into(),
+            DeckAction::Sync => "sync".into(),
+            DeckAction::Keylock => "keylock".into(),
+            DeckAction::Pfl => "pfl".into(),
+            DeckAction::HotCue(i) => format!("hotcue{}", i + 1),
+            DeckAction::AutoLoop => "autoloop".into(),
+            DeckAction::LoopHalve => "loop_halve".into(),
+            DeckAction::LoopDouble => "loop_double".into(),
+            DeckAction::LoopIn => "loop_in".into(),
+            DeckAction::LoopOut => "loop_out".into(),
+            DeckAction::Reloop => "reloop".into(),
+            DeckAction::JumpFwd => "jump_fwd".into(),
+            DeckAction::JumpBack => "jump_back".into(),
+            DeckAction::Load => "load".into(),
+            DeckAction::BendUp => "bend_up".into(),
+            DeckAction::BendDown => "bend_down".into(),
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            DeckAction::Play => "Play/Pause".into(),
+            DeckAction::Cue => "Cue".into(),
+            DeckAction::Sync => "Sync".into(),
+            DeckAction::Keylock => "Keylock".into(),
+            DeckAction::Pfl => "Vorhören (PFL)".into(),
+            DeckAction::HotCue(i) => format!("Hot Cue {}", i + 1),
+            DeckAction::AutoLoop => "Auto-Loop".into(),
+            DeckAction::LoopHalve => "Loop halbieren".into(),
+            DeckAction::LoopDouble => "Loop verdoppeln".into(),
+            DeckAction::LoopIn => "Loop In".into(),
+            DeckAction::LoopOut => "Loop Out".into(),
+            DeckAction::Reloop => "Reloop/Exit".into(),
+            DeckAction::JumpFwd => "Beat Jump vor".into(),
+            DeckAction::JumpBack => "Beat Jump zurück".into(),
+            DeckAction::Load => "Track laden".into(),
+            DeckAction::BendUp => "Pitch Bend +".into(),
+            DeckAction::BendDown => "Pitch Bend −".into(),
+        }
+    }
+
+    /// Actions that react to press *and* release.
+    pub fn is_momentary(self) -> bool {
+        matches!(
+            self,
+            DeckAction::Cue | DeckAction::BendUp | DeckAction::BendDown
+        )
+    }
+}
+
+/// Deck letter for display.
+pub fn deck_letter(d: usize) -> char {
+    (b'A' + d as u8) as char
+}
+
+impl Action {
+    /// All actions in display order.
+    pub fn all() -> Vec<Action> {
+        let mut v = Vec::new();
+        for d in 0..core_audio::NUM_DECKS {
+            for a in DECK_ACTIONS {
+                v.push(Action::Deck(d, a));
+            }
+        }
+        v.extend([
+            Action::XfaderLeft,
+            Action::XfaderCenter,
+            Action::XfaderRight,
+            Action::LibUp,
+            Action::LibDown,
+            Action::FocusSearch,
+            Action::ToggleRecord,
+            Action::FxToggle(0),
+            Action::FxToggle(1),
+        ]);
+        v
+    }
+
+    /// Stable id used in config files and MIDI mappings (`"deck1.play"`).
+    pub fn id(self) -> String {
+        match self {
+            Action::Deck(d, a) => format!("deck{}.{}", d + 1, a.id()),
+            Action::XfaderLeft => "mixer.xfader_left".into(),
+            Action::XfaderRight => "mixer.xfader_right".into(),
+            Action::XfaderCenter => "mixer.xfader_center".into(),
+            Action::LibUp => "library.up".into(),
+            Action::LibDown => "library.down".into(),
+            Action::FocusSearch => "library.search".into(),
+            Action::ToggleRecord => "master.record".into(),
+            Action::FxToggle(u) => format!("fx{}.on", u + 1),
+        }
+    }
+
+    /// Human readable label.
+    pub fn label(self) -> String {
+        match self {
+            Action::Deck(d, a) => format!("Deck {} – {}", deck_letter(d), a.label()),
+            Action::XfaderLeft => "Crossfader nach links".into(),
+            Action::XfaderRight => "Crossfader nach rechts".into(),
+            Action::XfaderCenter => "Crossfader Mitte".into(),
+            Action::LibUp => "Bibliothek: vorheriger Track".into(),
+            Action::LibDown => "Bibliothek: nächster Track".into(),
+            Action::FocusSearch => "Suche fokussieren".into(),
+            Action::ToggleRecord => "Aufnahme starten/stoppen".into(),
+            Action::FxToggle(u) => format!("FX {} ein/aus", u + 1),
+        }
+    }
+
+    /// Parse an id.
+    pub fn from_id(id: &str) -> Option<Action> {
+        Action::all().into_iter().find(|a| a.id() == id)
+    }
+
+    /// Does the action react to the release as well?
+    pub fn is_momentary(self) -> bool {
+        matches!(self, Action::Deck(_, a) if a.is_momentary())
+    }
+}
+
+/// A key with modifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyCombo {
+    /// The key.
+    pub key: Key,
+    /// Shift held.
+    pub shift: bool,
+    /// Ctrl/Cmd held.
+    pub command: bool,
+    /// Alt held.
+    pub alt: bool,
+}
+
+impl KeyCombo {
+    /// Parse `"Shift+Ctrl+A"`.
+    pub fn parse(s: &str) -> Option<Self> {
+        let mut shift = false;
+        let mut command = false;
+        let mut alt = false;
+        let mut key = None;
+        for part in s.split('+').map(str::trim).filter(|p| !p.is_empty()) {
+            match part.to_ascii_lowercase().as_str() {
+                "shift" => shift = true,
+                "ctrl" | "cmd" | "command" | "strg" => command = true,
+                "alt" => alt = true,
+                _ => key = Key::from_name(part),
+            }
+        }
+        Some(Self {
+            key: key?,
+            shift,
+            command,
+            alt,
+        })
+    }
+
+    /// Does this combo match a key event?
+    pub fn matches(&self, key: Key, m: Modifiers) -> bool {
+        self.key == key && self.shift == m.shift && self.command == m.command && self.alt == m.alt
+    }
+
+    /// Build from an event.
+    pub fn from_event(key: Key, m: Modifiers) -> Self {
+        Self {
+            key,
+            shift: m.shift,
+            command: m.command,
+            alt: m.alt,
+        }
+    }
+}
+
+impl std::fmt::Display for KeyCombo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.command {
+            write!(f, "Ctrl+")?;
+        }
+        if self.alt {
+            write!(f, "Alt+")?;
+        }
+        if self.shift {
+            write!(f, "Shift+")?;
+        }
+        write!(f, "{}", self.key.name())
+    }
+}
+
+/// Default key bindings.
+pub fn default_shortcuts() -> BTreeMap<String, String> {
+    let mut m = BTreeMap::new();
+    let mut put = |a: Action, k: &str| {
+        m.insert(a.id(), k.to_string());
+    };
+    use DeckAction::*;
+    // Deck A – left hand.
+    put(Action::Deck(0, Cue), "Q");
+    put(Action::Deck(0, Play), "W");
+    put(Action::Deck(0, Sync), "E");
+    put(Action::Deck(0, Keylock), "R");
+    put(Action::Deck(0, Pfl), "F");
+    put(Action::Deck(0, AutoLoop), "A");
+    put(Action::Deck(0, LoopHalve), "S");
+    put(Action::Deck(0, LoopDouble), "D");
+    put(Action::Deck(0, JumpBack), "Z");
+    put(Action::Deck(0, JumpFwd), "X");
+    put(Action::Deck(0, BendDown), "T");
+    put(Action::Deck(0, BendUp), "G");
+    put(Action::Deck(0, Load), "Shift+ArrowLeft");
+    // Deck B – right hand.
+    put(Action::Deck(1, Cue), "I");
+    put(Action::Deck(1, Play), "O");
+    put(Action::Deck(1, Sync), "P");
+    put(Action::Deck(1, Keylock), "U");
+    put(Action::Deck(1, Pfl), "H");
+    put(Action::Deck(1, AutoLoop), "J");
+    put(Action::Deck(1, LoopHalve), "K");
+    put(Action::Deck(1, LoopDouble), "L");
+    put(Action::Deck(1, JumpBack), "N");
+    put(Action::Deck(1, JumpFwd), "M");
+    put(Action::Deck(1, BendDown), "Y");
+    put(Action::Deck(1, BendUp), "B");
+    put(Action::Deck(1, Load), "Shift+ArrowRight");
+    for i in 0..8u8 {
+        let n = ["1", "2", "3", "4", "5", "6", "7", "8"][i as usize];
+        put(Action::Deck(0, HotCue(i)), n);
+        put(Action::Deck(1, HotCue(i)), &format!("Shift+{n}"));
+    }
+    put(Action::XfaderLeft, "C");
+    put(Action::XfaderCenter, "V");
+    put(Action::XfaderRight, "Comma");
+    put(Action::LibUp, "ArrowUp");
+    put(Action::LibDown, "ArrowDown");
+    put(Action::FocusSearch, "Ctrl+F");
+    put(Action::ToggleRecord, "Ctrl+R");
+    put(Action::FxToggle(0), "F1");
+    put(Action::FxToggle(1), "F2");
+    m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_roundtrip() {
+        for a in Action::all() {
+            assert_eq!(Action::from_id(&a.id()), Some(a), "{}", a.id());
+        }
+    }
+
+    #[test]
+    fn default_keys_parse_and_are_unique() {
+        let m = default_shortcuts();
+        let mut seen = Vec::new();
+        for (id, k) in &m {
+            assert!(Action::from_id(id).is_some(), "{id}");
+            let c = KeyCombo::parse(k).unwrap_or_else(|| panic!("{k}"));
+            assert!(!seen.contains(&c), "duplicate {k}");
+            seen.push(c);
+        }
+    }
+
+    #[test]
+    fn combo_format_parse() {
+        let c = KeyCombo::parse("Shift+Ctrl+A").unwrap();
+        assert!(c.shift && c.command && !c.alt);
+        assert_eq!(KeyCombo::parse(&c.to_string()), Some(c));
+    }
+}

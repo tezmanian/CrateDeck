@@ -1,0 +1,153 @@
+//! RustDeck – cross-platform DJ software.
+//!
+//! Usage:
+//! ```text
+//! rustdeck                       start normally
+//! rustdeck --screenshot out.png  start with demo content, render ~120 frames,
+//!                                save a screenshot and exit
+//! ```
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod ai_stems;
+mod app;
+mod config;
+mod control;
+mod demo;
+mod mcp;
+mod mcp_tools;
+mod playhead;
+mod shortcuts;
+mod stems_cache;
+mod ui;
+mod workers;
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use eframe::egui;
+use tracing_subscriber::prelude::*;
+
+fn init_logging() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        tracing_subscriber::EnvFilter::new(
+            "info,wgpu_core=warn,wgpu_hal=warn,naga=warn,eframe=warn,egui_wgpu=warn",
+        )
+    });
+    let dir = config::data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let file = std::fs::File::create(dir.join("rustdeck.log")).ok();
+    let stderr_layer = tracing_subscriber::fmt::layer().with_writer(std::io::stderr);
+    let registry = tracing_subscriber::registry()
+        .with(filter)
+        .with(stderr_layer);
+    match file {
+        Some(f) => {
+            let file_layer = tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(Mutex::new(f));
+            let _ = registry.with(file_layer).try_init();
+        }
+        None => {
+            let _ = registry.try_init();
+        }
+    }
+}
+
+fn parse_args() -> Option<PathBuf> {
+    let mut args = std::env::args().skip(1);
+    let mut shot = None;
+    while let Some(a) = args.next() {
+        if a == "--screenshot" {
+            shot = args.next().map(PathBuf::from);
+        } else if let Some(p) = a.strip_prefix("--screenshot=") {
+            shot = Some(PathBuf::from(p));
+        }
+    }
+    shot
+}
+
+fn options(screenshot: bool, renderer: eframe::Renderer) -> eframe::NativeOptions {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("RustDeck")
+        .with_inner_size([1600.0, 1000.0])
+        .with_min_inner_size([1100.0, 720.0])
+        .with_drag_and_drop(true);
+    if screenshot {
+        // Don't steal focus from whatever the person is doing.
+        viewport = viewport.with_active(false);
+        #[cfg(target_os = "windows")]
+        {
+            viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
+        }
+    }
+
+    let mut opts = eframe::NativeOptions {
+        viewport,
+        renderer,
+        vsync: true,
+        ..Default::default()
+    };
+    #[cfg(target_os = "macos")]
+    if screenshot {
+        opts.event_loop_builder = Some(Box::new(|builder| {
+            use winit::platform::macos::EventLoopBuilderExtMacOS;
+            builder.with_activate_ignoring_other_apps(false);
+        }));
+    }
+    // Strict VSync (FIFO): one frame per display refresh, presented in order.
+    opts.wgpu_options.present_mode = eframe::wgpu::PresentMode::Fifo;
+    opts.wgpu_options.desired_maximum_frame_latency = Some(2);
+    opts
+}
+
+fn run(screenshot: Option<PathBuf>, renderer: eframe::Renderer) -> eframe::Result {
+    let shot = screenshot.clone();
+    eframe::run_native(
+        "RustDeck",
+        options(shot.is_some(), renderer),
+        Box::new(move |cc| Ok(Box::new(app::RustDeckApp::new(cc, screenshot)))),
+    )
+}
+
+fn main() {
+    // `rustdeck --mcp-stdio [--port N]`: stdio ↔ HTTP bridge to the running
+    // app for MCP clients that start a local program. No window, no logging
+    // on stdout (stdout carries the protocol).
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--mcp-stdio") {
+        let port = args
+            .iter()
+            .position(|a| a == "--port")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|p| p.parse().ok())
+            .unwrap_or_else(|| config::AppConfig::load().mcp_port);
+        mcp::run_stdio_bridge(port);
+        return;
+    }
+    init_logging();
+    let screenshot = parse_args();
+    tracing::info!("RustDeck {} startet", env!("CARGO_PKG_VERSION"));
+    // Renderer choice: on Windows the OpenGL path presents frames evenly at
+    // the display refresh (measured: 16.7 ms, max 17 ms), while wgpu's Vulkan
+    // path showed irregular presentation (up to 53 ms) that made the scrolling
+    // waveforms stutter. Elsewhere wgpu is the default. RUSTDECK_RENDERER=
+    // wgpu|gl overrides; the other renderer is the fallback.
+    let prefer_gl = match std::env::var("RUSTDECK_RENDERER").ok().as_deref() {
+        Some("wgpu") => false,
+        Some("gl") | Some("glow") | Some("opengl") => true,
+        _ => cfg!(target_os = "windows"),
+    };
+    let (first, second) = if prefer_gl {
+        (eframe::Renderer::Glow, eframe::Renderer::Wgpu)
+    } else {
+        (eframe::Renderer::Wgpu, eframe::Renderer::Glow)
+    };
+    if let Err(e) = run(screenshot.clone(), first) {
+        tracing::warn!("Renderer {first:?} nicht verfügbar ({e}), versuche {second:?}");
+        if let Err(e) = run(screenshot, second) {
+            tracing::error!("Fenster konnte nicht geöffnet werden: {e}");
+            std::process::exit(1);
+        }
+    }
+}

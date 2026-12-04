@@ -1,0 +1,124 @@
+[workspace]
+members = [".", "crates/core-audio", "crates/analysis", "crates/library", "crates/midi"]
+exclude = ["vendor"]
+resolver = "2"
+
+[workspace.package]
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+authors = ["RustDeck contributors"]
+
+[workspace.dependencies]
+core-audio = { path = "crates/core-audio" }
+analysis = { path = "crates/analysis" }
+library = { path = "crates/library" }
+midi = { path = "crates/midi" }
+
+cpal = "0.15"
+symphonia = { version = "0.5", features = ["all"] }
+rubato = "0.15"
+rtrb = "0.3"
+rustfft = "6"
+rayon = "1"
+crossbeam-channel = "0.5"
+redb = "2"
+lofty = "0.22"
+notify = "6"
+midir = "0.10"
+walkdir = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
+thiserror = "1"
+hound = "3.5"
+flacenc = "0.4"
+quick-xml = "0.36"
+percent-encoding = "2"
+
+# ---------------------------------------------------------------------------
+# The application crate ("app" in the architecture) lives at the workspace root
+# so that `cargo build` / `cargo run` work directly in this folder.
+# ---------------------------------------------------------------------------
+[package]
+name = "rustdeck"
+description = "RustDeck – cross-platform DJ software written in Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+default-run = "rustdeck"
+
+[[bin]]
+name = "rustdeck"
+path = "src/main.rs"
+
+[features]
+default = []
+# Enable Steinberg ASIO on Windows (needs the ASIO SDK, see README).
+asio = ["core-audio/asio"]
+# Enable JACK on Linux/macOS (needs libjack development files).
+jack = ["core-audio/jack"]
+
+[dependencies]
+core-audio.workspace = true
+analysis.workspace = true
+library.workspace = true
+midi.workspace = true
+
+# wgpu is the main renderer; glow (OpenGL) is a fallback for machines without
+# a usable wgpu adapter (old drivers, some VMs).
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "wgpu", "glow", "wayland", "x11"] }
+egui_extras = { version = "0.31", default-features = false }
+crossbeam-channel.workspace = true
+rayon.workspace = true
+serde.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+notify.workspace = true
+hound.workspace = true
+flacenc.workspace = true
+serde_json.workspace = true
+rfd = "0.15"
+dirs = "5"
+png = "0.17"
+# AI stem separation (ONNX Runtime, prebuilt binaries are downloaded at build time)
+ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries"] }
+# Model download from Hugging Face + integrity check
+ureq = "2"
+sha2 = "0.10"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = "0.30"
+
+[profile.dev]
+opt-level = 1
+
+# Dependencies and the real-time/DSP crates are always optimised, so a debug
+# build of the app still plays without dropouts.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.core-audio]
+opt-level = 3
+
+[profile.dev.package.analysis]
+opt-level = 3
+
+[profile.dev.package.library]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+
+# egui-winit only needs `webbrowser::open`; the shim avoids linking shlwapi,
+# which Rust's self-contained MinGW toolchain does not ship (see README).
+[patch.crates-io]
+webbrowser = { path = "vendor/webbrowser" }

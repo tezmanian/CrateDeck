@@ -1,0 +1,589 @@
+//! Audio output: device enumeration and stream management (cpal), plus a
+//! "null" output that drives the engine from a timer thread when no device
+//! is available (or when the app runs headless for screenshots).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, SizedSample};
+use serde::{Deserialize, Serialize};
+
+use crate::engine::EngineCore;
+use crate::params::Shared;
+
+/// User audio settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioConfig {
+    /// Driver/host name (`"WASAPI"`, `"ASIO"`, `"CoreAudio"`, `"ALSA"`, `"JACK"`).
+    pub host: Option<String>,
+    /// Output device name.
+    pub device: Option<String>,
+    /// Requested sample rate.
+    pub sample_rate: Option<u32>,
+    /// Requested buffer size in frames.
+    pub buffer_frames: Option<u32>,
+    /// First channel of the master pair (0-based).
+    pub master_channel: u32,
+    /// First channel of the headphone pair, if any.
+    pub cue_channel: Option<u32>,
+    /// Split headphone mode on stereo devices.
+    pub cue_split: bool,
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            host: None,
+            device: None,
+            sample_rate: None,
+            buffer_frames: Some(256),
+            master_channel: 0,
+            cue_channel: None,
+            cue_split: false,
+        }
+    }
+}
+
+/// Description of an output device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceInfo {
+    /// Device name.
+    pub name: String,
+    /// Maximum number of output channels.
+    pub max_channels: u16,
+    /// Supported standard sample rates.
+    pub sample_rates: Vec<u32>,
+    /// Supported buffer size range, if the driver reports one.
+    pub buffer_range: Option<(u32, u32)>,
+    /// Default sample rate.
+    pub default_rate: u32,
+    /// Is this the host's default device?
+    pub is_default: bool,
+}
+
+const STANDARD_RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
+
+/// Names of the audio hosts (drivers) compiled into this build.
+pub fn list_hosts() -> Vec<String> {
+    cpal::available_hosts()
+        .into_iter()
+        .map(|h| h.name().to_string())
+        .collect()
+}
+
+fn find_host(name: Option<&str>) -> cpal::Host {
+    if let Some(n) = name {
+        for id in cpal::available_hosts() {
+            if id.name().eq_ignore_ascii_case(n) {
+                if let Ok(h) = cpal::host_from_id(id) {
+                    return h;
+                }
+            }
+        }
+    }
+    cpal::default_host()
+}
+
+/// List the output devices of a host.
+pub fn list_devices(host: Option<&str>) -> Vec<DeviceInfo> {
+    let host = find_host(host);
+    let default_name = host.default_output_device().and_then(|d| d.name().ok());
+    let Ok(devices) = host.output_devices() else {
+        return Vec::new();
+    };
+    devices
+        .filter_map(|d| {
+            let name = d.name().ok()?;
+            let mut max_channels = 0;
+            let mut rates = Vec::new();
+            let mut buffer_range = None;
+            if let Ok(cfgs) = d.supported_output_configs() {
+                for c in cfgs {
+                    max_channels = max_channels.max(c.channels());
+                    for r in STANDARD_RATES {
+                        if c.min_sample_rate().0 <= r
+                            && r <= c.max_sample_rate().0
+                            && !rates.contains(&r)
+                        {
+                            rates.push(r);
+                        }
+                    }
+                    if let cpal::SupportedBufferSize::Range { min, max } = c.buffer_size() {
+                        buffer_range = Some((*min, *max));
+                    }
+                }
+            }
+            rates.sort_unstable();
+            let default_rate = d
+                .default_output_config()
+                .map(|c| c.sample_rate().0)
+                .unwrap_or(48_000);
+            Some(DeviceInfo {
+                is_default: default_name.as_deref() == Some(name.as_str()),
+                name,
+                max_channels,
+                sample_rates: rates,
+                buffer_range,
+                default_rate,
+            })
+        })
+        .collect()
+}
+
+enum Backend {
+    /// Kept alive only: dropping the stream stops the audio.
+    #[allow(dead_code)]
+    Cpal(cpal::Stream),
+    Null {
+        stop: Arc<AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    },
+}
+
+/// A running output stream.
+pub struct RunningOutput {
+    backend: Backend,
+    /// Sample rate in Hz.
+    pub sample_rate: u32,
+    /// Number of output channels.
+    pub channels: u16,
+    /// Requested buffer size (frames), `None` = driver default.
+    pub buffer_frames: Option<u32>,
+    /// Host name.
+    pub host: String,
+    /// Device name.
+    pub device: String,
+}
+
+impl RunningOutput {
+    /// Is this the silent fallback output?
+    pub fn is_null(&self) -> bool {
+        matches!(self.backend, Backend::Null { .. })
+    }
+    /// Nominal latency in milliseconds (one buffer).
+    pub fn latency_ms(&self) -> f32 {
+        let frames = self.buffer_frames.unwrap_or(512);
+        frames as f32 * 1000.0 / self.sample_rate.max(1) as f32
+    }
+}
+
+impl Drop for RunningOutput {
+    fn drop(&mut self) {
+        if let Backend::Null { stop, thread } = &mut self.backend {
+            stop.store(true, Ordering::Relaxed);
+            if let Some(t) = thread.take() {
+                let _ = t.join();
+            }
+        }
+    }
+}
+
+/// Decide the stream parameters for a device without starting it.
+pub fn resolve_rate(cfg: &AudioConfig) -> u32 {
+    let host = find_host(cfg.host.as_deref());
+    let dev = pick_device(&host, cfg.device.as_deref());
+    match dev {
+        Some(d) => {
+            let def = d
+                .default_output_config()
+                .map(|c| c.sample_rate().0)
+                .unwrap_or(48_000);
+            cfg.sample_rate.unwrap_or(def)
+        }
+        None => cfg.sample_rate.unwrap_or(48_000),
+    }
+}
+
+fn pick_device(host: &cpal::Host, name: Option<&str>) -> Option<cpal::Device> {
+    if let Some(n) = name {
+        if let Ok(mut it) = host.output_devices() {
+            if let Some(d) = it.find(|d| d.name().map(|x| x == n).unwrap_or(false)) {
+                return Some(d);
+            }
+        }
+    }
+    host.default_output_device()
+}
+
+/// Start a real output stream. `make_core` receives the final sample rate.
+pub fn start_cpal(
+    cfg: &AudioConfig,
+    shared: Arc<Shared>,
+    make_core: &mut dyn FnMut(u32) -> EngineCore,
+) -> Result<RunningOutput, String> {
+    let host = find_host(cfg.host.as_deref());
+    let host_name = host.id().name().to_string();
+    let device = pick_device(&host, cfg.device.as_deref())
+        .ok_or_else(|| "Kein Audio-Ausgabegerät gefunden".to_string())?;
+    let device_name = device.name().unwrap_or_else(|_| "?".into());
+    let default = device
+        .default_output_config()
+        .map_err(|e| format!("Gerät liefert keine Konfiguration: {e}"))?;
+    let rate = cfg.sample_rate.unwrap_or(default.sample_rate().0);
+    // Use as many channels as needed for master + headphones.
+    let needed = (cfg.master_channel + 2)
+        .max(cfg.cue_channel.map(|c| c + 2).unwrap_or(2))
+        .max(2) as u16;
+    let mut channels = default.channels().max(2);
+    let mut format = default.sample_format();
+    if let Ok(cfgs) = device.supported_output_configs() {
+        let mut best: Option<cpal::SupportedStreamConfigRange> = None;
+        for c in cfgs {
+            if c.min_sample_rate().0 <= rate
+                && rate <= c.max_sample_rate().0
+                && c.channels() >= needed
+            {
+                let better = match &best {
+                    None => true,
+                    Some(b) => {
+                        // prefer f32, then fewer channels
+                        let fb = b.sample_format() == cpal::SampleFormat::F32;
+                        let fc = c.sample_format() == cpal::SampleFormat::F32;
+                        (fc && !fb) || (fc == fb && c.channels() < b.channels())
+                    }
+                };
+                if better {
+                    best = Some(c);
+                }
+            }
+        }
+        if let Some(b) = best {
+            channels = b.channels();
+            format = b.sample_format();
+        }
+    }
+    let mut last_err = String::new();
+    let attempts: Vec<cpal::BufferSize> = match cfg.buffer_frames {
+        Some(n) => vec![cpal::BufferSize::Fixed(n), cpal::BufferSize::Default],
+        None => vec![cpal::BufferSize::Default],
+    };
+    for buffer in attempts {
+        let stream_cfg = cpal::StreamConfig {
+            channels,
+            sample_rate: cpal::SampleRate(rate),
+            buffer_size: buffer,
+        };
+        let core = make_core(rate);
+        let result = match format {
+            cpal::SampleFormat::F32 => build::<f32>(&device, &stream_cfg, core, shared.clone()),
+            cpal::SampleFormat::I16 => build::<i16>(&device, &stream_cfg, core, shared.clone()),
+            cpal::SampleFormat::U16 => build::<u16>(&device, &stream_cfg, core, shared.clone()),
+            cpal::SampleFormat::I32 => build::<i32>(&device, &stream_cfg, core, shared.clone()),
+            cpal::SampleFormat::F64 => build::<f64>(&device, &stream_cfg, core, shared.clone()),
+            other => Err(format!("Sampleformat {other:?} wird nicht unterstützt")),
+        };
+        match result {
+            Ok(stream) => {
+                stream.play().map_err(|e| e.to_string())?;
+                shared.master.channels.set(channels as u32);
+                let buffer_frames = match buffer {
+                    cpal::BufferSize::Fixed(n) => Some(n),
+                    cpal::BufferSize::Default => None,
+                };
+                tracing::info!(
+                    "Audio: {host_name} / {device_name}, {rate} Hz, {channels} Kanäle, Puffer {:?}",
+                    buffer_frames
+                );
+                return Ok(RunningOutput {
+                    backend: Backend::Cpal(stream),
+                    sample_rate: rate,
+                    channels,
+                    buffer_frames,
+                    host: host_name,
+                    device: device_name,
+                });
+            }
+            Err(e) => {
+                tracing::warn!("Stream mit {buffer:?} fehlgeschlagen: {e}");
+                last_err = e;
+            }
+        }
+    }
+    Err(last_err)
+}
+
+fn build<T>(
+    device: &cpal::Device,
+    cfg: &cpal::StreamConfig,
+    mut core: EngineCore,
+    shared: Arc<Shared>,
+) -> Result<cpal::Stream, String>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    let channels = cfg.channels as usize;
+    let sr = cfg.sample_rate.0 as f64;
+    // Scratch buffer allocated here, never inside the callback.
+    let mut scratch = vec![0.0f32; 8192 * channels];
+    let mut last: Option<Instant> = None;
+    let mut warmup = 0u32;
+    let err_shared = shared.clone();
+    let data_cb = move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+        let start = Instant::now();
+        let frames = data.len() / channels.max(1);
+        let expected = frames as f64 / sr;
+        // Glitch detection: a callback that arrives much later than one
+        // buffer period means the driver ran dry (audible dropout).
+        if let Some(prev) = last {
+            let gap = start.duration_since(prev).as_secs_f64();
+            if warmup > 50 && gap > expected * 2.5 + 0.004 {
+                shared.master.xruns.add(1);
+            }
+        }
+        warmup = warmup.saturating_add(1);
+        last = Some(start);
+        let mut done = 0;
+        while done < data.len() {
+            let n = (data.len() - done).min(scratch.len());
+            let buf = &mut scratch[..n];
+            core.process(buf, channels);
+            for (o, s) in data[done..done + n].iter_mut().zip(buf.iter()) {
+                *o = T::from_sample(*s);
+            }
+            done += n;
+        }
+        let load = (start.elapsed().as_secs_f64() / expected.max(1e-6)) as f32;
+        shared.master.load.set(load);
+        shared.master.load_peak.fetch_max(load);
+        if load > 1.0 {
+            shared.master.overloads.add(1);
+        }
+        shared.master.block_frames.set(frames as u32);
+        shared.master.callbacks.add(1);
+    };
+    let err_cb = move |e: cpal::StreamError| {
+        // Called on a driver thread, not the real-time callback.
+        err_shared.master.xruns.add(1);
+        tracing::error!("Audio-Stream-Fehler: {e}");
+    };
+    device
+        .build_output_stream(cfg, data_cb, err_cb, None)
+        .map_err(|e| e.to_string())
+}
+
+/// Start the silent fallback output that runs the engine on a timer.
+pub fn start_null(
+    sample_rate: u32,
+    buffer_frames: u32,
+    shared: Arc<Shared>,
+    mut core: EngineCore,
+) -> RunningOutput {
+    let stop = Arc::new(AtomicBool::new(false));
+    let s2 = stop.clone();
+    let frames = buffer_frames.max(64) as usize;
+    shared.master.channels.set(2);
+    let thread = std::thread::Builder::new()
+        .name("rustdeck-null-audio".into())
+        .spawn(move || {
+            let mut buf = vec![0.0f32; frames * 2];
+            let period = Duration::from_secs_f64(frames as f64 / sample_rate as f64);
+            let mut next = Instant::now();
+            while !s2.load(Ordering::Relaxed) {
+                core.process(&mut buf, 2);
+                shared.master.callbacks.add(1);
+                shared.master.block_frames.set(frames as u32);
+                next += period;
+                let now = Instant::now();
+                if next > now {
+                    std::thread::sleep(next - now);
+                } else {
+                    next = now;
+                }
+            }
+        })
+        .ok();
+    RunningOutput {
+        backend: Backend::Null { stop, thread },
+        sample_rate,
+        channels: 2,
+        buffer_frames: Some(frames as u32),
+        host: "—".into(),
+        device: "Kein Gerät (stumm)".into(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Timecode input
+// ---------------------------------------------------------------------------
+
+/// List the input devices of a host (for timecode vinyl).
+pub fn list_input_devices(host: Option<&str>) -> Vec<DeviceInfo> {
+    let host = find_host(host);
+    let default_name = host.default_input_device().and_then(|d| d.name().ok());
+    let Ok(devices) = host.input_devices() else {
+        return Vec::new();
+    };
+    devices
+        .filter_map(|d| {
+            let name = d.name().ok()?;
+            let mut max_channels = 0;
+            if let Ok(cfgs) = d.supported_input_configs() {
+                for c in cfgs {
+                    max_channels = max_channels.max(c.channels());
+                }
+            }
+            let default_rate = d
+                .default_input_config()
+                .map(|c| c.sample_rate().0)
+                .unwrap_or(48_000);
+            Some(DeviceInfo {
+                is_default: default_name.as_deref() == Some(name.as_str()),
+                name,
+                max_channels,
+                sample_rates: Vec::new(),
+                buffer_range: None,
+                default_rate,
+            })
+        })
+        .collect()
+}
+
+/// A running timecode input stream (dropping it stops the input).
+pub struct TimecodeInput {
+    #[allow(dead_code)]
+    stream: cpal::Stream,
+    /// Device name.
+    pub device: String,
+    /// Sample rate of the input.
+    pub sample_rate: u32,
+    /// Channels of the input stream.
+    pub channels: u16,
+}
+
+/// Open the timecode input and decode it into the decks' vinyl parameters.
+pub fn start_timecode(
+    cfg: &crate::timecode::TimecodeConfig,
+    shared: Arc<Shared>,
+    preferred_rate: u32,
+) -> Result<TimecodeInput, String> {
+    use crate::timecode::TimecodeDecoder;
+    let host = find_host(cfg.host.as_deref());
+    let device = match &cfg.device {
+        Some(n) => host
+            .input_devices()
+            .ok()
+            .and_then(|mut it| it.find(|d| d.name().map(|x| &x == n).unwrap_or(false))),
+        None => host.default_input_device(),
+    }
+    .ok_or_else(|| "Kein Audio-Eingang gefunden".to_string())?;
+    let device_name = device.name().unwrap_or_else(|_| "?".into());
+    let needed = cfg
+        .channels
+        .iter()
+        .flatten()
+        .map(|c| c + 2)
+        .max()
+        .unwrap_or(2)
+        .max(2) as u16;
+    let default = device
+        .default_input_config()
+        .map_err(|e| format!("Eingang liefert keine Konfiguration: {e}"))?;
+    let mut rate = default.sample_rate().0;
+    let mut channels = default.channels();
+    let mut format = default.sample_format();
+    if let Ok(cfgs) = device.supported_input_configs() {
+        let mut best: Option<cpal::SupportedStreamConfigRange> = None;
+        for c in cfgs {
+            if c.channels() >= needed {
+                let ok_rate = c.min_sample_rate().0 <= preferred_rate
+                    && preferred_rate <= c.max_sample_rate().0;
+                let better = match &best {
+                    None => true,
+                    Some(b) => {
+                        let b_ok = b.min_sample_rate().0 <= preferred_rate
+                            && preferred_rate <= b.max_sample_rate().0;
+                        (ok_rate && !b_ok) || (ok_rate == b_ok && c.channels() < b.channels())
+                    }
+                };
+                if better {
+                    best = Some(c);
+                }
+            }
+        }
+        if let Some(b) = best {
+            channels = b.channels();
+            format = b.sample_format();
+            if b.min_sample_rate().0 <= preferred_rate && preferred_rate <= b.max_sample_rate().0 {
+                rate = preferred_rate;
+            } else {
+                rate = b.max_sample_rate().0.min(rate.max(b.min_sample_rate().0));
+            }
+        }
+    }
+    if channels < needed {
+        return Err(format!(
+            "Der Eingang hat nur {channels} Kanäle, benötigt werden {needed}"
+        ));
+    }
+    let stream_cfg = cpal::StreamConfig {
+        channels,
+        sample_rate: cpal::SampleRate(rate),
+        buffer_size: cpal::BufferSize::Default,
+    };
+    // Decoders are created here; the callback only uses them.
+    let decoders: Vec<(usize, usize, TimecodeDecoder)> = cfg
+        .channels
+        .iter()
+        .enumerate()
+        .filter_map(|(d, c)| {
+            c.map(|c| {
+                (
+                    d,
+                    c as usize,
+                    TimecodeDecoder::new(rate, cfg.kind, cfg.invert[d], cfg.rpm45),
+                )
+            })
+        })
+        .collect();
+    let stream = match format {
+        cpal::SampleFormat::F32 => build_input::<f32>(&device, &stream_cfg, decoders, shared),
+        cpal::SampleFormat::I16 => build_input::<i16>(&device, &stream_cfg, decoders, shared),
+        cpal::SampleFormat::U16 => build_input::<u16>(&device, &stream_cfg, decoders, shared),
+        cpal::SampleFormat::I32 => build_input::<i32>(&device, &stream_cfg, decoders, shared),
+        other => Err(format!("Sampleformat {other:?} wird nicht unterstützt")),
+    }?;
+    stream.play().map_err(|e| e.to_string())?;
+    tracing::info!("Timecode-Eingang: {device_name}, {rate} Hz, {channels} Kanäle");
+    Ok(TimecodeInput {
+        stream,
+        device: device_name,
+        sample_rate: rate,
+        channels,
+    })
+}
+
+fn build_input<T>(
+    device: &cpal::Device,
+    cfg: &cpal::StreamConfig,
+    mut decoders: Vec<(usize, usize, crate::timecode::TimecodeDecoder)>,
+    shared: Arc<Shared>,
+) -> Result<cpal::Stream, String>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    let ch = cfg.channels as usize;
+    let data_cb = move |data: &[T], _: &cpal::InputCallbackInfo| {
+        // Real-time: no allocation, no locks – decode and publish atomics.
+        for frame in data.chunks_exact(ch.max(1)) {
+            for (_, c, dec) in decoders.iter_mut() {
+                let l = <f32 as FromSample<T>>::from_sample_(frame[*c]);
+                let r = <f32 as FromSample<T>>::from_sample_(frame[*c + 1]);
+                dec.push(l, r);
+            }
+        }
+        for (d, _, dec) in decoders.iter() {
+            let p = &shared.decks[*d];
+            p.vinyl_speed.set(dec.speed());
+            p.vinyl_signal.set(dec.quality());
+        }
+    };
+    let err_cb = |e: cpal::StreamError| tracing::error!("Timecode-Eingang: {e}");
+    device
+        .build_input_stream(cfg, data_cb, err_cb, None)
+        .map_err(|e| e.to_string())
+}

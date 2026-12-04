@@ -1,0 +1,711 @@
+//! The real-time mixing engine that runs inside the audio callback.
+//!
+//! # Real-time rules
+//! [`EngineCore::process`] is called from the audio driver's thread. It
+//! * never allocates (all buffers are created in [`EngineCore::new`]),
+//! * never locks (commands arrive through an `rtrb` ring buffer, parameters
+//!   are atomics),
+//! * never does I/O or logging (counters are published as atomics and the
+//!   GUI thread logs them),
+//! * never frees memory: replaced track buffers are sent back to the GUI
+//!   thread through a second ring buffer and dropped there.
+
+use std::sync::Arc;
+
+use rtrb::{Consumer, Producer};
+
+use crate::commands::Command;
+use crate::deck::Deck;
+use crate::dsp::{channel_fader_gain, crossfader_gains, soft_limit, Smoother};
+use crate::fx::{FxKind, FxState};
+use crate::params::{Shared, XfaderAssign};
+use crate::track::{Garbage, StemBuffers, TrackBuffer};
+use crate::{NUM_DECKS, NUM_FX_UNITS};
+
+/// Internal processing block size in frames.
+pub const MAX_BLOCK: usize = 512;
+
+/// The engine state owned by the audio thread.
+pub struct EngineCore {
+    shared: Arc<Shared>,
+    commands: Consumer<Command>,
+    garbage: Producer<Garbage>,
+    recorder: Option<Producer<f32>>,
+    sr: u32,
+    decks: Vec<Deck>,
+    deck_buf: Vec<Vec<[f32; 2]>>,
+    master_buf: Vec<[f32; 2]>,
+    cue_buf: Vec<[f32; 2]>,
+    fx: Vec<Vec<FxState>>,
+    leader: Option<usize>,
+    fader: Vec<Smoother>,
+    pfl: Vec<Smoother>,
+    master_vol: Smoother,
+    cue_mix: Smoother,
+    cue_vol: Smoother,
+}
+
+impl EngineCore {
+    /// Create the engine. All memory is allocated here.
+    pub fn new(
+        shared: Arc<Shared>,
+        sample_rate: u32,
+        commands: Consumer<Command>,
+        garbage: Producer<Garbage>,
+        recorder: Option<Producer<f32>>,
+    ) -> Self {
+        let srf = sample_rate as f32;
+        shared.master.sample_rate.set(sample_rate);
+        Self {
+            shared,
+            commands,
+            garbage,
+            recorder,
+            sr: sample_rate,
+            decks: (0..NUM_DECKS).map(|_| Deck::new(sample_rate)).collect(),
+            deck_buf: vec![vec![[0.0; 2]; MAX_BLOCK]; NUM_DECKS],
+            master_buf: vec![[0.0; 2]; MAX_BLOCK],
+            cue_buf: vec![[0.0; 2]; MAX_BLOCK],
+            fx: (0..NUM_FX_UNITS)
+                .map(|_| (0..NUM_DECKS).map(|_| FxState::new(srf)).collect())
+                .collect(),
+            leader: None,
+            fader: vec![Smoother::new(1.0, 8.0, srf); NUM_DECKS],
+            pfl: vec![Smoother::new(0.0, 8.0, srf); NUM_DECKS],
+            master_vol: Smoother::new(0.8, 10.0, srf),
+            cue_mix: Smoother::new(0.0, 10.0, srf),
+            cue_vol: Smoother::new(0.8, 10.0, srf),
+        }
+    }
+
+    /// Sample rate the engine runs at.
+    pub fn sample_rate(&self) -> u32 {
+        self.sr
+    }
+    fn discard(&mut self, old: Option<Arc<TrackBuffer>>) {
+        if let Some(t) = old {
+            self.discard_any(Garbage::Track(t));
+        }
+    }
+
+    fn discard_stems(&mut self, old: Option<Arc<StemBuffers>>) {
+        if let Some(s) = old {
+            self.discard_any(Garbage::Stems(s));
+        }
+    }
+
+    fn discard_any(&mut self, g: Garbage) {
+        if let Err(rtrb::PushError::Full(g)) = self.garbage.push(g) {
+            // Queue full (GUI not draining): keep the buffer alive rather
+            // than freeing it on the audio thread.
+            std::mem::forget(g);
+        }
+    }
+
+    fn pick_leader(&self, exclude: usize) -> Option<usize> {
+        let ok = |i: usize| {
+            i != exclude
+                && self.decks[i].track.is_some()
+                && self.decks[i].bpm > 0.0
+                && self.decks[i].playing
+        };
+        if let Some(l) = self.leader {
+            if ok(l) {
+                return Some(l);
+            }
+        }
+        (0..NUM_DECKS).find(|&i| ok(i))
+    }
+
+    fn follow(&mut self, deck: usize, align: bool) {
+        let Some(l) = self.leader else { return };
+        if l == deck || self.decks[deck].bpm <= 0.0 || self.decks[l].bpm <= 0.0 {
+            return;
+        }
+        let target = self.decks[l].effective_bpm() / self.decks[deck].bpm;
+        self.decks[deck].tempo = target;
+        if align && self.decks[l].playing {
+            let ph = self.decks[l].beat_phase();
+            self.decks[deck].align_phase(ph);
+        }
+    }
+
+    fn handle(&mut self, cmd: Command) {
+        let q = self.shared.mixer.quantize.get();
+        match cmd {
+            Command::Load {
+                deck,
+                track,
+                bpm,
+                grid_offset,
+                cue_point,
+                hot_cues,
+                start_at,
+                play,
+            } => {
+                if deck < NUM_DECKS {
+                    let old = self.decks[deck].load(
+                        track,
+                        bpm,
+                        grid_offset,
+                        cue_point,
+                        hot_cues,
+                        start_at,
+                        play,
+                    );
+                    self.discard(old);
+                    let s = self.decks[deck].take_stems();
+                    self.discard_stems(s);
+                    if self.decks[deck].sync {
+                        self.follow(deck, true);
+                    }
+                }
+            }
+            Command::Eject(d) => {
+                if d < NUM_DECKS {
+                    let old = self.decks[d].eject();
+                    self.discard(old);
+                    let s = self.decks[d].take_stems();
+                    self.discard_stems(s);
+                    if self.leader == Some(d) {
+                        self.leader = None;
+                    }
+                }
+            }
+            Command::SetBeatgrid {
+                deck,
+                track_id,
+                bpm,
+                grid_offset,
+            } => {
+                if deck < NUM_DECKS {
+                    self.decks[deck].set_beatgrid(track_id, bpm, grid_offset);
+                }
+            }
+            Command::TogglePlay(d) if d < NUM_DECKS => {
+                if self.decks[d].playing {
+                    self.decks[d].pause();
+                } else {
+                    self.start(d);
+                }
+            }
+            Command::Play(d) if d < NUM_DECKS => self.start(d),
+            Command::Pause(d) if d < NUM_DECKS => self.decks[d].pause(),
+            Command::CueDown(d) if d < NUM_DECKS => self.decks[d].cue_down(q),
+            Command::CueUp(d) if d < NUM_DECKS => self.decks[d].cue_up(),
+            Command::Seek { deck, seconds } if deck < NUM_DECKS => {
+                let to = seconds * self.sr as f64;
+                self.decks[deck].jump(to);
+            }
+            Command::HotCue { deck, index } if deck < NUM_DECKS => {
+                let was_playing = self.decks[deck].playing;
+                self.decks[deck].hot_cue(index, q);
+                if !was_playing && self.decks[deck].playing && self.decks[deck].sync {
+                    self.follow(deck, true);
+                }
+            }
+            Command::DeleteHotCue { deck, index } if deck < NUM_DECKS => {
+                self.decks[deck].delete_hot_cue(index)
+            }
+            Command::AutoLoop { deck, beats } if deck < NUM_DECKS => {
+                self.decks[deck].auto_loop(beats, q)
+            }
+            Command::LoopIn(d) if d < NUM_DECKS => self.decks[d].loop_in(q),
+            Command::LoopOut(d) if d < NUM_DECKS => self.decks[d].loop_out(q),
+            Command::ReloopExit(d) if d < NUM_DECKS => self.decks[d].reloop_exit(),
+            Command::LoopHalve(d) if d < NUM_DECKS => self.decks[d].scale_loop(0.5),
+            Command::LoopDouble(d) if d < NUM_DECKS => self.decks[d].scale_loop(2.0),
+            Command::BeatJump { deck, beats } if deck < NUM_DECKS => {
+                self.decks[deck].beat_jump(beats)
+            }
+            Command::SetSync { deck, on } if deck < NUM_DECKS => self.set_sync(deck, on),
+            Command::SetStems { deck, stems } if deck < NUM_DECKS => {
+                let old = self.decks[deck].set_stems(stems);
+                self.discard_stems(old);
+            }
+            Command::ToggleSync(d) if d < NUM_DECKS => {
+                let on = !self.decks[d].sync;
+                self.set_sync(d, on);
+            }
+            _ => {}
+        }
+    }
+
+    fn start(&mut self, d: usize) {
+        self.decks[d].play();
+        if self.decks[d].sync {
+            if self.leader.is_none() || self.leader == Some(d) {
+                self.leader = self.pick_leader(d).or(Some(d));
+            }
+            self.follow(d, true);
+        }
+    }
+
+    fn set_sync(&mut self, deck: usize, on: bool) {
+        if on {
+            self.decks[deck].sync = true;
+            match self.pick_leader(deck) {
+                Some(l) => {
+                    self.leader = Some(l);
+                    self.follow(deck, true);
+                }
+                None => self.leader = Some(deck),
+            }
+        } else {
+            self.decks[deck].sync = false;
+            if self.leader == Some(deck) {
+                self.leader = None;
+            }
+        }
+    }
+
+    /// Fill an interleaved output buffer with `channels` channels.
+    pub fn process(&mut self, out: &mut [f32], channels: usize) {
+        // 1. Commands (bounded so a flood can't starve the callback).
+        for _ in 0..64 {
+            match self.commands.pop() {
+                Ok(cmd) => self.handle(cmd),
+                Err(_) => break,
+            }
+        }
+        let channels = channels.max(1);
+        let total = out.len() / channels;
+        let mut done = 0;
+        while done < total {
+            let n = (total - done).min(MAX_BLOCK);
+            self.render_block(n);
+            self.write_output(
+                &mut out[done * channels..(done + n) * channels],
+                channels,
+                n,
+            );
+            done += n;
+        }
+        self.publish();
+    }
+
+    fn render_block(&mut self, n: usize) {
+        let sh = Arc::clone(&self.shared);
+        let mixer = &sh.mixer;
+        // Tempo: leader/free decks follow their pitch fader; followers
+        // follow the leader and mirror the result onto their pitch fader.
+        for d in 0..NUM_DECKS {
+            let p = &sh.decks[d];
+            let following = self.decks[d].sync
+                && self.leader.is_some_and(|l| l != d)
+                && self.decks[d].bpm > 0.0;
+            if p.vinyl.get() {
+                // Timecode vinyl: speed and direction come from the turntable;
+                // the deck "plays" whenever the record moves.
+                let s = p.vinyl_speed.get() as f64;
+                self.decks[d].tempo = s;
+                if self.decks[d].track.is_some() {
+                    self.decks[d].playing = s.abs() > 0.002;
+                }
+            } else if !following {
+                self.decks[d].tempo = 1.0 + p.pitch.get() as f64 * p.pitch_range.get() as f64;
+            }
+        }
+        for d in 0..NUM_DECKS {
+            if self.decks[d].sync && self.leader.is_some_and(|l| l != d) && !sh.decks[d].vinyl.get()
+            {
+                self.follow(d, false);
+                let range = sh.decks[d].pitch_range.get().max(0.001) as f64;
+                let pitch = ((self.decks[d].tempo - 1.0) / range).clamp(-1.0, 1.0);
+                sh.decks[d].pitch.set(pitch as f32);
+            }
+        }
+        // Decks → channel strips.
+        for d in 0..NUM_DECKS {
+            let p = &sh.decks[d];
+            // Vinyl control: the turntable alone sets the speed (no bend).
+            let rate = if p.vinyl.get() {
+                self.decks[d].tempo
+            } else {
+                self.decks[d].tempo + p.bend.get() as f64
+            };
+            let buf = &mut self.deck_buf[d][..n];
+            self.decks[d].render(buf, p, rate);
+        }
+        // Effect units (pre-fader, per routed deck).
+        for u in 0..NUM_FX_UNITS {
+            let fp = &sh.fx[u];
+            let enabled = fp.enabled.get();
+            let kind = FxKind::from_u32(fp.kind.get());
+            let wet = fp.wet.get();
+            let param = fp.param.get();
+            let beats = fp.beats.get();
+            let mask = fp.assign.get();
+            for d in 0..NUM_DECKS {
+                let routed = mask & (1 << d) != 0;
+                let st = &mut self.fx[u][d];
+                if st.idle(enabled && routed) {
+                    continue;
+                }
+                let bpm = self.decks[d].effective_bpm();
+                let beat_sec = if bpm > 1.0 { (60.0 / bpm) as f32 } else { 0.5 };
+                for f in self.deck_buf[d][..n].iter_mut() {
+                    st.process(f, kind, enabled && routed, wet, param, beats, beat_sec);
+                }
+            }
+        }
+        // Mix.
+        let (xa, xb) = crossfader_gains(mixer.crossfader.get(), mixer.xfader_curve.get());
+        for f in self.master_buf[..n].iter_mut() {
+            *f = [0.0; 2];
+        }
+        for f in self.cue_buf[..n].iter_mut() {
+            *f = [0.0; 2];
+        }
+        for d in 0..NUM_DECKS {
+            let p = &sh.decks[d];
+            let xf = match XfaderAssign::from_u32(p.xfader_assign.get()) {
+                XfaderAssign::A => xa,
+                XfaderAssign::B => xb,
+                XfaderAssign::Thru => 1.0,
+            };
+            let fader_target = channel_fader_gain(p.fader.get()) * xf;
+            let pfl_target = if p.pfl.get() { 1.0 } else { 0.0 };
+            let (mut pk_l, mut pk_r) = (0.0f32, 0.0f32);
+            for i in 0..n {
+                let s = self.deck_buf[d][i];
+                pk_l = pk_l.max(s[0].abs());
+                pk_r = pk_r.max(s[1].abs());
+                let g = self.fader[d].next(fader_target);
+                let c = self.pfl[d].next(pfl_target);
+                self.master_buf[i][0] += s[0] * g;
+                self.master_buf[i][1] += s[1] * g;
+                self.cue_buf[i][0] += s[0] * c;
+                self.cue_buf[i][1] += s[1] * c;
+            }
+            sh.deck_status[d].peak[0].fetch_max(pk_l);
+            sh.deck_status[d].peak[1].fetch_max(pk_r);
+        }
+        // Master bus.
+        let mv = mixer.master_volume.get();
+        let limiter = mixer.limiter.get();
+        let (mut ml, mut mr) = (0.0f32, 0.0f32);
+        let recording = sh.master.recording.get();
+        let mut dropped = 0u64;
+        for f in self.master_buf[..n].iter_mut() {
+            let g = self.master_vol.next(mv);
+            let mut l = f[0] * g;
+            let mut r = f[1] * g;
+            if limiter {
+                l = soft_limit(l);
+                r = soft_limit(r);
+            }
+            *f = [l, r];
+            ml = ml.max(l.abs());
+            mr = mr.max(r.abs());
+            if recording {
+                if let Some(rec) = self.recorder.as_mut() {
+                    if rec.slots() >= 2 {
+                        let _ = rec.push(l);
+                        let _ = rec.push(r);
+                    } else {
+                        dropped += 2;
+                    }
+                }
+            }
+        }
+        if recording {
+            sh.master.rec_frames.add(n as u64);
+            if dropped > 0 {
+                sh.master.rec_dropped.add(dropped);
+            }
+        }
+        sh.master.peak[0].fetch_max(ml);
+        sh.master.peak[1].fetch_max(mr);
+        // Headphone bus: blend cue and master.
+        let cm = mixer.cue_mix.get();
+        let cv = mixer.cue_volume.get();
+        let mut cp = 0.0f32;
+        for i in 0..n {
+            let m = self.cue_mix.next(cm);
+            let v = self.cue_vol.next(cv);
+            let c = self.cue_buf[i];
+            let mm = self.master_buf[i];
+            let l = soft_limit((c[0] * (1.0 - m) + mm[0] * m) * v);
+            let r = soft_limit((c[1] * (1.0 - m) + mm[1] * m) * v);
+            self.cue_buf[i] = [l, r];
+            cp = cp.max(l.abs()).max(r.abs());
+        }
+        sh.master.cue_peak.fetch_max(cp);
+    }
+
+    fn write_output(&mut self, out: &mut [f32], channels: usize, n: usize) {
+        let mixer = &self.shared.mixer;
+        let mc = mixer.master_channel.get() as usize;
+        let cc = mixer.cue_channel.get() as usize;
+        let split = mixer.cue_split.get();
+        for v in out.iter_mut() {
+            *v = 0.0;
+        }
+        for i in 0..n {
+            let frame = &mut out[i * channels..(i + 1) * channels];
+            let m = self.master_buf[i];
+            let c = self.cue_buf[i];
+            if channels == 1 {
+                frame[0] = 0.5 * (m[0] + m[1]);
+                continue;
+            }
+            if split && channels == 2 {
+                frame[0] = 0.5 * (c[0] + c[1]);
+                frame[1] = 0.5 * (m[0] + m[1]);
+                continue;
+            }
+            let mc = if mc + 1 < channels { mc } else { 0 };
+            frame[mc] = m[0];
+            frame[mc + 1] = m[1];
+            if cc != u32::MAX as usize && cc + 1 < channels && cc != mc {
+                frame[cc] = c[0];
+                frame[cc + 1] = c[1];
+            }
+        }
+    }
+
+    fn publish(&self) {
+        // Timestamp once per callback (a cheap clock read, no syscall-heavy work).
+        let stamp = self.shared.epoch.elapsed().as_nanos() as u64;
+        for (d, deck) in self.decks.iter().enumerate() {
+            let st = &self.shared.deck_status[d];
+            deck.publish(st, stamp);
+            st.leader.set(self.leader == Some(d) && deck.sync);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::HOT_CUES;
+
+    fn setup() -> (EngineCore, Producer<Command>, Arc<Shared>) {
+        let shared = Arc::new(Shared::new());
+        let (tx, rx) = rtrb::RingBuffer::new(64);
+        let (gtx, _grx) = rtrb::RingBuffer::new(8);
+        (
+            EngineCore::new(shared.clone(), 48_000, rx, gtx, None),
+            tx,
+            shared,
+        )
+    }
+
+    fn track(id: u64, secs: f64) -> Arc<TrackBuffer> {
+        let n = (secs * 48_000.0) as usize;
+        let s: Vec<f32> = (0..n * 2)
+            .map(|i| ((i / 2) as f32 * 0.02).sin() * 0.5)
+            .collect();
+        Arc::new(TrackBuffer::new(id, s, 48_000))
+    }
+
+    fn load(tx: &mut Producer<Command>, deck: usize, id: u64, bpm: f64, play: bool) {
+        tx.push(Command::Load {
+            deck,
+            track: track(id, 30.0),
+            bpm,
+            grid_offset: 0.0,
+            cue_point: 0.0,
+            hot_cues: [None; HOT_CUES],
+            start_at: 0.0,
+            play,
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn plays_and_meters() {
+        let (mut e, mut tx, sh) = setup();
+        load(&mut tx, 0, 1, 120.0, true);
+        let mut out = vec![0.0f32; 2 * 4800];
+        e.process(&mut out, 2);
+        assert!(sh.deck_status[0].playing.get());
+        assert!(sh.deck_status[0].position.get() > 0.09);
+        assert!(sh.deck_status[0].peak[0].get() > 0.1);
+        assert!(out.iter().any(|v| v.abs() > 0.05));
+    }
+
+    #[test]
+    fn crossfader_cuts_deck_a() {
+        let (mut e, mut tx, sh) = setup();
+        load(&mut tx, 0, 1, 120.0, true);
+        sh.mixer.crossfader.set(1.0); // full B
+        let mut out = vec![0.0f32; 2 * 9600];
+        e.process(&mut out, 2);
+        e.process(&mut out, 2);
+        assert!(out.iter().all(|v| v.abs() < 1e-3));
+    }
+
+    #[test]
+    fn sync_matches_tempo_and_phase() {
+        let (mut e, mut tx, sh) = setup();
+        load(&mut tx, 0, 1, 128.0, true);
+        load(&mut tx, 1, 2, 120.0, true);
+        let mut out = vec![0.0f32; 2 * 4800];
+        e.process(&mut out, 2);
+        tx.push(Command::SetSync { deck: 1, on: true }).unwrap();
+        e.process(&mut out, 2);
+        let a = sh.deck_status[0].bpm.get();
+        let b = sh.deck_status[1].bpm.get();
+        assert!((a - b).abs() < 1e-6, "{a} vs {b}");
+        let pa = sh.deck_status[0].beat_phase.get();
+        let pb = sh.deck_status[1].beat_phase.get();
+        let d = (pa - pb).abs().min(1.0 - (pa - pb).abs());
+        assert!(d < 0.01, "phase {pa} vs {pb}");
+        // Leader tempo change propagates.
+        sh.decks[0].pitch.set(0.5); // +4 %
+        e.process(&mut out, 2);
+        let a = sh.deck_status[0].bpm.get();
+        let b = sh.deck_status[1].bpm.get();
+        assert!((a - 128.0 * 1.04).abs() < 1e-6);
+        assert!((a - b).abs() < 1e-6);
+    }
+
+    #[test]
+    fn pfl_goes_to_cue_channels_only() {
+        let (mut e, mut tx, sh) = setup();
+        load(&mut tx, 0, 1, 120.0, true);
+        sh.decks[0].fader.set(0.0);
+        sh.decks[0].pfl.set(true);
+        sh.mixer.cue_channel.set(2);
+        let mut out = vec![0.0f32; 4 * 9600];
+        e.process(&mut out, 4);
+        e.process(&mut out, 4);
+        let master: f32 = out.chunks(4).map(|f| f[0].abs() + f[1].abs()).sum();
+        let cue: f32 = out.chunks(4).map(|f| f[2].abs() + f[3].abs()).sum();
+        assert!(master < 1e-3, "master {master}");
+        assert!(cue > 1.0, "cue {cue}");
+    }
+
+    #[test]
+    fn replaced_tracks_are_returned_not_freed() {
+        let shared = Arc::new(Shared::new());
+        let (mut tx, rx) = rtrb::RingBuffer::new(64);
+        let (gtx, mut grx) = rtrb::RingBuffer::new(8);
+        let mut e = EngineCore::new(shared, 48_000, rx, gtx, None);
+        load(&mut tx, 0, 1, 120.0, false);
+        load(&mut tx, 0, 2, 120.0, false);
+        let mut out = vec![0.0f32; 256];
+        e.process(&mut out, 2);
+        let old = grx.pop().expect("old track returned");
+        match old {
+            Garbage::Track(t) => assert_eq!(t.id, 1),
+            Garbage::Stems(_) => panic!("expected a track"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod vinyl_tests {
+    use super::*;
+    use crate::HOT_CUES;
+
+    #[test]
+    fn vinyl_controls_speed_and_direction() {
+        let shared = Arc::new(Shared::new());
+        let (mut tx, rx) = rtrb::RingBuffer::new(64);
+        let (gtx, _grx) = rtrb::RingBuffer::new(8);
+        let mut e = EngineCore::new(shared.clone(), 48_000, rx, gtx, None);
+        let s: Vec<f32> = (0..48_000 * 20 * 2)
+            .map(|i| ((i / 2) as f32 * 0.02).sin())
+            .collect();
+        tx.push(Command::Load {
+            deck: 0,
+            track: Arc::new(TrackBuffer::new(1, s, 48_000)),
+            bpm: 120.0,
+            grid_offset: 0.0,
+            cue_point: 0.0,
+            hot_cues: [None; HOT_CUES],
+            start_at: 10.0,
+            play: false,
+        })
+        .unwrap();
+        let p = &shared.decks[0];
+        p.vinyl.set(true);
+        let mut out = vec![0.0f32; 2 * 4800];
+        // Forward at normal speed: +0.1 s.
+        p.vinyl_speed.set(1.0);
+        e.process(&mut out, 2);
+        let a = shared.deck_status[0].position.get();
+        assert!((a - 10.1).abs() < 0.01, "{a}");
+        assert!(shared.deck_status[0].playing.get());
+        // Backwards at double speed: −0.2 s.
+        p.vinyl_speed.set(-2.0);
+        e.process(&mut out, 2);
+        let b = shared.deck_status[0].position.get();
+        assert!((b - 9.9).abs() < 0.01, "{b}");
+        // Needle lifted: stops.
+        p.vinyl_speed.set(0.0);
+        e.process(&mut out, 2);
+        assert!(!shared.deck_status[0].playing.get());
+    }
+}
+
+#[cfg(test)]
+mod stem_tests {
+    use super::*;
+    use crate::HOT_CUES;
+
+    #[test]
+    fn stems_mute_and_unity_restore_original() {
+        let shared = Arc::new(Shared::new());
+        let (mut tx, rx) = rtrb::RingBuffer::new(64);
+        let (gtx, mut grx) = rtrb::RingBuffer::new(8);
+        let mut e = EngineCore::new(shared.clone(), 48_000, rx, gtx, None);
+        let n = 48_000 * 2;
+        // Original = vocals (0.25) + drums (0.25), constant DC-free square.
+        let vox: Vec<i16> = (0..n * 2)
+            .map(|i| if (i / 2) % 100 < 50 { 2048 } else { -2048 })
+            .collect();
+        let drums = vox.clone();
+        let orig: Vec<f32> = vox.iter().map(|v| 2.0 * *v as f32 / 32_768.0).collect();
+        tx.push(Command::Load {
+            deck: 0,
+            track: Arc::new(TrackBuffer::new(5, orig, 48_000)),
+            bpm: 120.0,
+            grid_offset: 0.0,
+            cue_point: 0.0,
+            hot_cues: [None; HOT_CUES],
+            start_at: 0.5,
+            play: true,
+        })
+        .unwrap();
+        tx.push(Command::SetStems {
+            deck: 0,
+            stems: Arc::new(StemBuffers {
+                track_id: 5,
+                vocals: vox,
+                drums,
+                bass: vec![0; n * 2],
+            }),
+        })
+        .unwrap();
+        let mut out = vec![0.0f32; 2 * 4800];
+        e.process(&mut out, 2);
+        assert!(shared.deck_status[0].stems_ready.get());
+        // RMS (linear; peaks would be skewed by filter overshoot).
+        let peak = |o: &[f32]| (o.iter().map(|v| v * v).sum::<f32>() / o.len() as f32).sqrt();
+        let full = peak(&out);
+        // Mute vocals and melody → only drums (half the level) remain.
+        shared.decks[0].stems[0].set(0.0);
+        shared.decks[0].stems[3].set(0.0);
+        e.process(&mut out, 2);
+        e.process(&mut out, 2);
+        let half = peak(&out);
+        assert!((half / full - 0.5).abs() < 0.05, "{half} vs {full}");
+        // Stems for another track are rejected and handed back for freeing.
+        tx.push(Command::SetStems {
+            deck: 0,
+            stems: Arc::new(StemBuffers {
+                track_id: 99,
+                vocals: vec![],
+                drums: vec![],
+                bass: vec![],
+            }),
+        })
+        .unwrap();
+        e.process(&mut out, 2);
+        assert!(matches!(grx.pop(), Ok(Garbage::Stems(_))));
+    }
+}

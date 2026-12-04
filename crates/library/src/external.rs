@@ -1,0 +1,469 @@
+//! Import of foreign DJ libraries: Rekordbox XML and Traktor NML.
+//!
+//! Both formats are parsed with a streaming XML reader. The result is a
+//! neutral [`ExternalLibrary`] that [`crate::Library::merge_external`] folds
+//! into the collection (matching tracks by file path).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use quick_xml::events::{BytesStart, Event};
+use quick_xml::reader::Reader;
+
+use crate::scan::normalize_key;
+
+/// A track as described by a foreign library.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ExternalTrack {
+    /// Id inside the foreign library (used by its playlists).
+    pub ext_id: String,
+    /// File path.
+    pub path: PathBuf,
+    /// Title.
+    pub title: String,
+    /// Artist.
+    pub artist: String,
+    /// Album.
+    pub album: String,
+    /// Genre.
+    pub genre: String,
+    /// BPM.
+    pub bpm: f64,
+    /// Camelot key.
+    pub key: String,
+    /// Duration in seconds.
+    pub duration: f64,
+    /// First beat in seconds.
+    pub grid_offset: Option<f64>,
+    /// Main cue in seconds.
+    pub cue_point: Option<f64>,
+    /// Hot cues (slot, seconds, colour).
+    pub hot_cues: Vec<(usize, f64, Option<u32>)>,
+}
+
+/// Parsed foreign library.
+#[derive(Debug, Clone, Default)]
+pub struct ExternalLibrary {
+    /// Tracks.
+    pub tracks: Vec<ExternalTrack>,
+    /// Playlists: name and the `ext_id`s of their tracks.
+    pub playlists: Vec<(String, Vec<String>)>,
+}
+
+/// Errors while importing.
+#[derive(Debug, thiserror::Error)]
+pub enum ImportError {
+    /// File could not be read.
+    #[error("Datei konnte nicht gelesen werden: {0}")]
+    Io(#[from] std::io::Error),
+    /// Malformed XML.
+    #[error("Ungültiges XML: {0}")]
+    Xml(String),
+}
+
+fn attrs(e: &BytesStart<'_>) -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    for a in e.attributes().flatten() {
+        let k = String::from_utf8_lossy(a.key.as_ref()).to_string();
+        let v = a
+            .unescape_value()
+            .map(|v| v.to_string())
+            .unwrap_or_else(|_| String::from_utf8_lossy(&a.value).to_string());
+        m.insert(k, v);
+    }
+    m
+}
+
+fn num(m: &HashMap<String, String>, k: &str) -> Option<f64> {
+    m.get(k)
+        .and_then(|v| v.trim().replace(',', ".").parse().ok())
+}
+
+fn s(m: &HashMap<String, String>, k: &str) -> String {
+    m.get(k).cloned().unwrap_or_default()
+}
+
+/// Convert a Rekordbox `file://localhost/...` URL to a path.
+pub fn rekordbox_location_to_path(loc: &str) -> PathBuf {
+    let rest = loc
+        .strip_prefix("file://localhost")
+        .or_else(|| loc.strip_prefix("file://"))
+        .unwrap_or(loc);
+    let decoded = percent_encoding::percent_decode_str(rest)
+        .decode_utf8_lossy()
+        .to_string();
+    // "/C:/Music/x.mp3" → "C:/Music/x.mp3" on Windows-style paths.
+    let b = decoded.as_bytes();
+    if b.len() > 3 && b[0] == b'/' && b[2] == b':' {
+        PathBuf::from(&decoded[1..])
+    } else {
+        PathBuf::from(decoded)
+    }
+}
+
+/// Parse a Rekordbox XML export.
+pub fn parse_rekordbox_xml(text: &str) -> Result<ExternalLibrary, ImportError> {
+    let mut reader = Reader::from_str(text);
+    reader.config_mut().trim_text(true);
+    let mut lib = ExternalLibrary::default();
+    let mut in_collection = false;
+    let mut current: Option<ExternalTrack> = None;
+    let mut playlist_stack: Vec<Option<(String, Vec<String>)>> = Vec::new();
+    loop {
+        let ev = reader
+            .read_event()
+            .map_err(|e| ImportError::Xml(e.to_string()))?;
+        match ev {
+            Event::Start(ref e) | Event::Empty(ref e) => {
+                let empty = matches!(ev, Event::Empty(_));
+                let name = e.name();
+                let name = name.as_ref();
+                let a = attrs(e);
+                match name {
+                    b"COLLECTION" => in_collection = !empty,
+                    b"TRACK" if in_collection => {
+                        let t = ExternalTrack {
+                            ext_id: s(&a, "TrackID"),
+                            path: rekordbox_location_to_path(&s(&a, "Location")),
+                            title: s(&a, "Name"),
+                            artist: s(&a, "Artist"),
+                            album: s(&a, "Album"),
+                            genre: s(&a, "Genre"),
+                            bpm: num(&a, "AverageBpm").unwrap_or(0.0),
+                            key: normalize_key(&s(&a, "Tonality")),
+                            duration: num(&a, "TotalTime").unwrap_or(0.0),
+                            ..Default::default()
+                        };
+                        if empty {
+                            lib.tracks.push(t);
+                        } else {
+                            current = Some(t);
+                        }
+                    }
+                    b"TEMPO" => {
+                        if let Some(t) = current.as_mut() {
+                            if t.grid_offset.is_none() {
+                                t.grid_offset = num(&a, "Inizio");
+                                if t.bpm <= 0.0 {
+                                    t.bpm = num(&a, "Bpm").unwrap_or(0.0);
+                                }
+                            }
+                        }
+                    }
+                    b"POSITION_MARK" => {
+                        if let Some(t) = current.as_mut() {
+                            let start = num(&a, "Start").unwrap_or(0.0);
+                            let n = num(&a, "Num").unwrap_or(-1.0) as i32;
+                            let color = match (num(&a, "Red"), num(&a, "Green"), num(&a, "Blue")) {
+                                (Some(r), Some(g), Some(b)) => {
+                                    Some(((r as u32) << 16) | ((g as u32) << 8) | b as u32)
+                                }
+                                _ => None,
+                            };
+                            if n >= 0 {
+                                t.hot_cues.push((n as usize, start, color));
+                            } else if t.cue_point.is_none() {
+                                t.cue_point = Some(start);
+                            }
+                        }
+                    }
+                    b"NODE" => {
+                        // Type="1" = playlist, Type="0" = folder.
+                        let entry = if s(&a, "Type") == "1" {
+                            Some((s(&a, "Name"), Vec::new()))
+                        } else {
+                            None
+                        };
+                        if empty {
+                            if let Some(p) = entry {
+                                lib.playlists.push(p);
+                            }
+                        } else {
+                            playlist_stack.push(entry);
+                        }
+                    }
+                    b"TRACK" => {
+                        if let Some(Some((_, ids))) = playlist_stack.last_mut() {
+                            ids.push(s(&a, "Key"));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Event::End(e) => match e.name().as_ref() {
+                b"TRACK" => {
+                    if let Some(t) = current.take() {
+                        lib.tracks.push(t);
+                    }
+                }
+                b"COLLECTION" => in_collection = false,
+                b"NODE" => {
+                    if let Some(Some(p)) = playlist_stack.pop() {
+                        lib.playlists.push(p);
+                    }
+                }
+                _ => {}
+            },
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    Ok(lib)
+}
+
+/// Build a path from Traktor's `VOLUME` + `DIR` (`/:Users/:me/:`) + `FILE`.
+pub fn traktor_location_to_path(volume: &str, dir: &str, file: &str) -> PathBuf {
+    let dir = dir.replace("/:", "/");
+    let joined = format!("{dir}{file}");
+    if volume.ends_with(':') {
+        // Windows drive letter.
+        return PathBuf::from(format!("{volume}{joined}"));
+    }
+    let direct = PathBuf::from(&joined);
+    if direct.exists() || volume.is_empty() {
+        return direct;
+    }
+    let mounted = PathBuf::from(format!("/Volumes/{volume}{joined}"));
+    if mounted.exists() {
+        mounted
+    } else {
+        direct
+    }
+}
+
+fn traktor_key_to_path(key: &str) -> PathBuf {
+    // PRIMARYKEY KEY="C:/:Music/:file.mp3" or "Macintosh HD/:Users/:x/:f.mp3"
+    let (vol, rest) = match key.find("/:") {
+        Some(i) => (&key[..i], &key[i..]),
+        None => ("", key),
+    };
+    let (dir, file) = match rest.rfind("/:") {
+        Some(i) => (&rest[..i + 2], &rest[i + 2..]),
+        None => ("", rest),
+    };
+    traktor_location_to_path(vol, dir, file)
+}
+
+/// Parse a Traktor `collection.nml`.
+pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
+    let mut reader = Reader::from_str(text);
+    reader.config_mut().trim_text(true);
+    let mut lib = ExternalLibrary::default();
+    let mut current: Option<ExternalTrack> = None;
+    let mut playlist: Option<(String, Vec<String>)> = None;
+    let mut node_names: Vec<String> = Vec::new();
+    loop {
+        let ev = reader
+            .read_event()
+            .map_err(|e| ImportError::Xml(e.to_string()))?;
+        match ev {
+            Event::Start(ref e) | Event::Empty(ref e) => {
+                let empty = matches!(ev, Event::Empty(_));
+                let a = attrs(e);
+                match e.name().as_ref() {
+                    b"ENTRY" if playlist.is_none() => {
+                        let t = ExternalTrack {
+                            title: s(&a, "TITLE"),
+                            artist: s(&a, "ARTIST"),
+                            ..Default::default()
+                        };
+                        if empty {
+                            lib.tracks.push(t);
+                        } else {
+                            current = Some(t);
+                        }
+                    }
+                    b"LOCATION" => {
+                        if let Some(t) = current.as_mut() {
+                            t.path = traktor_location_to_path(
+                                &s(&a, "VOLUME"),
+                                &s(&a, "DIR"),
+                                &s(&a, "FILE"),
+                            );
+                            t.ext_id = t.path.to_string_lossy().to_string();
+                        }
+                    }
+                    b"ALBUM" => {
+                        if let Some(t) = current.as_mut() {
+                            t.album = s(&a, "TITLE");
+                        }
+                    }
+                    b"INFO" => {
+                        if let Some(t) = current.as_mut() {
+                            t.genre = s(&a, "GENRE");
+                            t.duration = num(&a, "PLAYTIME_FLOAT")
+                                .or_else(|| num(&a, "PLAYTIME"))
+                                .unwrap_or(0.0);
+                            if t.key.is_empty() {
+                                t.key = normalize_key(&s(&a, "KEY"));
+                            }
+                        }
+                    }
+                    b"TEMPO" => {
+                        if let Some(t) = current.as_mut() {
+                            t.bpm = num(&a, "BPM").unwrap_or(0.0);
+                        }
+                    }
+                    b"MUSICAL_KEY" => {
+                        if let Some(t) = current.as_mut() {
+                            if let Some(v) = num(&a, "VALUE") {
+                                let v = v as u8;
+                                let k = analysis::MusicalKey::new(v % 12, v >= 12);
+                                t.key = k.camelot_string();
+                            }
+                        }
+                    }
+                    b"CUE_V2" => {
+                        if let Some(t) = current.as_mut() {
+                            let start = num(&a, "START").unwrap_or(0.0) / 1000.0;
+                            let ty = num(&a, "TYPE").unwrap_or(0.0) as i32;
+                            let hc = num(&a, "HOTCUE").unwrap_or(-1.0) as i32;
+                            if ty == 4 {
+                                if t.grid_offset.is_none() {
+                                    t.grid_offset = Some(start);
+                                }
+                            } else if hc >= 0 {
+                                t.hot_cues.push((hc as usize, start, None));
+                            } else if ty == 0 && t.cue_point.is_none() {
+                                t.cue_point = Some(start);
+                            }
+                        }
+                    }
+                    b"NODE" => {
+                        let name = s(&a, "NAME");
+                        if s(&a, "TYPE") == "PLAYLIST" && !empty {
+                            playlist = Some((name.clone(), Vec::new()));
+                        }
+                        if !empty {
+                            node_names.push(name);
+                        }
+                    }
+                    b"PRIMARYKEY" => {
+                        if let Some((_, ids)) = playlist.as_mut() {
+                            ids.push(
+                                traktor_key_to_path(&s(&a, "KEY"))
+                                    .to_string_lossy()
+                                    .to_string(),
+                            );
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Event::End(e) => match e.name().as_ref() {
+                b"ENTRY" => {
+                    if let Some(t) = current.take() {
+                        lib.tracks.push(t);
+                    }
+                }
+                b"NODE" => {
+                    node_names.pop();
+                    if let Some(p) = playlist.take() {
+                        lib.playlists.push(p);
+                    }
+                }
+                _ => {}
+            },
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    // Traktor's built-in "$ROOT" etc. are folders, not playlists – nothing to filter.
+    Ok(lib)
+}
+
+/// Parse a file, choosing the format by extension (`.xml` / `.nml`).
+pub fn parse_file(path: &Path) -> Result<ExternalLibrary, ImportError> {
+    let text = std::fs::read_to_string(path)?;
+    let is_nml = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("nml"))
+        || text.contains("<NML");
+    if is_nml {
+        parse_traktor_nml(&text)
+    } else {
+        parse_rekordbox_xml(&text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RB: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<DJ_PLAYLISTS Version="1.0.0">
+  <COLLECTION Entries="2">
+    <TRACK TrackID="1" Name="Night Drive" Artist="Test Artist" Genre="House" TotalTime="300" AverageBpm="124.00" Tonality="Am" Location="file://localhost/C:/Music/Night%20Drive.mp3">
+      <TEMPO Inizio="0.120" Bpm="124.00" Metro="4/4" Battito="1"/>
+      <POSITION_MARK Name="" Type="0" Start="0.120" Num="-1"/>
+      <POSITION_MARK Name="Drop" Type="0" Start="60.5" Num="0" Red="40" Green="226" Blue="20"/>
+    </TRACK>
+    <TRACK TrackID="2" Name="Second" Artist="B" AverageBpm="128" Tonality="8B" Location="file://localhost/Users/me/Music/second.flac"/>
+  </COLLECTION>
+  <PLAYLISTS>
+    <NODE Type="0" Name="ROOT" Count="1">
+      <NODE Name="Warmup" Type="1" KeyType="0" Entries="2">
+        <TRACK Key="2"/>
+        <TRACK Key="1"/>
+      </NODE>
+    </NODE>
+  </PLAYLISTS>
+</DJ_PLAYLISTS>"#;
+
+    #[test]
+    fn parses_rekordbox() {
+        let lib = parse_rekordbox_xml(RB).unwrap();
+        assert_eq!(lib.tracks.len(), 2);
+        let t = &lib.tracks[0];
+        assert_eq!(t.title, "Night Drive");
+        assert_eq!(t.path, PathBuf::from("C:/Music/Night Drive.mp3"));
+        assert_eq!(t.key, "8A");
+        assert_eq!(t.bpm, 124.0);
+        assert_eq!(t.grid_offset, Some(0.12));
+        assert_eq!(t.cue_point, Some(0.12));
+        assert_eq!(t.hot_cues, vec![(0, 60.5, Some(0x28E214))]);
+        assert_eq!(
+            lib.tracks[1].path,
+            PathBuf::from("/Users/me/Music/second.flac")
+        );
+        assert_eq!(
+            lib.playlists,
+            vec![("Warmup".to_string(), vec!["2".into(), "1".into()])]
+        );
+    }
+
+    const NML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<NML VERSION="19"><COLLECTION ENTRIES="1">
+<ENTRY TITLE="Deep Tune" ARTIST="Someone">
+<LOCATION DIR="/:Music/:Deep/:" FILE="deep.mp3" VOLUME="D:" VOLUMEID="x"></LOCATION>
+<ALBUM TITLE="LP"></ALBUM>
+<INFO GENRE="Techno" PLAYTIME="400" PLAYTIME_FLOAT="399.5"></INFO>
+<TEMPO BPM="130.000000" BPM_QUALITY="100.000000"></TEMPO>
+<MUSICAL_KEY VALUE="21"></MUSICAL_KEY>
+<CUE_V2 NAME="AutoGrid" DISPL_ORDER="0" TYPE="4" START="52.5" LEN="0" REPEATS="-1" HOTCUE="0"></CUE_V2>
+<CUE_V2 NAME="n.n." DISPL_ORDER="0" TYPE="0" START="30000" LEN="0" REPEATS="-1" HOTCUE="1"></CUE_V2>
+</ENTRY></COLLECTION>
+<PLAYLISTS><NODE TYPE="FOLDER" NAME="$ROOT"><SUBNODES COUNT="1">
+<NODE TYPE="PLAYLIST" NAME="Peak"><PLAYLIST ENTRIES="1" TYPE="LIST">
+<ENTRY><PRIMARYKEY TYPE="TRACK" KEY="D:/:Music/:Deep/:deep.mp3"></PRIMARYKEY></ENTRY>
+</PLAYLIST></NODE></SUBNODES></NODE></PLAYLISTS></NML>"#;
+
+    #[test]
+    fn parses_traktor() {
+        let lib = parse_traktor_nml(NML).unwrap();
+        assert_eq!(lib.tracks.len(), 1);
+        let t = &lib.tracks[0];
+        assert_eq!(t.title, "Deep Tune");
+        assert_eq!(t.album, "LP");
+        assert_eq!(t.path, PathBuf::from("D:/Music/Deep/deep.mp3"));
+        assert_eq!(t.bpm, 130.0);
+        assert_eq!(t.key, "8A"); // 21 = Am
+        assert_eq!(t.grid_offset, Some(0.0525));
+        assert_eq!(t.hot_cues, vec![(1, 30.0, None)]);
+        assert!((t.duration - 399.5).abs() < 1e-9);
+        assert_eq!(lib.playlists.len(), 1);
+        assert_eq!(lib.playlists[0].0, "Peak");
+        assert_eq!(lib.playlists[0].1, vec![t.ext_id.clone()]);
+    }
+}

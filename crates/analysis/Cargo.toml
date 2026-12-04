@@ -1,0 +1,11 @@
+[package]
+name = "analysis"
+description = "RustDeck analysis: BPM, beatgrid, musical key (Camelot) and waveform data"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+rustfft.workspace = true
+serde.workspace = true

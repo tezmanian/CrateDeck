@@ -1,0 +1,567 @@
+//! Library browser: sources (collection, history, playlists, crates),
+//! instant search and a virtualised, sortable track table that stays fast
+//! with 50 000+ rows (only visible rows are laid out).
+
+use eframe::egui::{self, vec2, Align, Layout, RichText, Sense, Stroke};
+use egui_extras::{Column, TableBuilder};
+
+use core_audio::NUM_DECKS;
+use library::{ListKind, SortColumn, Source, TrackId};
+
+use super::{theme, widgets};
+use crate::app::RustDeckApp;
+use crate::shortcuts::deck_letter;
+
+/// Draw the browser.
+pub fn browser(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    ui.horizontal_top(|ui| {
+        let h = ui.available_height();
+        ui.allocate_ui_with_layout(vec2(200.0, h), Layout::top_down(Align::Min), |ui| {
+            sidebar(app, ui);
+        });
+        ui.separator();
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), h),
+            Layout::top_down(Align::Min),
+            |ui| {
+                toolbar(app, ui, ctx);
+                ui.add_space(2.0);
+                if app.library.is_empty() {
+                    welcome(app, ui, ctx);
+                } else {
+                    table(app, ui, ctx);
+                }
+            },
+        );
+    });
+}
+
+fn source_entry(
+    app: &mut RustDeckApp,
+    ui: &mut egui::Ui,
+    src: Source,
+    label: String,
+) -> egui::Response {
+    let selected = app.browser.source == src;
+    let resp = ui.add_sized(
+        vec2(ui.available_width(), 20.0),
+        egui::SelectableLabel::new(selected, label),
+    );
+    if resp.clicked() {
+        app.browser.source = src;
+        if matches!(src, Source::History | Source::List(_)) {
+            app.browser.sort = SortColumn::Index;
+            app.browser.ascending = true;
+        }
+    }
+    resp
+}
+
+fn sidebar(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+    egui::ScrollArea::vertical()
+        .id_salt("sidebar")
+        .show(ui, |ui| {
+            widgets::caption(ui, "BIBLIOTHEK");
+            let n = app.library.len();
+            source_entry(app, ui, Source::Collection, format!("♫ Sammlung ({n})"));
+            let hn = app.library.history().len();
+            source_entry(app, ui, Source::History, format!("⟲ Verlauf ({hn})"));
+            ui.add_space(6.0);
+            for (kind, title, icon) in [
+                (ListKind::Playlist, "PLAYLISTS", "☰"),
+                (ListKind::Crate, "CRATES", "▣"),
+            ] {
+                ui.horizontal(|ui| {
+                    widgets::caption(ui, title);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.small_button("+").on_hover_text("Neu anlegen").clicked() {
+                            let name = if kind == ListKind::Playlist {
+                                "Neue Playlist"
+                            } else {
+                                "Neue Crate"
+                            };
+                            if let Ok(id) = app.library.create_list(name, kind) {
+                                app.browser.renaming = Some((id, name.to_string()));
+                                app.browser.source = Source::List(id);
+                            }
+                        }
+                    });
+                });
+                let lists: Vec<(u64, String, usize)> = app
+                    .library
+                    .lists()
+                    .iter()
+                    .filter(|l| l.kind == kind)
+                    .map(|l| (l.id, l.name.clone(), l.tracks.len()))
+                    .collect();
+                for (id, name, count) in lists {
+                    if let Some((rid, rname)) = app.browser.renaming.as_mut() {
+                        if *rid == id {
+                            let r = ui.text_edit_singleline(rname);
+                            r.request_focus();
+                            if r.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                let (rid, rname) = app.browser.renaming.take().unwrap_or_default();
+                                let _ = app.library.rename_list(rid, rname.trim());
+                            }
+                            continue;
+                        }
+                    }
+                    let resp = source_entry(
+                        app,
+                        ui,
+                        Source::List(id),
+                        format!("{icon} {name} ({count})"),
+                    );
+                    if egui::DragAndDrop::has_payload_of_type::<TrackId>(ui.ctx())
+                        && resp.contains_pointer()
+                    {
+                        ui.painter().rect_stroke(
+                            resp.rect,
+                            3.0,
+                            Stroke::new(1.5_f32, theme::LOOP),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    if let Some(t) = resp.dnd_release_payload::<TrackId>() {
+                        let _ = app.library.add_to_list(id, &[*t]);
+                        app.set_status(format!("Zu „{name}“ hinzugefügt"), false);
+                        app.invalidate_view();
+                    }
+                    resp.context_menu(|ui| {
+                        if ui.button("Stems für alle Tracks berechnen").clicked() {
+                            let tracks: Vec<library::Track> = app
+                                .library
+                                .source_ids(Source::List(id))
+                                .iter()
+                                .filter_map(|t| app.library.get(*t).cloned())
+                                .filter(|t| !t.stems_cached)
+                                .collect();
+                            app.set_status(
+                                format!(
+                                    "Stems für {} Tracks aus „{name}“ werden berechnet",
+                                    tracks.len()
+                                ),
+                                false,
+                            );
+                            app.stem_batch.queue(tracks, app.stem_model());
+                            ui.close_menu();
+                        }
+                        if ui.button("Umbenennen").clicked() {
+                            app.browser.renaming = Some((id, name.clone()));
+                            ui.close_menu();
+                        }
+                        if ui.button("Löschen").clicked() {
+                            let _ = app.library.delete_list(id);
+                            if app.browser.source == Source::List(id) {
+                                app.browser.source = Source::Collection;
+                            }
+                            ui.close_menu();
+                        }
+                    });
+                }
+                ui.add_space(6.0);
+            }
+        });
+}
+
+fn toolbar(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    ui.horizontal(|ui| {
+        let search = ui.add(
+            egui::TextEdit::singleline(&mut app.browser.query)
+                .hint_text("🔍 Suche: Titel, Artist, Genre, BPM, Tonart …  (Strg+F)")
+                .desired_width(360.0),
+        );
+        if app.browser.focus_search {
+            search.request_focus();
+            app.browser.focus_search = false;
+        }
+        if search.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            app.browser.query.clear();
+            search.surrender_focus();
+        }
+        if !app.browser.query.is_empty()
+            && ui.small_button("✕").on_hover_text("Suche leeren").clicked()
+        {
+            app.browser.query.clear();
+        }
+        ui.label(
+            RichText::new(format!("{} Treffer", app.browser.view.len()))
+                .size(11.5)
+                .color(theme::TEXT_DIM),
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui.button("📁 Ordner importieren …").clicked() {
+                super::import_folder_dialog(app, ctx);
+            }
+            let sel = app.browser.selected;
+            for d in (0..NUM_DECKS).rev() {
+                let b = ui.add_enabled(
+                    sel.is_some(),
+                    egui::Button::new(
+                        RichText::new(format!("▶ Deck {}", deck_letter(d)))
+                            .color(theme::deck_color(d)),
+                    ),
+                );
+                if b.on_hover_text("Ausgewählten Track laden").clicked() {
+                    if let Some(id) = sel {
+                        app.load_track(d, id, ctx);
+                    }
+                }
+            }
+        });
+    });
+}
+
+fn welcome(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    ui.add_space(20.0);
+    ui.vertical_centered(|ui| {
+        ui.label(
+            RichText::new("Noch keine Musik in der Bibliothek")
+                .size(18.0)
+                .strong(),
+        );
+        ui.label(
+            RichText::new(
+                "Importiere einen Ordner, ziehe Dateien ins Fenster oder probiere die Demo-Tracks.",
+            )
+            .color(theme::TEXT_DIM),
+        );
+        super::formats_info(ui);
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            let w = 220.0 * 3.0 + 16.0;
+            ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
+            if ui
+                .add_sized(
+                    vec2(220.0, 32.0),
+                    egui::Button::new("📁 Ordner importieren …"),
+                )
+                .clicked()
+            {
+                super::import_folder_dialog(app, ctx);
+            }
+            if ui
+                .add_sized(
+                    vec2(220.0, 32.0),
+                    egui::Button::new("♫ Demo-Tracks erzeugen"),
+                )
+                .clicked()
+            {
+                super::create_demo_tracks(app, ctx);
+            }
+            if ui
+                .add_sized(
+                    vec2(220.0, 32.0),
+                    egui::Button::new("⇪ Rekordbox / Traktor …"),
+                )
+                .clicked()
+            {
+                super::import_external_dialog(app, ctx);
+            }
+        });
+    });
+}
+
+fn header_cell(app: &mut RustDeckApp, ui: &mut egui::Ui, label: &str, col: SortColumn) {
+    let active = app.browser.sort == col;
+    let text = RichText::new(label).strong().size(12.0).color(if active {
+        theme::TEXT
+    } else {
+        theme::TEXT_DIM
+    });
+    let r = ui.add(egui::Label::new(text).sense(Sense::click()));
+    if active {
+        // Sort direction arrow (painted: not every font has ▲/▼).
+        let c = r.rect.right_center() + vec2(8.0, 0.0);
+        let s = 4.0;
+        let pts = if app.browser.ascending {
+            vec![
+                c + vec2(-s, s * 0.6),
+                c + vec2(s, s * 0.6),
+                c + vec2(0.0, -s * 0.8),
+            ]
+        } else {
+            vec![
+                c + vec2(-s, -s * 0.6),
+                c + vec2(s, -s * 0.6),
+                c + vec2(0.0, s * 0.8),
+            ]
+        };
+        ui.painter()
+            .add(egui::Shape::convex_polygon(pts, theme::CUE, Stroke::NONE));
+    }
+    if r.clicked() {
+        if active {
+            app.browser.ascending = !app.browser.ascending;
+        } else {
+            app.browser.sort = col;
+            app.browser.ascending = true;
+        }
+    }
+}
+
+/// Key of the deck that is currently audible (for harmonic hints).
+fn master_key(app: &RustDeckApp) -> Option<String> {
+    let sh = &app.engine.shared;
+    (0..NUM_DECKS)
+        .filter(|&d| sh.deck_status[d].playing.get())
+        .find_map(|d| app.decks[d].loaded.as_ref().map(|l| l.key.clone()))
+        .filter(|k| !k.is_empty())
+}
+
+fn table(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    let view = app.browser.view.clone();
+    let mkey = master_key(app);
+    let scroll_to = if app.browser.scroll_to_selected {
+        app.browser.scroll_to_selected = false;
+        app.browser
+            .selected
+            .and_then(|s| view.iter().position(|x| *x == s))
+    } else {
+        None
+    };
+    let row_h = 21.0;
+    let mut action: Option<RowAction> = None;
+    let in_list = matches!(app.browser.source, Source::List(_));
+    let lists: Vec<(u64, String)> = app
+        .library
+        .lists()
+        .iter()
+        .map(|l| (l.id, l.name.clone()))
+        .collect();
+    let mut builder = TableBuilder::new(ui)
+        .striped(true)
+        .resizable(true)
+        .sense(Sense::click_and_drag())
+        .cell_layout(Layout::left_to_right(Align::Center))
+        .column(Column::exact(44.0))
+        .column(Column::initial(300.0).at_least(80.0).clip(true))
+        .column(Column::initial(200.0).at_least(60.0).clip(true))
+        .column(Column::initial(64.0).at_least(44.0))
+        .column(Column::initial(56.0).at_least(40.0))
+        .column(Column::initial(60.0).at_least(44.0))
+        .column(Column::remainder().at_least(60.0).clip(true))
+        .min_scrolled_height(60.0);
+    if let Some(i) = scroll_to {
+        builder = builder.scroll_to_row(i, Some(Align::Center));
+    }
+    builder
+        .header(22.0, |mut h| {
+            h.col(|ui| header_cell(app, ui, "#", SortColumn::Index));
+            h.col(|ui| header_cell(app, ui, "Titel", SortColumn::Title));
+            h.col(|ui| header_cell(app, ui, "Artist", SortColumn::Artist));
+            h.col(|ui| header_cell(app, ui, "BPM", SortColumn::Bpm));
+            h.col(|ui| header_cell(app, ui, "Tonart", SortColumn::Key));
+            h.col(|ui| header_cell(app, ui, "Länge", SortColumn::Duration));
+            h.col(|ui| header_cell(app, ui, "Genre", SortColumn::Genre));
+        })
+        .body(|body| {
+            body.rows(row_h, view.len(), |mut row| {
+                let i = row.index();
+                let id = view[i];
+                let Some(t) = app.library.get(id) else { return };
+                let stems_cached = t.stems_cached;
+                let selected = app.browser.selected == Some(id);
+                row.set_selected(selected);
+                let loaded_on: Option<usize> = (0..NUM_DECKS)
+                    .find(|&d| app.decks[d].loaded.as_ref().is_some_and(|l| l.id == id));
+                let dim = theme::TEXT_DIM;
+                row.col(|ui| {
+                    let txt = match loaded_on {
+                        Some(d) => RichText::new(format!("▶{}", deck_letter(d)))
+                            .color(theme::deck_color(d))
+                            .strong(),
+                        None => RichText::new(format!("{}", i + 1)).color(dim).size(11.5),
+                    };
+                    ui.label(txt);
+                });
+                row.col(|ui| {
+                    if stems_cached {
+                        // Small badge: stems are pre-computed for this track.
+                        egui::Frame::new()
+                            .fill(egui::Color32::from_rgb(236, 92, 160).gamma_multiply(0.25))
+                            .corner_radius(3)
+                            .inner_margin(egui::Margin::symmetric(3, 0))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new("STEMS")
+                                        .size(9.0)
+                                        .strong()
+                                        .color(egui::Color32::from_rgb(236, 92, 160)),
+                                )
+                            })
+                            .response
+                            .on_hover_text("Stems sind vorberechnet und gespeichert");
+                    }
+                    ui.add(
+                        egui::Label::new(RichText::new(&t.title).color(theme::TEXT))
+                            .truncate()
+                            .selectable(false),
+                    );
+                });
+                row.col(|ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(&t.artist).color(theme::TEXT))
+                            .truncate()
+                            .selectable(false),
+                    );
+                });
+                row.col(|ui| {
+                    let txt = if t.bpm > 0.0 {
+                        format!("{:.1}", t.bpm)
+                    } else if t.analyzed {
+                        "—".into()
+                    } else {
+                        "…".into()
+                    };
+                    ui.label(RichText::new(txt).monospace());
+                });
+                row.col(|ui| {
+                    if !t.key.is_empty() {
+                        let c = match &mkey {
+                            Some(k) => super::key_color(&t.key, Some(k)),
+                            None => theme::TEXT,
+                        };
+                        ui.label(
+                            RichText::new(super::key_text(&t.key, app.cfg.camelot))
+                                .color(c)
+                                .strong(),
+                        );
+                    }
+                });
+                row.col(|ui| {
+                    ui.label(
+                        RichText::new(widgets::format_duration(t.duration))
+                            .monospace()
+                            .color(dim),
+                    );
+                });
+                row.col(|ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(&t.genre).color(dim))
+                            .truncate()
+                            .selectable(false),
+                    );
+                });
+                let resp = row.response();
+                if resp.drag_started() {
+                    resp.dnd_set_drag_payload(id);
+                }
+                if resp.clicked() {
+                    action = Some(RowAction::Select(id));
+                }
+                if resp.double_clicked() {
+                    action = Some(RowAction::LoadFree(id));
+                }
+                resp.context_menu(|ui| {
+                    action = Some(RowAction::Select(id));
+                    for d in 0..NUM_DECKS {
+                        if ui
+                            .button(format!("In Deck {} laden", deck_letter(d)))
+                            .clicked()
+                        {
+                            action = Some(RowAction::Load(d, id));
+                            ui.close_menu();
+                        }
+                    }
+                    ui.menu_button("Zu Playlist/Crate hinzufügen", |ui| {
+                        if lists.is_empty() {
+                            ui.label("Noch keine Listen");
+                        }
+                        for (lid, name) in &lists {
+                            if ui.button(name).clicked() {
+                                action = Some(RowAction::AddTo(*lid, id));
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                    if in_list && ui.button("Aus dieser Liste entfernen").clicked() {
+                        action = Some(RowAction::RemoveFromList(id));
+                        ui.close_menu();
+                    }
+                    if ui.button("Stems vorberechnen und speichern").clicked() {
+                        action = Some(RowAction::ComputeStems(id));
+                        ui.close_menu();
+                    }
+                    if stems_cached && ui.button("Gespeicherte Stems löschen").clicked() {
+                        action = Some(RowAction::DeleteStems(id));
+                        ui.close_menu();
+                    }
+                    if ui.button("Neu analysieren").clicked() {
+                        action = Some(RowAction::Reanalyze(id));
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui.button("Aus der Sammlung entfernen").clicked() {
+                        action = Some(RowAction::Remove(id));
+                        ui.close_menu();
+                    }
+                });
+            });
+        });
+    if let Some(a) = action {
+        match a {
+            RowAction::Select(id) => app.browser.selected = Some(id),
+            RowAction::Load(d, id) => {
+                app.browser.selected = Some(id);
+                app.load_track(d, id, ctx);
+            }
+            RowAction::LoadFree(id) => {
+                app.browser.selected = Some(id);
+                let sh = &app.engine.shared;
+                let d = (0..NUM_DECKS)
+                    .find(|&d| app.decks[d].loaded.is_none())
+                    .or_else(|| (0..NUM_DECKS).find(|&d| !sh.deck_status[d].playing.get()))
+                    .unwrap_or(0);
+                app.load_track(d, id, ctx);
+            }
+            RowAction::AddTo(l, id) => {
+                let _ = app.library.add_to_list(l, &[id]);
+                app.invalidate_view();
+            }
+            RowAction::RemoveFromList(id) => {
+                if let Source::List(l) = app.browser.source {
+                    let _ = app.library.remove_from_list(l, &[id]);
+                    app.invalidate_view();
+                }
+            }
+            RowAction::ComputeStems(id) => {
+                if let Some(t) = app.library.get(id).cloned() {
+                    app.set_status(format!("Stems für „{}“ werden berechnet …", t.title), false);
+                    app.stem_batch.queue(vec![t], app.stem_model());
+                }
+            }
+            RowAction::DeleteStems(id) => {
+                if let Some(t) = app.library.get(id).cloned() {
+                    crate::stems_cache::remove(&t);
+                    let _ = app.library.update(id, |t| t.stems_cached = false);
+                }
+            }
+            RowAction::Reanalyze(id) => {
+                if let Some(p) = app.library.get(id).map(|t| t.path.clone()) {
+                    let opts = analysis::BpmOptions {
+                        min_bpm: app.cfg.bpm_min,
+                        ..Default::default()
+                    };
+                    app.analyzer.queue(id, p, opts, ctx);
+                }
+            }
+            RowAction::Remove(id) => {
+                let _ = app.library.remove(&[id]);
+                app.invalidate_view();
+            }
+        }
+    }
+}
+
+enum RowAction {
+    Select(TrackId),
+    Load(usize, TrackId),
+    LoadFree(TrackId),
+    AddTo(u64, TrackId),
+    RemoveFromList(TrackId),
+    Reanalyze(TrackId),
+    ComputeStems(TrackId),
+    DeleteStems(TrackId),
+    Remove(TrackId),
+}

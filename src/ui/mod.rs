@@ -1,0 +1,547 @@
+//! All views. Layout (top to bottom): menu/status bar, both detail
+//! waveforms stacked, deck A | mixer | deck B, effect units, library.
+
+pub mod browser;
+pub mod deck;
+pub mod mixer;
+pub mod models_tab;
+pub mod settings;
+pub mod theme;
+pub mod timecode_tab;
+pub mod wave_style;
+pub mod waveform;
+pub mod widgets;
+
+use eframe::egui::{self, vec2, Align, Color32, Layout, RichText};
+
+use core_audio::NUM_DECKS;
+
+use crate::app::RustDeckApp;
+use crate::config;
+use crate::workers;
+
+/// Draw the whole window.
+pub fn draw(app: &mut RustDeckApp, ctx: &egui::Context) {
+    egui::TopBottomPanel::top("topbar")
+        .exact_height(34.0)
+        .frame(
+            egui::Frame::new()
+                .fill(theme::BG)
+                .inner_margin(egui::Margin::symmetric(8, 4)),
+        )
+        .show(ctx, |ui| top_bar(app, ui, ctx));
+
+    egui::TopBottomPanel::top("waves")
+        .frame(
+            egui::Frame::new()
+                .fill(theme::BG)
+                .inner_margin(egui::Margin::symmetric(8, 4)),
+        )
+        .show(ctx, |ui| waves(app, ui, ctx));
+
+    egui::TopBottomPanel::bottom("statusbar")
+        .exact_height(22.0)
+        .frame(
+            egui::Frame::new()
+                .fill(theme::BG)
+                .inner_margin(egui::Margin::symmetric(8, 2)),
+        )
+        .show(ctx, |ui| status_bar(app, ui));
+
+    egui::TopBottomPanel::bottom("library")
+        .resizable(true)
+        .default_height(290.0)
+        .height_range(140.0..=700.0)
+        .frame(
+            egui::Frame::new()
+                .fill(theme::PANEL)
+                .inner_margin(egui::Margin::same(6)),
+        )
+        .show(ctx, |ui| browser::browser(app, ui, ctx));
+
+    egui::CentralPanel::default()
+        .frame(
+            egui::Frame::new()
+                .fill(theme::BG)
+                .inner_margin(egui::Margin::symmetric(8, 4)),
+        )
+        .show(ctx, |ui| {
+            let total_w = ui.available_width();
+            let mixer_w = 330.0f32.min(total_w * 0.3);
+            let deck_w = ((total_w - mixer_w - 16.0) / 2.0).max(200.0);
+            let fx_h = 66.0;
+            let h = (ui.available_height() - fx_h - 6.0).max(200.0);
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(vec2(deck_w, h), Layout::top_down(Align::Min), |ui| {
+                    deck::deck_panel(app, ui, 0, ctx);
+                });
+                ui.allocate_ui_with_layout(vec2(mixer_w, h), Layout::top_down(Align::Min), |ui| {
+                    mixer::mixer_panel(app, ui);
+                });
+                if NUM_DECKS > 1 {
+                    ui.allocate_ui_with_layout(
+                        vec2(deck_w, h),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            deck::deck_panel(app, ui, 1, ctx);
+                        },
+                    );
+                }
+            });
+            ui.add_space(4.0);
+            mixer::fx_row(app, ui);
+        });
+
+    settings::settings_window(app, ctx);
+    about_window(app, ctx);
+    drag_preview(app, ctx);
+}
+
+fn top_bar(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    ui.horizontal_centered(|ui| {
+        // Logo: two overlapping "platters" in the deck colours.
+        let (r, _) = ui.allocate_exact_size(vec2(30.0, 22.0), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(r.center() - vec2(5.0, 0.0), 9.0, theme::DECK_A);
+        ui.painter().circle_filled(
+            r.center() + vec2(6.0, 0.0),
+            9.0,
+            theme::DECK_B.gamma_multiply(0.9),
+        );
+        ui.painter()
+            .circle_filled(r.center() + vec2(6.0, 0.0), 2.5, theme::BG);
+        ui.label(
+            RichText::new("RustDeck")
+                .size(17.0)
+                .strong()
+                .color(theme::TEXT),
+        );
+        ui.add_space(10.0);
+        ui.menu_button("Datei", |ui| {
+            if ui
+                .button("Ordner importieren …")
+                .on_hover_text(format!("Unterstützt: {AUDIO_FORMATS}"))
+                .clicked()
+            {
+                ui.close_menu();
+                import_folder_dialog(app, ctx);
+            }
+            if ui
+                .button("Rekordbox-XML / Traktor-NML importieren …")
+                .clicked()
+            {
+                ui.close_menu();
+                import_external_dialog(app, ctx);
+            }
+            if ui.button("Demo-Tracks erzeugen").clicked() {
+                ui.close_menu();
+                create_demo_tracks(app, ctx);
+            }
+            ui.separator();
+            if ui.button("Beenden").clicked() {
+                ui.close_menu();
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        });
+        ui.menu_button("Ansicht", |ui| {
+            let mut z = app.cfg.ui_zoom;
+            ui.label("Zoom");
+            if ui
+                .add(egui::Slider::new(&mut z, 0.7..=1.6).step_by(0.05))
+                .changed()
+            {
+                app.cfg.ui_zoom = z;
+                ctx.set_zoom_factor(z);
+            }
+            ui.label("Waveform-Ausschnitt (Sekunden)");
+            ui.add(egui::Slider::new(&mut app.cfg.waveform_seconds, 3.0..=30.0));
+            ui.separator();
+            // Plain selectable entries: a ComboBox inside a menu closes the
+            // menu before the choice is made, so it never switched.
+            ui.label("Waveform-Stil");
+            for s in wave_style::WaveformStyle::ALL {
+                ui.radio_value(&mut app.cfg.waveform_style, s, s.label());
+            }
+            ui.separator();
+            ui.checkbox(&mut app.cfg.camelot, "Tonart als Camelot (8A) anzeigen");
+        });
+        if ui.button("⚙ Einstellungen").clicked() {
+            app.settings.open = !app.settings.open;
+        }
+        if ui
+            .button("?")
+            .on_hover_text("Über RustDeck / Tastenkürzel")
+            .clicked()
+        {
+            app.about_open = !app.about_open;
+        }
+
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            // Record button.
+            let rec = app.engine.recorder().is_recording();
+            let shared = app.engine.shared.clone();
+            let m = &shared.master;
+            let rec_label = if rec {
+                let secs = m.rec_frames.get() as f64 / app.engine.sample_rate().max(1) as f64;
+                format!("REC {}", widgets::format_duration(secs))
+            } else {
+                "REC".to_string()
+            };
+            let r = widgets::dj_button(
+                ui,
+                &rec_label,
+                vec2(96.0, 24.0),
+                widgets::ButtonStyle {
+                    color: theme::RED,
+                    active: rec,
+                    text_size: 12.5,
+                },
+            );
+            if r.on_hover_text("Master-Mix aufnehmen (WAV/FLAC)").clicked() {
+                app.toggle_recording();
+            }
+            ui.add_space(6.0);
+            // Audio health.
+            let xr = m.xruns.get();
+            let load = m.load.get();
+            let xr_col = if xr > 0 { theme::RED } else { theme::TEXT_DIM };
+            // Fixed-width, monospaced fields: changing numbers never shift
+            // the layout (the whole bar used to jitter with the DSP load).
+            fixed_label(
+                ui,
+                110.0,
+                RichText::new(format!("Dropouts {xr:>4}"))
+                    .monospace()
+                    .size(11.5)
+                    .color(xr_col),
+            )
+            .on_hover_text("Erkannte Audio-Aussetzer seit Start (Details im Log)");
+            let load_col = if load > 0.8 {
+                theme::RED
+            } else if load > 0.5 {
+                theme::CUE
+            } else {
+                theme::PLAY
+            };
+            fixed_label(
+                ui,
+                76.0,
+                RichText::new(format!("DSP {:>3.0} %", (load * 100.0).min(999.0)))
+                    .monospace()
+                    .size(11.5)
+                    .color(load_col),
+            )
+            .on_hover_text("Auslastung des Audio-Callbacks");
+            if let Some(o) = app.engine.output() {
+                let frames = m.block_frames.get();
+                let lat = if frames > 0 {
+                    frames as f32 * 1000.0 / o.sample_rate as f32
+                } else {
+                    o.latency_ms()
+                };
+                let col = if o.is_null() {
+                    theme::CUE
+                } else {
+                    theme::TEXT_DIM
+                };
+                fixed_label(
+                    ui,
+                    150.0,
+                    RichText::new(format!("{} Hz · {:>5.1} ms", o.sample_rate, lat))
+                        .monospace()
+                        .size(11.5)
+                        .color(col),
+                );
+                fixed_label(ui, 220.0, RichText::new(&o.device).size(11.5).color(col))
+                    .on_hover_text(o.device.clone());
+            }
+            ui.add_space(8.0);
+            let mut q = app.engine.shared.mixer.quantize.get();
+            if widgets::toggle(ui, "QUANT", q, theme::LOOP, 58.0)
+                .on_hover_text("Hot Cues, Loops und Sprünge am Beatgrid ausrichten")
+                .clicked()
+            {
+                q = !q;
+                app.engine.shared.mixer.quantize.set(q);
+                app.cfg.quantize = q;
+            }
+        });
+    });
+}
+
+fn waves(app: &mut RustDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
+    let w = ui.available_width();
+    let h = 78.0;
+    for d in 0..NUM_DECKS {
+        let (rect, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
+        let mut st = waveform::WaveState::from_status(&app.engine.shared.deck_status[d]);
+        st.pos = app.decks[d].disp_pos;
+        let loading = app.decks[d].loading.clone();
+        let colors = app.hot_colors[d];
+        let seek = waveform::detail(
+            ui,
+            rect,
+            d,
+            app.decks[d].loaded.as_ref(),
+            &st,
+            app.cfg.waveform_seconds,
+            &colors,
+            loading.as_deref(),
+            app.cfg.waveform_style,
+        );
+        if let Some(s) = seek {
+            app.engine.send(core_audio::Command::Seek {
+                deck: d,
+                seconds: s,
+            });
+        }
+        // Waveforms accept dropped tracks too.
+        let resp = ui.interact(rect, ui.id().with(("wave_drop", d)), egui::Sense::hover());
+        if let Some(id) = resp.dnd_release_payload::<library::TrackId>() {
+            let ctx = ui.ctx().clone();
+            app.load_track(d, *id, &ctx);
+        }
+        if d + 1 < NUM_DECKS {
+            ui.add_space(3.0);
+        }
+    }
+}
+
+fn status_bar(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+    ui.horizontal_centered(|ui| {
+        if let Some((msg, t, err)) = &app.status {
+            if t.elapsed().as_secs() < 12 {
+                ui.label(RichText::new(msg).size(11.5).color(if *err {
+                    theme::RED
+                } else {
+                    theme::TEXT
+                }));
+            }
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(
+                RichText::new(format!(
+                    "{} Tracks · UI {:.0} Hz",
+                    app.library.len(),
+                    app.ui_fps()
+                ))
+                .size(11.5)
+                .color(theme::TEXT_DIM),
+            );
+            let stem_jobs = app.stem_batch.pending();
+            if stem_jobs > 0 {
+                if ui
+                    .small_button("✕")
+                    .on_hover_text("Stem-Berechnung abbrechen")
+                    .clicked()
+                {
+                    app.stem_batch.cancel();
+                }
+                ui.label(
+                    RichText::new(format!(
+                        "Stems ({}): {stem_jobs} ausstehend – aktueller Track {:.0} %",
+                        app.stem_batch.engine_name(),
+                        app.stem_batch.current_progress() * 100.0
+                    ))
+                    .size(11.5)
+                    .color(theme::CUE),
+                );
+                ui.spinner();
+            }
+            if app.analyzer.pending > 0 {
+                ui.label(
+                    RichText::new(format!(
+                        "Analyse läuft: {} ausstehend",
+                        app.analyzer.pending
+                    ))
+                    .size(11.5)
+                    .color(theme::CUE),
+                );
+                ui.spinner();
+            }
+            if let Some((done, total)) = app.import_progress {
+                let f = if total > 0 {
+                    done as f32 / total as f32
+                } else {
+                    0.0
+                };
+                ui.add(
+                    egui::ProgressBar::new(f)
+                        .desired_width(160.0)
+                        .text(format!("Import {done}/{total}")),
+                );
+            }
+            if app.midi.conn.is_some() {
+                ui.label(
+                    RichText::new("MIDI verbunden")
+                        .size(11.5)
+                        .color(theme::PLAY),
+                );
+            }
+        });
+    });
+}
+
+/// Ask for a folder and import it.
+pub fn import_folder_dialog(app: &mut RustDeckApp, ctx: &egui::Context) {
+    if let Some(folder) = rfd::FileDialog::new()
+        .set_title("Musikordner importieren")
+        .pick_folder()
+    {
+        app.set_status(format!("Importiere {} …", folder.display()), false);
+        workers::spawn_import(folder, app.tx.clone(), ctx.clone());
+    }
+}
+
+/// Ask for a Rekordbox/Traktor file and import it.
+pub fn import_external_dialog(app: &mut RustDeckApp, ctx: &egui::Context) {
+    if let Some(f) = rfd::FileDialog::new()
+        .set_title("Rekordbox-XML oder Traktor-NML wählen")
+        .add_filter("DJ-Bibliothek", &["xml", "nml"])
+        .pick_file()
+    {
+        workers::spawn_external(f, app.tx.clone(), ctx.clone());
+    }
+}
+
+/// Write the demo tracks to the data folder and import them.
+pub fn create_demo_tracks(app: &mut RustDeckApp, ctx: &egui::Context) {
+    let dir = config::data_dir().join("Demo");
+    match crate::demo::write_demo_files(&dir) {
+        Ok(files) => {
+            workers::spawn_scan_files(files, app.tx.clone(), ctx.clone());
+            app.set_status(format!("Demo-Tracks erzeugt in {}", dir.display()), false);
+        }
+        Err(e) => app.set_status(format!("Demo-Tracks: {e}"), true),
+    }
+}
+
+fn drag_preview(app: &RustDeckApp, ctx: &egui::Context) {
+    let Some(id) = egui::DragAndDrop::payload::<library::TrackId>(ctx) else {
+        return;
+    };
+    let Some(pos) = ctx.pointer_latest_pos() else {
+        return;
+    };
+    let name = app
+        .library
+        .get(*id)
+        .map(|t| t.display_name())
+        .unwrap_or_default();
+    egui::Area::new(egui::Id::new("drag_preview"))
+        .order(egui::Order::Tooltip)
+        .fixed_pos(pos + vec2(14.0, 10.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.label(RichText::new(format!("♪ {name}")).color(theme::TEXT));
+                ui.label(
+                    RichText::new("Auf ein Deck oder eine Playlist ziehen")
+                        .size(10.5)
+                        .color(theme::TEXT_DIM),
+                );
+            });
+        });
+}
+
+fn about_window(app: &mut RustDeckApp, ctx: &egui::Context) {
+    let mut open = app.about_open;
+    egui::Window::new("Über RustDeck")
+        .open(&mut open)
+        .default_width(420.0)
+        .show(ctx, |ui| {
+            ui.label(RichText::new("RustDeck").size(20.0).strong());
+            ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+            ui.label("Plattformübergreifende DJ-Software in Rust (egui/wgpu, cpal, symphonia).");
+            ui.separator();
+            ui.label(RichText::new("Wichtige Tastenkürzel").strong());
+            egui::Grid::new("about_keys").striped(true).show(ui, |ui| {
+                for id in [
+                    "deck1.play",
+                    "deck1.cue",
+                    "deck1.sync",
+                    "deck1.load",
+                    "deck2.play",
+                    "deck2.cue",
+                    "deck2.sync",
+                    "deck2.load",
+                    "library.search",
+                    "master.record",
+                ] {
+                    if let (Some(a), Some(k)) = (
+                        crate::shortcuts::Action::from_id(id),
+                        app.cfg.shortcuts.get(id),
+                    ) {
+                        ui.label(a.label());
+                        ui.label(RichText::new(k).monospace().color(theme::CUE));
+                        ui.end_row();
+                    }
+                }
+            });
+            ui.label(
+                RichText::new("Alle Kürzel lassen sich unter Einstellungen → Tastatur ändern.")
+                    .color(theme::TEXT_DIM),
+            );
+            ui.separator();
+            ui.label(format!("Daten: {}", config::data_dir().display()));
+            ui.label(format!("Einstellungen: {}", config::config_dir().display()));
+        });
+    app.about_open = open;
+}
+
+/// Colour for a key badge relative to the other deck's key.
+pub fn key_color(key: &str, other: Option<&str>) -> Color32 {
+    use analysis::key::Compatibility;
+    let Some(k) = analysis::MusicalKey::parse(key) else {
+        return theme::TEXT_DIM;
+    };
+    let Some(o) = other.and_then(analysis::MusicalKey::parse) else {
+        return theme::TEXT;
+    };
+    match k.compatibility(&o) {
+        Compatibility::Perfect | Compatibility::Compatible => theme::PLAY,
+        Compatibility::Energy => theme::CUE,
+        Compatibility::Clash => theme::RED,
+    }
+}
+
+/// Key text in the configured notation.
+pub fn key_text(key: &str, camelot: bool) -> String {
+    if camelot {
+        return key.to_string();
+    }
+    analysis::MusicalKey::parse(key)
+        .map(|k| k.name())
+        .unwrap_or_else(|| key.to_string())
+}
+
+/// Audio file formats that can be imported and played.
+pub const AUDIO_FORMATS: &str = "MP3, FLAC, WAV, AIFF, AAC/M4A/MP4 (AAC & ALAC), OGG Vorbis";
+/// Foreign DJ libraries that can be imported.
+pub const LIBRARY_FORMATS: &str = "Rekordbox-XML (.xml), Traktor-Sammlung (.nml)";
+
+/// Show the supported import formats.
+pub fn formats_info(ui: &mut egui::Ui) {
+    ui.label(RichText::new(format!("Audioformate: {AUDIO_FORMATS}")).color(theme::TEXT_DIM));
+    ui.label(
+        RichText::new(format!(
+            "DJ-Bibliotheken: {LIBRARY_FORMATS} – inkl. BPM, Beatgrid, Tonart, Cues und Playlists"
+        ))
+        .color(theme::TEXT_DIM),
+    );
+}
+
+/// A label in a box of fixed width (right-aligned, truncated), so values
+/// that change every frame never move the surrounding layout.
+fn fixed_label(ui: &mut egui::Ui, width: f32, text: RichText) -> egui::Response {
+    ui.allocate_ui_with_layout(
+        vec2(width, 20.0),
+        Layout::right_to_left(Align::Center),
+        |ui| {
+            ui.set_min_width(width);
+            ui.set_max_width(width);
+            ui.add(egui::Label::new(text).truncate())
+        },
+    )
+    .inner
+}

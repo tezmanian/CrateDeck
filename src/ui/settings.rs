@@ -1,0 +1,820 @@
+//! Settings window: audio device, MIDI (learn + mappings), keyboard
+//! shortcuts, library/analysis and recording.
+
+use eframe::egui::{self, RichText};
+
+use core_audio::{output, AudioConfig, RecordFormat};
+
+use super::theme;
+use super::timecode_tab::timecode_tab;
+use crate::app::RustDeckApp;
+use crate::config;
+use crate::control::continuous_targets;
+use crate::shortcuts::{default_shortcuts, Action};
+
+const TABS: [&str; 7] = [
+    "Audio",
+    "Timecode",
+    "MIDI",
+    "Tastatur",
+    "Bibliothek",
+    "Aufnahme",
+    "MCP",
+];
+const BUFFER_SIZES: [u32; 7] = [64, 128, 256, 512, 1024, 2048, 4096];
+
+/// Show the settings window if open.
+pub fn settings_window(app: &mut RustDeckApp, ctx: &egui::Context) {
+    if !app.settings.open {
+        return;
+    }
+    let mut open = true;
+    egui::Window::new("Einstellungen")
+        .open(&mut open)
+        .default_size([640.0, 520.0])
+        .resizable(true)
+        .collapsible(false)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                for (i, t) in TABS.iter().enumerate() {
+                    if ui.selectable_label(app.settings.tab == i, *t).clicked() {
+                        app.settings.tab = i;
+                    }
+                }
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().show(ui, |ui| match app.settings.tab {
+                0 => audio_tab(app, ui, ctx),
+                1 => timecode_tab(app, ui),
+                2 => midi_tab(app, ui, ctx),
+                3 => keys_tab(app, ui),
+                4 => library_tab(app, ui, ctx),
+                5 => record_tab(app, ui),
+                _ => mcp_tab(app, ui, ctx),
+            });
+        });
+    if !open {
+        app.settings.open = false;
+        app.settings.capture = None;
+        if !app.demo_mode {
+            app.cfg.save();
+        }
+    }
+}
+
+fn audio_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    if app.settings.audio.is_none() {
+        app.settings.audio = Some(app.cfg.audio.clone());
+    }
+    let mut pending: AudioConfig = app.settings.audio.clone().unwrap_or_default();
+    if app.settings.devices_host.as_ref() != Some(&pending.host) {
+        app.settings.devices = output::list_devices(pending.host.as_deref());
+        app.settings.devices_host = Some(pending.host.clone());
+    }
+    if let Some(o) = app.engine.output() {
+        let m = &app.engine.shared.master;
+        ui.label(
+            RichText::new(format!(
+                "Aktiv: {} / {} – {} Hz, {} Kanäle, Puffer {} Frames ({:.1} ms), Dropouts: {}",
+                o.host,
+                o.device,
+                o.sample_rate,
+                o.channels,
+                m.block_frames.get(),
+                m.block_frames.get() as f32 * 1000.0 / o.sample_rate.max(1) as f32,
+                m.xruns.get()
+            ))
+            .color(if o.is_null() { theme::CUE } else { theme::PLAY }),
+        );
+    }
+    if let Some(e) = &app.engine.last_error {
+        ui.label(RichText::new(format!("Fehler: {e}")).color(theme::RED));
+    }
+    ui.add_space(6.0);
+    egui::Grid::new("audio_grid")
+        .num_columns(2)
+        .spacing([12.0, 8.0])
+        .show(ui, |ui| {
+            ui.label("Treiber");
+            let hosts = output::list_hosts();
+            egui::ComboBox::from_id_salt("host")
+                .width(260.0)
+                .selected_text(pending.host.clone().unwrap_or_else(|| "Standard".into()))
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(pending.host.is_none(), "Standard")
+                        .clicked()
+                    {
+                        pending.host = None;
+                        pending.device = None;
+                    }
+                    for h in hosts {
+                        if ui
+                            .selectable_label(pending.host.as_deref() == Some(h.as_str()), &h)
+                            .clicked()
+                        {
+                            pending.host = Some(h);
+                            pending.device = None;
+                        }
+                    }
+                });
+            ui.end_row();
+
+            ui.label("Gerät");
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("device")
+                    .width(260.0)
+                    .selected_text(
+                        pending
+                            .device
+                            .clone()
+                            .unwrap_or_else(|| "Standardgerät".into()),
+                    )
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(pending.device.is_none(), "Standardgerät")
+                            .clicked()
+                        {
+                            pending.device = None;
+                        }
+                        for d in &app.settings.devices {
+                            let label = if d.is_default {
+                                format!("{} (Standard)", d.name)
+                            } else {
+                                d.name.clone()
+                            };
+                            if ui
+                                .selectable_label(
+                                    pending.device.as_deref() == Some(d.name.as_str()),
+                                    label,
+                                )
+                                .clicked()
+                            {
+                                pending.device = Some(d.name.clone());
+                            }
+                        }
+                    });
+                if ui
+                    .button("↻")
+                    .on_hover_text("Geräteliste aktualisieren")
+                    .clicked()
+                {
+                    app.settings.devices_host = None;
+                }
+            });
+            ui.end_row();
+
+            let dev = app
+                .settings
+                .devices
+                .iter()
+                .find(|d| Some(&d.name) == pending.device.as_ref())
+                .or_else(|| app.settings.devices.iter().find(|d| d.is_default))
+                .cloned();
+            ui.label("Samplerate");
+            let rates = dev
+                .as_ref()
+                .map(|d| d.sample_rates.clone())
+                .unwrap_or_else(|| vec![44_100, 48_000]);
+            egui::ComboBox::from_id_salt("rate")
+                .selected_text(
+                    pending
+                        .sample_rate
+                        .map(|r| format!("{r} Hz"))
+                        .unwrap_or_else(|| "Gerätestandard".into()),
+                )
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(pending.sample_rate.is_none(), "Gerätestandard")
+                        .clicked()
+                    {
+                        pending.sample_rate = None;
+                    }
+                    for r in rates {
+                        if ui
+                            .selectable_label(pending.sample_rate == Some(r), format!("{r} Hz"))
+                            .clicked()
+                        {
+                            pending.sample_rate = Some(r);
+                        }
+                    }
+                });
+            ui.end_row();
+
+            ui.label("Puffergröße");
+            let rate = pending
+                .sample_rate
+                .or(dev.as_ref().map(|d| d.default_rate))
+                .unwrap_or(48_000);
+            let lat = |b: u32| b as f32 * 1000.0 / rate as f32;
+            egui::ComboBox::from_id_salt("buffer")
+                .selected_text(match pending.buffer_frames {
+                    Some(b) => format!("{b} Frames ({:.1} ms)", lat(b)),
+                    None => "Treiberstandard".into(),
+                })
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(pending.buffer_frames.is_none(), "Treiberstandard")
+                        .clicked()
+                    {
+                        pending.buffer_frames = None;
+                    }
+                    for b in BUFFER_SIZES {
+                        let ok = dev
+                            .as_ref()
+                            .and_then(|d| d.buffer_range)
+                            .is_none_or(|(min, max)| b >= min && b <= max);
+                        let label = format!(
+                            "{b} Frames ({:.1} ms){}",
+                            lat(b),
+                            if ok {
+                                ""
+                            } else {
+                                " – evtl. nicht unterstützt"
+                            }
+                        );
+                        if ui
+                            .selectable_label(pending.buffer_frames == Some(b), label)
+                            .clicked()
+                        {
+                            pending.buffer_frames = Some(b);
+                        }
+                    }
+                });
+            ui.end_row();
+
+            let max_ch = dev.as_ref().map(|d| d.max_channels).unwrap_or(2) as u32;
+            let pair_label = |c: u32| format!("Kanal {}/{}", c + 1, c + 2);
+            ui.label("Master-Ausgang");
+            egui::ComboBox::from_id_salt("master_ch")
+                .selected_text(pair_label(pending.master_channel))
+                .show_ui(ui, |ui| {
+                    let mut c = 0;
+                    while c + 1 < max_ch.max(2) {
+                        if ui
+                            .selectable_label(pending.master_channel == c, pair_label(c))
+                            .clicked()
+                        {
+                            pending.master_channel = c;
+                        }
+                        c += 2;
+                    }
+                });
+            ui.end_row();
+
+            ui.label("Kopfhörer-Ausgang");
+            egui::ComboBox::from_id_salt("cue_ch")
+                .selected_text(
+                    pending
+                        .cue_channel
+                        .map(pair_label)
+                        .unwrap_or_else(|| "keiner".into()),
+                )
+                .show_ui(ui, |ui| {
+                    if ui
+                        .selectable_label(pending.cue_channel.is_none(), "keiner")
+                        .clicked()
+                    {
+                        pending.cue_channel = None;
+                    }
+                    let mut c = 0;
+                    while c + 1 < max_ch {
+                        if c != pending.master_channel
+                            && ui
+                                .selectable_label(pending.cue_channel == Some(c), pair_label(c))
+                                .clicked()
+                        {
+                            pending.cue_channel = Some(c);
+                        }
+                        c += 2;
+                    }
+                });
+            ui.end_row();
+
+            ui.label("");
+            ui.checkbox(
+                &mut pending.cue_split,
+                "Split-Modus für Stereo-Geräte (links Kopfhörer mono, rechts Master mono)",
+            );
+            ui.end_row();
+        });
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        if ui.button(RichText::new("Übernehmen").strong()).clicked() {
+            app.cfg.audio = pending.clone();
+            let r = app.engine.restart(&app.cfg.audio, app.demo_mode);
+            app.reload_decks_after_restart(ctx);
+            match r {
+                Ok(()) => app.set_status("Audioeinstellungen übernommen", false),
+                Err(e) => app.set_status(
+                    format!("Audiogerät konnte nicht geöffnet werden: {e}"),
+                    true,
+                ),
+            }
+            if !app.demo_mode {
+                app.cfg.save();
+            }
+        }
+        if ui.button("Zurücksetzen").clicked() {
+            pending = app.cfg.audio.clone();
+        }
+    });
+    ui.add_space(8.0);
+    ui.label(RichText::new("Tipp: Kleinere Puffer senken die Latenz (Ziel < 10 ms). Treten Dropouts auf, Puffer vergrößern.").color(theme::TEXT_DIM));
+    if cfg!(target_os = "windows") && !output::list_hosts().iter().any(|h| h == "ASIO") {
+        ui.label(
+            RichText::new(
+                "ASIO ist in diesem Build nicht aktiviert – siehe README (Feature „asio“).",
+            )
+            .color(theme::TEXT_DIM),
+        );
+    }
+    ui.add_space(6.0);
+    ui.label(RichText::new("AirPlay / Sonos").strong());
+    ui.label(
+        RichText::new(if cfg!(target_os = "macos") {
+            "AirPlay-Lautsprecher (auch Sonos) in den macOS-Systemeinstellungen → Ton als Ausgabe wählen und hier „Standardgerät“ verwenden. Achtung: AirPlay hat ca. 2 s Verzögerung – zum Mixen den Kopfhörer an einem lokalen Ausgang nutzen."
+        } else {
+            "AirPlay-Lautsprecher (auch Sonos) lassen sich über ein virtuelles AirPlay-Audiogerät (z. B. TuneBlade oder Airfoil) als Ausgang wählen. Achtung: AirPlay hat ca. 2 s Verzögerung – zum Mixen den Kopfhörer an einem lokalen Ausgang nutzen."
+        })
+        .color(theme::TEXT_DIM),
+    );
+    app.settings.audio = Some(pending);
+}
+
+fn midi_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    if app.settings.midi_ports.is_empty() {
+        app.settings.midi_ports = midi::list_inputs();
+    }
+    ui.horizontal(|ui| {
+        ui.label("Controller:");
+        let current = app.midi.conn.as_ref().map(|c| c.name.clone());
+        egui::ComboBox::from_id_salt("midi_port")
+            .width(280.0)
+            .selected_text(current.clone().unwrap_or_else(|| "nicht verbunden".into()))
+            .show_ui(ui, |ui| {
+                for p in app.settings.midi_ports.clone() {
+                    if ui
+                        .selectable_label(current.as_deref() == Some(p.as_str()), &p)
+                        .clicked()
+                    {
+                        app.connect_midi(&p, ctx);
+                    }
+                }
+            });
+        if ui.button("↻").on_hover_text("Ports neu suchen").clicked() {
+            app.settings.midi_ports = midi::list_inputs();
+        }
+        if app.midi.conn.is_some() && ui.button("Trennen").clicked() {
+            app.midi.conn = None;
+            app.cfg.midi_device = None;
+        }
+    });
+    if app.settings.midi_ports.is_empty() {
+        ui.label(RichText::new("Keine MIDI-Eingänge gefunden.").color(theme::TEXT_DIM));
+    }
+    let last = app.midi.last.lock().ok().and_then(|l| l.clone());
+    ui.label(
+        RichText::new(format!(
+            "Zuletzt empfangen: {}",
+            last.unwrap_or_else(|| "—".into())
+        ))
+        .color(theme::TEXT_DIM),
+    );
+    let learning = app.midi.learn.lock().ok().and_then(|l| l.clone());
+    if let Some((t, _)) = &learning {
+        ui.label(
+            RichText::new(format!(
+                "MIDI-Learn aktiv für „{t}“ – jetzt Regler/Taste am Controller bewegen …"
+            ))
+            .color(theme::CUE)
+            .strong(),
+        );
+    }
+    ui.horizontal(|ui| {
+        if ui
+            .button("Standard-Mapping laden")
+            .on_hover_text("Generisches 2-Deck-Layout als Ausgangspunkt")
+            .clicked()
+        {
+            if let Ok(mut m) = app.midi.mapping.lock() {
+                *m = midi::Mapping::generic_two_deck();
+            }
+        }
+        if ui.button("Mapping speichern").clicked() {
+            app.save_mapping();
+        }
+        if ui.button("Mapping laden …").clicked() {
+            if let Some(f) = rfd::FileDialog::new()
+                .add_filter("MIDI-Mapping", &["toml"])
+                .pick_file()
+            {
+                match midi::Mapping::load(&f) {
+                    Ok(m) => {
+                        if let Ok(mut cur) = app.midi.mapping.lock() {
+                            *cur = m;
+                        }
+                        app.set_status("MIDI-Mapping geladen", false);
+                    }
+                    Err(e) => app.set_status(format!("MIDI-Mapping: {e}"), true),
+                }
+            }
+        }
+        if ui.button("Exportieren …").clicked() {
+            if let Some(f) = rfd::FileDialog::new()
+                .set_file_name("mapping.toml")
+                .save_file()
+            {
+                if let Ok(m) = app.midi.mapping.lock() {
+                    let _ = m.save(&f);
+                }
+            }
+        }
+    });
+    ui.separator();
+    let mut targets: Vec<(String, String, midi::ControlMode)> = Action::all()
+        .into_iter()
+        .map(|a| (a.id(), a.label(), midi::ControlMode::Button))
+        .collect();
+    for (id, label) in continuous_targets() {
+        let mode = if id.ends_with(".jog") {
+            midi::ControlMode::Relative
+        } else {
+            midi::ControlMode::Absolute
+        };
+        targets.push((id, label, mode));
+    }
+    let mapping = app
+        .midi
+        .mapping
+        .lock()
+        .map(|m| m.clone())
+        .unwrap_or_default();
+    egui::Grid::new("midi_grid")
+        .striped(true)
+        .num_columns(3)
+        .show(ui, |ui| {
+            for (id, label, mode) in targets {
+                ui.label(label);
+                let b = mapping
+                    .binding_for(&id)
+                    .map(|b| b.key.to_string())
+                    .unwrap_or_else(|| "—".into());
+                ui.label(RichText::new(b).monospace().color(theme::CUE));
+                ui.horizontal(|ui| {
+                    let is_learning = learning.as_ref().is_some_and(|(t, _)| t == &id);
+                    if ui.selectable_label(is_learning, "Lernen").clicked() {
+                        if let Ok(mut l) = app.midi.learn.lock() {
+                            *l = if is_learning {
+                                None
+                            } else {
+                                Some((id.clone(), mode))
+                            };
+                        }
+                    }
+                    if ui
+                        .small_button("✕")
+                        .on_hover_text("Zuordnung löschen")
+                        .clicked()
+                    {
+                        if let Ok(mut m) = app.midi.mapping.lock() {
+                            m.forget(&id);
+                        }
+                    }
+                });
+                ui.end_row();
+            }
+        });
+}
+
+fn keys_tab(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+    ui.label(
+        RichText::new("Auf „Ändern“ klicken und die neue Taste drücken (Esc bricht ab).")
+            .color(theme::TEXT_DIM),
+    );
+    if ui.button("Standard wiederherstellen").clicked() {
+        app.cfg.shortcuts = default_shortcuts();
+        app.rebuild_keymap();
+    }
+    ui.separator();
+    egui::Grid::new("keys_grid")
+        .striped(true)
+        .num_columns(3)
+        .show(ui, |ui| {
+            for a in Action::all() {
+                let id = a.id();
+                ui.label(a.label());
+                let k = app
+                    .cfg
+                    .shortcuts
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| "—".into());
+                let capturing = app.settings.capture.as_deref() == Some(id.as_str());
+                ui.label(
+                    RichText::new(if capturing {
+                        "Taste drücken …".to_string()
+                    } else {
+                        k
+                    })
+                    .monospace()
+                    .color(theme::CUE),
+                );
+                ui.horizontal(|ui| {
+                    if ui.button("Ändern").clicked() {
+                        app.settings.capture = Some(id.clone());
+                    }
+                    if ui
+                        .small_button("✕")
+                        .on_hover_text("Kürzel entfernen")
+                        .clicked()
+                    {
+                        app.cfg.shortcuts.remove(&id);
+                        app.rebuild_keymap();
+                    }
+                });
+                ui.end_row();
+            }
+        });
+}
+
+fn library_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    ui.label(RichText::new("Unterstützte Importformate").strong());
+    super::formats_info(ui);
+    ui.separator();
+    ui.label(RichText::new("Importierte Ordner").strong());
+    if app.library.folders.is_empty() {
+        ui.label(RichText::new("noch keine").color(theme::TEXT_DIM));
+    }
+    for f in app.library.folders.clone() {
+        ui.label(f.display().to_string());
+    }
+    ui.horizontal(|ui| {
+        if ui.button("Ordner hinzufügen …").clicked() {
+            super::import_folder_dialog(app, ctx);
+        }
+        if ui.button("Rekordbox-XML / Traktor-NML …").clicked() {
+            super::import_external_dialog(app, ctx);
+        }
+        if ui.button("Demo-Tracks erzeugen").clicked() {
+            super::create_demo_tracks(app, ctx);
+        }
+    });
+    if ui
+        .checkbox(
+            &mut app.cfg.watch_folders,
+            "Ordner auf neue Dateien überwachen",
+        )
+        .changed()
+    {
+        app.restart_watcher(ctx);
+    }
+    ui.separator();
+    ui.label(RichText::new("Analyse").strong());
+    ui.horizontal(|ui| {
+        ui.label("BPM-Bereich:");
+        for (min, label) in [
+            (68.0, "68–136"),
+            (75.0, "75–150"),
+            (88.0, "88–176"),
+            (100.0, "100–200"),
+        ] {
+            if ui
+                .selectable_label((app.cfg.bpm_min - min).abs() < 0.1, label)
+                .clicked()
+            {
+                app.cfg.bpm_min = min;
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        if ui.button("Nicht analysierte Tracks analysieren").clicked() {
+            app.queue_unanalyzed(ctx);
+        }
+        if ui.button("Alle neu analysieren").clicked() {
+            app.reanalyze_all(ctx);
+        }
+    });
+    ui.label(RichText::new(format!("Ausstehend: {}", app.analyzer.pending)).color(theme::TEXT_DIM));
+    ui.separator();
+    ui.label(RichText::new("Decks").strong());
+    ui.horizontal(|ui| {
+        ui.label("Standard-Pitchbereich:");
+        for (r, l) in [(0.08f32, "±8 %"), (0.16, "±16 %"), (0.5, "±50 %")] {
+            if ui
+                .selectable_label((app.cfg.pitch_range - r).abs() < 1e-4, l)
+                .clicked()
+            {
+                app.cfg.pitch_range = r;
+                for deck in &app.engine.shared.decks {
+                    deck.pitch_range.set(r);
+                }
+            }
+        }
+    });
+    ui.checkbox(&mut app.cfg.keylock_default, "Keylock standardmäßig an");
+    ui.checkbox(
+        &mut app.cfg.auto_stems,
+        "Stems (Vocals, Drums, Bass, Melodie) nach dem Laden automatisch trennen",
+    )
+    .on_hover_text(
+        "Läuft im Hintergrund, benötigt etwa das 1,5-Fache des Track-Speichers zusätzlich",
+    );
+    stems_settings(app, ui);
+    ui.separator();
+    ui.label(RichText::new("Ansicht").strong());
+    super::wave_style::style_picker(ui, &mut app.cfg.waveform_style);
+    ui.label(
+        RichText::new(format!(
+            "Datenbank: {}",
+            config::data_dir().join("library.redb").display()
+        ))
+        .color(theme::TEXT_DIM),
+    );
+}
+
+fn record_tab(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.label("Format:");
+        for (f, l) in [
+            (RecordFormat::Wav, "WAV (24 Bit)"),
+            (RecordFormat::Flac, "FLAC (24 Bit)"),
+        ] {
+            if ui.selectable_label(app.cfg.record_format == f, l).clicked() {
+                app.cfg.record_format = f;
+            }
+        }
+    });
+    let dir = app
+        .cfg
+        .record_dir
+        .clone()
+        .unwrap_or_else(config::default_record_dir);
+    ui.horizontal(|ui| {
+        ui.label(format!("Ordner: {}", dir.display()));
+        if ui.button("Ändern …").clicked() {
+            if let Some(d) = rfd::FileDialog::new().set_directory(&dir).pick_folder() {
+                app.cfg.record_dir = Some(d);
+            }
+        }
+    });
+    let info = app.engine.recorder().info();
+    if let Some(c) = info.current {
+        ui.label(RichText::new(format!("Aufnahme läuft: {}", c.display())).color(theme::RED));
+    }
+    if let Some(l) = info.last_file {
+        ui.label(format!("Letzte Aufnahme: {}", l.display()));
+    }
+    if let Some(e) = info.error {
+        ui.label(RichText::new(format!("Fehler: {e}")).color(theme::RED));
+    }
+    let label = if app.engine.recorder().is_recording() {
+        "Aufnahme stoppen"
+    } else {
+        "Aufnahme starten"
+    };
+    if ui.button(label).clicked() {
+        app.toggle_recording();
+    }
+}
+
+fn mcp_tab(app: &mut RustDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    ui.label(
+        RichText::new(
+            "Der MCP-Server erlaubt KI-Assistenten (z. B. Claude), RustDeck zu bedienen: \
+             Bibliothek durchsuchen, Tracks laden, Play/Sync/Hot Cues/Loops, Mixer, Effekte, \
+             Aufnahme und harmonisch passende Tracks vorschlagen. Er ist nur auf diesem \
+             Rechner erreichbar (127.0.0.1).",
+        )
+        .color(theme::TEXT_DIM),
+    );
+    ui.add_space(6.0);
+    let mut changed = false;
+    changed |= ui
+        .checkbox(&mut app.cfg.mcp_enabled, "MCP-Server aktivieren")
+        .changed();
+    ui.horizontal(|ui| {
+        ui.label("Port:");
+        let mut port = app.cfg.mcp_port as u32;
+        if ui
+            .add(egui::DragValue::new(&mut port).range(1024..=65535))
+            .changed()
+        {
+            app.cfg.mcp_port = port as u16;
+        }
+        if ui.button("Übernehmen").clicked() {
+            changed = true;
+        }
+    });
+    if changed {
+        app.restart_mcp(ctx);
+        if !app.demo_mode {
+            app.cfg.save();
+        }
+    }
+    match (&app.mcp, &app.mcp_error) {
+        (Some(s), _) => {
+            ui.label(
+                RichText::new(format!("● Läuft: http://127.0.0.1:{}/mcp", s.port))
+                    .color(theme::PLAY),
+            );
+        }
+        (None, Some(e)) => {
+            ui.label(RichText::new(format!("Fehler: {e}")).color(theme::RED));
+        }
+        _ => {
+            ui.label(RichText::new("Aus").color(theme::TEXT_DIM));
+        }
+    }
+    ui.separator();
+    let port = app.cfg.mcp_port;
+    let url = format!("http://127.0.0.1:{port}/mcp");
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "rustdeck".into());
+    ui.label(RichText::new("Einrichtung").strong());
+    ui.label("Claude Code (Terminal):");
+    let cmd = format!("claude mcp add --transport http rustdeck {url}");
+    copy_row(ui, &cmd);
+    ui.label("Andere Clients mit HTTP-Unterstützung: Adresse");
+    copy_row(ui, &url);
+    ui.label("Clients, die ein Programm starten (z. B. Claude Desktop) – Eintrag in der MCP-Konfiguration:");
+    let json = format!(
+        "{{\n  \"mcpServers\": {{\n    \"rustdeck\": {{\n      \"command\": {},\n      \"args\": [\"--mcp-stdio\", \"--port\", \"{port}\"]\n    }}\n  }}\n}}",
+        serde_json::to_string(&exe).unwrap_or_default()
+    );
+    copy_row(ui, &json);
+    ui.label(
+        RichText::new("RustDeck muss dabei laufen und der Server aktiviert sein.")
+            .color(theme::TEXT_DIM),
+    );
+}
+
+/// Copyable code box that follows the window width without making the
+/// window grow: the button is laid out first (right-to-left), then the text
+/// box takes exactly the remaining width – never more than is available.
+fn copy_row(ui: &mut egui::Ui, text: &str) {
+    let rows = text.lines().count().max(1);
+    let height = rows as f32 * 18.0 + 8.0;
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), height),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            if ui.button("Kopieren").clicked() {
+                ui.ctx().copy_text(text.to_string());
+            }
+            let mut t = text.to_string();
+            ui.add(
+                egui::TextEdit::multiline(&mut t)
+                    .code_editor()
+                    .desired_rows(rows)
+                    .desired_width(ui.available_width().max(120.0)),
+            );
+        },
+    );
+}
+
+fn stems_settings(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+    super::models_tab::ai_model_settings(app, ui);
+    ui.checkbox(
+        &mut app.cfg.save_stems,
+        "Getrennte Stems speichern (beim nächsten Laden sofort da)",
+    );
+    ui.horizontal(|ui| {
+        if ui
+            .button("Stems für die ganze Sammlung vorberechnen")
+            .on_hover_text("Läuft nacheinander im Hintergrund, Track für Track")
+            .clicked()
+        {
+            let tracks: Vec<library::Track> = app
+                .library
+                .tracks()
+                .iter()
+                .filter(|t| !t.stems_cached)
+                .cloned()
+                .collect();
+            app.set_status(
+                format!("Stems für {} Tracks werden berechnet", tracks.len()),
+                false,
+            );
+            app.stem_batch.queue(tracks, app.stem_model());
+        }
+        if app.stem_batch.pending() > 0 && ui.button("Abbrechen").clicked() {
+            app.stem_batch.cancel();
+        }
+    });
+    let cached = app
+        .library
+        .tracks()
+        .iter()
+        .filter(|t| t.stems_cached)
+        .count();
+    ui.label(
+        RichText::new(format!(
+            "Gespeicherte Stems: {cached} Tracks, {:.1} GB in {}",
+            crate::stems_cache::size_bytes() as f64 / 1e9,
+            crate::stems_cache::root().display()
+        ))
+        .color(theme::TEXT_DIM),
+    );
+}

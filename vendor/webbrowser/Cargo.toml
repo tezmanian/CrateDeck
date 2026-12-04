@@ -1,0 +1,9 @@
+[package]
+name = "webbrowser"
+version = "1.0.5"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Minimal stand-in for the `webbrowser` crate used by egui-winit (opens links with the system handler). It avoids linking shlwapi, which the self-contained MinGW toolchain does not ship."
+publish = false
+
+[dependencies]

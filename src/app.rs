@@ -1,0 +1,1458 @@
+//! The application: owns the engine, the library and all GUI state, and
+//! glues workers, keyboard, MIDI and the views together.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use core_audio::{Command, Engine, TrackBuffer, HOT_CUES, NUM_DECKS};
+use crossbeam_channel::{Receiver, Sender};
+use eframe::egui::{self, Key};
+use library::{Library, ListKind, SortColumn, Source, Track, TrackId};
+
+use crate::config::{self, AppConfig};
+use crate::control::{ControlState, Ctl};
+use crate::shortcuts::{Action, DeckAction, KeyCombo};
+use crate::ui;
+use crate::workers::{self, Analyzer, LoadRequest, LoadedTrack, WorkerMsg};
+
+/// Per-deck GUI state.
+#[derive(Default)]
+pub struct DeckUi {
+    /// Track on the deck.
+    pub loaded: Option<LoadedTrack>,
+    /// Title of a track being decoded.
+    pub loading: Option<String>,
+    gen: u64,
+    saved_cues: Option<(f64, [f64; HOT_CUES])>,
+    play_secs: f64,
+    recorded: bool,
+    /// Smoothed meter values (L/R).
+    pub meter: [f32; 2],
+    /// Cue button held with the mouse.
+    pub cue_mouse: bool,
+    /// Bend buttons held with the mouse (down, up).
+    pub bend_mouse: [bool; 2],
+    /// Smoothed play position for display (seconds).
+    pub disp_pos: f64,
+    /// Stem separation progress (0..1) while running.
+    pub stem_progress: Option<f32>,
+    /// Where the current stems came from ("DSP, live", "… gespeichert").
+    pub stem_source: Option<String>,
+    /// Cancels the running stem separation of this deck.
+    pub stem_cancel: Arc<std::sync::atomic::AtomicBool>,
+    /// Phase-locked display clock of this deck.
+    pub playhead: crate::playhead::Playhead,
+}
+
+/// Library browser state.
+pub struct BrowserState {
+    /// Shown source.
+    pub source: Source,
+    /// Search text.
+    pub query: String,
+    /// Sort column.
+    pub sort: SortColumn,
+    /// Ascending?
+    pub ascending: bool,
+    /// Current result.
+    pub view: Vec<TrackId>,
+    view_key: Option<(Source, String, SortColumn, bool)>,
+    view_rev: u64,
+    last_refresh: Option<Instant>,
+    /// Selected track.
+    pub selected: Option<TrackId>,
+    /// Scroll the table to the selection.
+    pub scroll_to_selected: bool,
+    /// Request keyboard focus for the search field.
+    pub focus_search: bool,
+    /// List being renamed.
+    pub renaming: Option<(u64, String)>,
+}
+
+impl Default for BrowserState {
+    fn default() -> Self {
+        Self {
+            source: Source::Collection,
+            query: String::new(),
+            sort: SortColumn::Artist,
+            ascending: true,
+            view: Vec::new(),
+            view_key: None,
+            view_rev: 0,
+            last_refresh: None,
+            selected: None,
+            scroll_to_selected: false,
+            focus_search: false,
+            renaming: None,
+        }
+    }
+}
+
+/// Settings window state.
+#[derive(Default)]
+pub struct SettingsState {
+    /// Window open?
+    pub open: bool,
+    /// Selected tab.
+    pub tab: usize,
+    /// Pending audio settings (applied with a button).
+    pub audio: Option<core_audio::AudioConfig>,
+    /// Cached device list for the selected host.
+    pub devices: Vec<core_audio::DeviceInfo>,
+    /// Host the device list belongs to.
+    pub devices_host: Option<Option<String>>,
+    /// Action waiting for a key press.
+    pub capture: Option<String>,
+    /// Cached MIDI port list.
+    pub midi_ports: Vec<String>,
+    /// Cached timecode input devices.
+    pub tc_devices: Vec<core_audio::DeviceInfo>,
+    /// Host the timecode device list belongs to.
+    pub tc_host: Option<Option<String>>,
+}
+
+/// MIDI connection and mapping.
+pub struct MidiState {
+    /// Open input.
+    pub conn: Option<midi::InputConnection>,
+    /// Active mapping (shared with the MIDI thread).
+    pub mapping: Arc<Mutex<midi::Mapping>>,
+    /// Target waiting for MIDI learn.
+    pub learn: Arc<Mutex<Option<(String, midi::ControlMode)>>>,
+    /// Last received control (for display).
+    pub last: Arc<Mutex<Option<String>>>,
+    ui_tx: Sender<MidiUi>,
+    ui_rx: Receiver<MidiUi>,
+}
+
+/// Messages from the MIDI thread to the GUI.
+pub enum MidiUi {
+    /// Perform a GUI action.
+    Action(Action),
+    /// A control was learned.
+    Learned(String, midi::MidiKey),
+}
+
+struct Screenshot {
+    path: PathBuf,
+    frames: u32,
+    requested: bool,
+}
+
+/// The RustDeck application.
+pub struct RustDeckApp {
+    /// Settings.
+    pub cfg: AppConfig,
+    /// Audio engine.
+    pub engine: Engine,
+    /// Control layer.
+    pub ctl: Ctl,
+    /// Music library.
+    pub library: Library,
+    /// Worker channel (sender).
+    pub tx: Sender<WorkerMsg>,
+    rx: Receiver<WorkerMsg>,
+    /// Background analysis.
+    pub analyzer: Analyzer,
+    /// Deck GUI state.
+    pub decks: [DeckUi; NUM_DECKS],
+    /// Library browser.
+    pub browser: BrowserState,
+    /// Settings window.
+    pub settings: SettingsState,
+    /// MIDI.
+    pub midi: MidiState,
+    watcher: Option<notify::RecommendedWatcher>,
+    /// Status line message.
+    pub status: Option<(String, Instant, bool)>,
+    /// Folder import progress.
+    pub import_progress: Option<(usize, usize)>,
+    /// Smoothed master meter.
+    pub master_meter: [f32; 2],
+    /// Smoothed headphone meter.
+    pub cue_meter: f32,
+    screenshot: Option<Screenshot>,
+    keymap: Vec<(KeyCombo, Action)>,
+    held: HashSet<Key>,
+    last_frame: Instant,
+    frame_clock: crate::playhead::FrameClock,
+    /// (frame interval, update cost) samples, recorded in screenshot mode.
+    frame_stats: Vec<(f64, f64)>,
+    /// Running in demo/screenshot mode (no persistence).
+    pub demo_mode: bool,
+    /// Hot cue colours per deck (from the library).
+    pub hot_colors: [[egui::Color32; HOT_CUES]; NUM_DECKS],
+    /// Is the about window open?
+    pub about_open: bool,
+    /// Running MCP server.
+    pub mcp: Option<crate::mcp::McpServer>,
+    mcp_rx: Option<crossbeam_channel::Receiver<crate::mcp::ToolCall>>,
+    /// Last MCP start error.
+    pub mcp_error: Option<String>,
+    /// Last timecode input error.
+    pub timecode_error: Option<String>,
+    /// Running model downloads.
+    pub model_downloads:
+        std::collections::HashMap<&'static str, Arc<crate::ai_stems::DownloadState>>,
+    /// Background stem pre-computation.
+    pub stem_batch: workers::StemBatch,
+}
+
+impl RustDeckApp {
+    /// Create the app. `screenshot` switches to a deterministic demo setup.
+    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>) -> Self {
+        let demo_mode = screenshot.is_some();
+        let cfg = if demo_mode {
+            AppConfig::default()
+        } else {
+            AppConfig::load()
+        };
+        ui::theme::apply(&cc.egui_ctx);
+        cc.egui_ctx.set_zoom_factor(cfg.ui_zoom.clamp(0.6, 2.0));
+        let engine = Engine::start(&cfg.audio, demo_mode);
+        let ctl = Ctl {
+            engine: engine.controller(),
+            state: Arc::new(ControlState::default()),
+        };
+        let (tx, rx) = workers::channel();
+        let stem_batch = workers::StemBatch::new(tx.clone(), cc.egui_ctx.clone());
+        let mut status = None;
+        let library = if demo_mode {
+            Library::in_memory()
+        } else {
+            match Library::open(&config::data_dir().join("library.redb")) {
+                Ok(l) => l,
+                Err(e) => {
+                    tracing::error!("Bibliothek konnte nicht geöffnet werden: {e}");
+                    status = Some((
+                        format!("Bibliothek nicht verfügbar: {e}"),
+                        Instant::now(),
+                        true,
+                    ));
+                    Library::in_memory()
+                }
+            }
+        };
+        let (ui_tx, ui_rx) = crossbeam_channel::unbounded();
+        let mapping = if demo_mode {
+            midi::Mapping::generic_two_deck()
+        } else {
+            midi::Mapping::load(&config::config_dir().join("midi").join("mapping.toml"))
+                .unwrap_or_else(|_| midi::Mapping::generic_two_deck())
+        };
+        let mut app = Self {
+            analyzer: Analyzer::new(tx.clone()),
+            cfg,
+            engine,
+            ctl,
+            library,
+            tx,
+            rx,
+            decks: Default::default(),
+            browser: BrowserState::default(),
+            settings: SettingsState::default(),
+            midi: MidiState {
+                conn: None,
+                mapping: Arc::new(Mutex::new(mapping)),
+                learn: Arc::new(Mutex::new(None)),
+                last: Arc::new(Mutex::new(None)),
+                ui_tx,
+                ui_rx,
+            },
+            watcher: None,
+            status,
+            import_progress: None,
+            master_meter: [0.0; 2],
+            cue_meter: 0.0,
+            screenshot: screenshot.map(|path| Screenshot {
+                path,
+                frames: 0,
+                requested: false,
+            }),
+            keymap: Vec::new(),
+            held: HashSet::new(),
+            last_frame: Instant::now(),
+            frame_clock: Default::default(),
+            frame_stats: Vec::new(),
+            demo_mode,
+            hot_colors: [library::HOT_CUE_COLORS.map(ui::theme::rgb); NUM_DECKS],
+            about_open: false,
+            mcp: None,
+            mcp_rx: None,
+            mcp_error: None,
+            timecode_error: None,
+            stem_batch,
+            model_downloads: Default::default(),
+        };
+        app.apply_mixer_settings();
+        app.rebuild_keymap();
+        if let Some(e) = app.engine.last_error.clone() {
+            app.set_status(
+                format!("Audioausgabe nicht verfügbar ({e}) – Einstellungen prüfen"),
+                true,
+            );
+        }
+        if demo_mode {
+            app.setup_demo(&cc.egui_ctx);
+            app.restart_mcp(&cc.egui_ctx);
+            if !app.demo_mode {
+                app.restart_timecode();
+            }
+        } else {
+            if let Some(dev) = app.cfg.midi_device.clone() {
+                app.connect_midi(&dev, &cc.egui_ctx);
+            }
+            app.restart_watcher(&cc.egui_ctx);
+            app.restart_mcp(&cc.egui_ctx);
+            if !app.demo_mode {
+                app.restart_timecode();
+            }
+            app.queue_unanalyzed(&cc.egui_ctx);
+        }
+        app
+    }
+
+    fn apply_mixer_settings(&self) {
+        let sh = &self.engine.shared;
+        sh.mixer.quantize.set(self.cfg.quantize);
+        sh.mixer.xfader_curve.set(self.cfg.crossfader_curve);
+        for deck in &sh.decks {
+            deck.pitch_range.set(self.cfg.pitch_range);
+            deck.keylock.set(self.cfg.keylock_default);
+        }
+    }
+
+    /// Rebuild the key → action table from the settings.
+    pub fn rebuild_keymap(&mut self) {
+        self.keymap = self
+            .cfg
+            .shortcuts
+            .iter()
+            .filter_map(|(id, k)| Some((KeyCombo::parse(k)?, Action::from_id(id)?)))
+            .collect();
+    }
+
+    /// Show a status message.
+    pub fn set_status(&mut self, msg: impl Into<String>, error: bool) {
+        let m = msg.into();
+        if error {
+            tracing::warn!("{m}");
+        } else {
+            tracing::info!("{m}");
+        }
+        self.status = Some((m, Instant::now(), error));
+    }
+
+    fn bpm_options(&self) -> analysis::BpmOptions {
+        analysis::BpmOptions {
+            min_bpm: self.cfg.bpm_min,
+            ..Default::default()
+        }
+    }
+
+    /// Queue analysis for all tracks that were never analysed.
+    pub fn queue_unanalyzed(&mut self, ctx: &egui::Context) {
+        let opts = self.bpm_options();
+        let todo: Vec<(TrackId, PathBuf)> = self
+            .library
+            .tracks()
+            .iter()
+            .filter(|t| !t.analyzed)
+            .map(|t| (t.id, t.path.clone()))
+            .collect();
+        for (id, p) in todo {
+            self.analyzer.queue(id, p, opts, ctx);
+        }
+    }
+
+    /// Re-analyse the whole collection.
+    pub fn reanalyze_all(&mut self, ctx: &egui::Context) {
+        let opts = self.bpm_options();
+        let all: Vec<(TrackId, PathBuf)> = self
+            .library
+            .tracks()
+            .iter()
+            .map(|t| (t.id, t.path.clone()))
+            .collect();
+        for (id, p) in all {
+            self.analyzer.queue(id, p, opts, ctx);
+        }
+    }
+
+    /// (Re)start the folder watcher.
+    pub fn restart_watcher(&mut self, ctx: &egui::Context) {
+        self.watcher = None;
+        if self.cfg.watch_folders && !self.library.folders.is_empty() {
+            self.watcher =
+                workers::watch_folders(&self.library.folders, self.tx.clone(), ctx.clone());
+        }
+    }
+
+    // ----- loading ----------------------------------------------------------
+
+    /// Load a library track onto a deck.
+    pub fn load_track(&mut self, deck: usize, id: TrackId, ctx: &egui::Context) {
+        if deck >= NUM_DECKS {
+            return;
+        }
+        if self.engine.shared.deck_status[deck].playing.get() {
+            self.set_status(
+                format!(
+                    "Deck {} spielt gerade – erst stoppen, dann laden",
+                    crate::shortcuts::deck_letter(deck)
+                ),
+                true,
+            );
+            return;
+        }
+        let Some(track) = self.library.get(id).cloned() else {
+            return;
+        };
+        if !track.path.is_file() {
+            self.set_status(
+                format!("Datei nicht gefunden: {}", track.path.display()),
+                true,
+            );
+            return;
+        }
+        let d = &mut self.decks[deck];
+        d.gen += 1;
+        d.loading = Some(track.display_name());
+        // A running stem separation for the previous track is cancelled.
+        d.stem_cancel
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        d.stem_cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        d.stem_progress = None;
+        d.stem_source = None;
+        let stems = self.cfg.auto_stems.then(|| d.stem_cancel.clone());
+        self.hot_colors[deck] = std::array::from_fn(|i| {
+            ui::theme::rgb(
+                track.hot_cues[i]
+                    .as_ref()
+                    .map(|h| h.color)
+                    .unwrap_or(library::HOT_CUE_COLORS[i]),
+            )
+        });
+        workers::spawn_load(
+            LoadRequest {
+                deck,
+                gen: d.gen,
+                analyze: !track.analyzed,
+                track,
+                sample_rate: self.engine.sample_rate(),
+                bpm: self.bpm_options(),
+                stems,
+                save_stems: self.cfg.save_stems,
+                ai_model: self.stem_model().filter(|_| self.cfg.stem_model_live),
+            },
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    /// Load a file from disk (drag & drop from the file manager).
+    pub fn load_file(&mut self, deck: usize, path: &std::path::Path, ctx: &egui::Context) {
+        match self.library.add_file(path) {
+            Ok(id) => {
+                self.load_track(deck, id, ctx);
+                self.browser.view_key = None;
+            }
+            Err(e) => self.set_status(format!("Datei konnte nicht übernommen werden: {e}"), true),
+        }
+    }
+
+    fn send_load(&mut self, deck: usize, info: &LoadedTrack, start_at: Option<f64>, play: bool) {
+        let t = self.library.get(info.id);
+        let cue = t.map(|t| t.cue_point).unwrap_or(info.grid_offset);
+        let hot = t.map(|t| t.hot_cue_positions()).unwrap_or([None; HOT_CUES]);
+        self.engine.send(Command::Load {
+            deck,
+            track: info.buffer.clone(),
+            bpm: info.bpm,
+            grid_offset: info.grid_offset,
+            cue_point: cue,
+            hot_cues: hot,
+            start_at: start_at.unwrap_or(cue),
+            play,
+        });
+        let st = &self.engine.shared.deck_status[deck];
+        st.track_id.set(info.id);
+        let d = &mut self.decks[deck];
+        d.saved_cues = Some((cue, hot.map(|h| h.unwrap_or(-1.0))));
+    }
+
+    /// Re-send the loaded tracks after the audio stream was rebuilt.
+    pub fn reload_decks_after_restart(&mut self, ctx: &egui::Context) {
+        let sr = self.engine.sample_rate();
+        for d in 0..NUM_DECKS {
+            let Some(info) = self.decks[d].loaded.clone() else {
+                continue;
+            };
+            if info.buffer.sample_rate == sr {
+                self.send_load(d, &info, None, false);
+            } else if info.id != 0 {
+                self.decks[d].loaded = None;
+                self.load_track(d, info.id, ctx);
+            }
+        }
+        self.apply_mixer_settings();
+        if !self.demo_mode && self.cfg.timecode.enabled {
+            self.restart_timecode();
+        }
+    }
+
+    // ----- worker messages --------------------------------------------------
+
+    fn drain_workers(&mut self, ctx: &egui::Context) {
+        while let Ok(msg) = self.rx.try_recv() {
+            match msg {
+                WorkerMsg::Loaded { deck, gen, info } => {
+                    if self.decks[deck].gen != gen {
+                        continue;
+                    }
+                    let info = *info;
+                    self.send_load(deck, &info, None, false);
+                    let d = &mut self.decks[deck];
+                    d.loading = None;
+                    d.play_secs = 0.0;
+                    d.recorded = false;
+                    self.set_status(
+                        format!(
+                            "Deck {}: {}",
+                            crate::shortcuts::deck_letter(deck),
+                            info.title
+                        ),
+                        false,
+                    );
+                    self.decks[deck].loaded = Some(info);
+                }
+                WorkerMsg::StemProgress {
+                    deck,
+                    gen,
+                    progress,
+                } => {
+                    if self.decks[deck].gen == gen {
+                        self.decks[deck].stem_progress = Some(progress);
+                    }
+                }
+                WorkerMsg::StemsReady {
+                    deck,
+                    gen,
+                    stems,
+                    source,
+                } => {
+                    if self.decks[deck].gen == gen {
+                        self.decks[deck].stem_progress = None;
+                        self.decks[deck].stem_source = Some(source);
+                        self.engine.send(Command::SetStems { deck, stems });
+                    }
+                }
+                WorkerMsg::StemsCached { track } => {
+                    let _ = self.library.update(track, |t| t.stems_cached = true);
+                }
+                WorkerMsg::LoadFailed { deck, gen, error } => {
+                    if self.decks[deck].gen == gen {
+                        self.decks[deck].loading = None;
+                        self.set_status(format!("Laden fehlgeschlagen: {error}"), true);
+                    }
+                }
+                WorkerMsg::Analyzed { track, result } => {
+                    self.analyzer.finished(track);
+                    let key = result.key.map(|k| k.camelot_string());
+                    if let Err(e) = self.library.set_analysis(
+                        track,
+                        result.bpm,
+                        result.grid_offset_sec,
+                        key.clone(),
+                    ) {
+                        tracing::warn!("Analyse konnte nicht gespeichert werden: {e}");
+                    }
+                    for d in 0..NUM_DECKS {
+                        if let Some(l) = self.decks[d].loaded.as_mut() {
+                            if l.id == track {
+                                if result.bpm > 0.0 {
+                                    l.bpm = result.bpm;
+                                    l.grid_offset = result.grid_offset_sec;
+                                }
+                                if let Some(k) = &key {
+                                    l.key = k.clone();
+                                }
+                                self.engine.send(Command::SetBeatgrid {
+                                    deck: d,
+                                    track_id: track,
+                                    bpm: l.bpm,
+                                    grid_offset: l.grid_offset,
+                                });
+                            }
+                        }
+                    }
+                }
+                WorkerMsg::AnalysisFailed { track } => {
+                    self.analyzer.finished(track);
+                    let _ = self.library.update(track, |t| t.analyzed = true);
+                }
+                WorkerMsg::ImportProgress { done, total } => {
+                    self.import_progress = Some((done, total))
+                }
+                WorkerMsg::ImportDone { tracks, folder } => {
+                    self.import_progress = None;
+                    let n_found = tracks.len();
+                    match self.library.add_scanned(tracks) {
+                        Ok(ids) => {
+                            self.set_status(
+                                format!(
+                                    "{} neue Tracks importiert ({} gefunden)",
+                                    ids.len(),
+                                    n_found
+                                ),
+                                false,
+                            );
+                            let opts = self.bpm_options();
+                            for id in ids {
+                                if let Some(p) = self.library.get(id).map(|t| t.path.clone()) {
+                                    self.analyzer.queue(id, p, opts, ctx);
+                                }
+                            }
+                        }
+                        Err(e) => self.set_status(format!("Import fehlgeschlagen: {e}"), true),
+                    }
+                    if let Some(f) = folder {
+                        let _ = self.library.add_folder(f);
+                        self.restart_watcher(ctx);
+                    }
+                    self.browser.view_key = None;
+                }
+                WorkerMsg::External(r) => match r {
+                    Ok(ext) => match self.library.merge_external(ext) {
+                        Ok((added, updated, lists)) => {
+                            self.set_status(
+                                format!("Import: {added} neu, {updated} aktualisiert, {lists} Playlists"),
+                                false,
+                            );
+                            self.queue_unanalyzed(ctx);
+                            self.browser.view_key = None;
+                        }
+                        Err(e) => self.set_status(format!("Import fehlgeschlagen: {e}"), true),
+                    },
+                    Err(e) => self.set_status(format!("Import fehlgeschlagen: {e}"), true),
+                },
+                WorkerMsg::NewFiles(files) => {
+                    let new: Vec<PathBuf> = files
+                        .into_iter()
+                        .filter(|f| self.library.find_by_path(f).is_none())
+                        .collect();
+                    if !new.is_empty() {
+                        workers::spawn_scan_files(new, self.tx.clone(), ctx.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    // ----- input ------------------------------------------------------------
+
+    /// Run an action that needs the GUI (or forward to the control layer).
+    pub fn perform(&mut self, action: Action, pressed: bool, ctx: &egui::Context) {
+        if self.ctl.perform(action, pressed) || !pressed {
+            return;
+        }
+        match action {
+            Action::Deck(d, DeckAction::Load) => {
+                if let Some(id) = self.browser.selected {
+                    self.load_track(d, id, ctx);
+                }
+            }
+            Action::LibUp | Action::LibDown => {
+                let v = &self.browser.view;
+                if v.is_empty() {
+                    return;
+                }
+                let idx = self
+                    .browser
+                    .selected
+                    .and_then(|s| v.iter().position(|x| *x == s));
+                let next = match (idx, action) {
+                    (None, _) => 0,
+                    (Some(i), Action::LibUp) => i.saturating_sub(1),
+                    (Some(i), _) => (i + 1).min(v.len() - 1),
+                };
+                self.browser.selected = Some(v[next]);
+                self.browser.scroll_to_selected = true;
+            }
+            Action::FocusSearch => self.browser.focus_search = true,
+            Action::ToggleRecord => self.toggle_recording(),
+            _ => {}
+        }
+    }
+
+    /// Start or stop recording the master output.
+    pub fn toggle_recording(&mut self) {
+        let rec = self.engine.recorder();
+        if rec.is_recording() {
+            rec.stop();
+            self.set_status("Aufnahme beendet", false);
+        } else {
+            let dir = self
+                .cfg
+                .record_dir
+                .clone()
+                .unwrap_or_else(config::default_record_dir);
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                self.set_status(format!("Aufnahmeordner nicht verfügbar: {e}"), true);
+                return;
+            }
+            let stamp = chrono_like_stamp();
+            let path = dir.join(format!(
+                "RustDeck {stamp}.{}",
+                self.cfg.record_format.extension()
+            ));
+            rec.start(
+                path.clone(),
+                self.cfg.record_format,
+                self.engine.sample_rate(),
+            );
+            self.set_status(format!("Aufnahme läuft: {}", path.display()), false);
+        }
+    }
+
+    fn handle_keys(&mut self, ctx: &egui::Context) {
+        let events: Vec<egui::Event> = ctx.input(|i| i.events.clone());
+        // Key capture for the shortcut editor.
+        if let Some(id) = self.settings.capture.clone() {
+            for e in &events {
+                if let egui::Event::Key {
+                    key,
+                    physical_key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = e
+                {
+                    let k = physical_key.unwrap_or(*key);
+                    if k != Key::Escape {
+                        let combo = KeyCombo::from_event(k, *modifiers).to_string();
+                        // Remove the combo from other actions.
+                        self.cfg.shortcuts.retain(|_, v| v != &combo);
+                        self.cfg.shortcuts.insert(id.clone(), combo);
+                        self.rebuild_keymap();
+                    }
+                    self.settings.capture = None;
+                    return;
+                }
+            }
+            return;
+        }
+        if ctx.wants_keyboard_input() {
+            // Typing in a text field: still allow leaving it with Escape.
+            return;
+        }
+        for e in events {
+            if let egui::Event::Key {
+                key,
+                physical_key,
+                pressed,
+                repeat,
+                modifiers,
+            } = e
+            {
+                let k = physical_key.unwrap_or(key);
+                if repeat {
+                    if pressed && matches!(k, Key::ArrowUp | Key::ArrowDown) {
+                        // allow auto-repeat for list navigation
+                    } else {
+                        continue;
+                    }
+                }
+                if pressed {
+                    let found = self
+                        .keymap
+                        .iter()
+                        .find(|(c, _)| c.matches(k, modifiers))
+                        .map(|(_, a)| *a);
+                    if let Some(a) = found {
+                        if a.is_momentary() {
+                            self.held.insert(k);
+                        }
+                        self.perform(a, true, ctx);
+                    }
+                } else if self.held.remove(&k) {
+                    // Release momentary actions regardless of modifiers.
+                    let found = self
+                        .keymap
+                        .iter()
+                        .find(|(c, a)| c.key == k && a.is_momentary())
+                        .map(|(_, a)| *a);
+                    if let Some(a) = found {
+                        self.perform(a, false, ctx);
+                    }
+                }
+            }
+        }
+    }
+
+    fn handle_dropped_files(&mut self, ctx: &egui::Context) {
+        let (files, pointer, width) = ctx.input(|i| {
+            (
+                i.raw.dropped_files.clone(),
+                i.pointer.latest_pos(),
+                i.screen_rect().width(),
+            )
+        });
+        if files.is_empty() {
+            return;
+        }
+        let paths: Vec<PathBuf> = files.into_iter().filter_map(|f| f.path).collect();
+        let deck_zone = pointer
+            .map(|p| p.y < ctx.screen_rect().height() * 0.62)
+            .unwrap_or(false);
+        if paths.len() == 1 && workers::is_playable(&paths[0]) && deck_zone {
+            let deck = if pointer.map(|p| p.x < width / 2.0).unwrap_or(true) {
+                0
+            } else {
+                1
+            };
+            let p = paths[0].clone();
+            self.load_file(deck, &p, ctx);
+            return;
+        }
+        let mut audio = Vec::new();
+        for p in paths {
+            if p.is_dir() {
+                workers::spawn_import(p, self.tx.clone(), ctx.clone());
+            } else if workers::is_playable(&p) {
+                audio.push(p);
+            }
+        }
+        if !audio.is_empty() {
+            workers::spawn_scan_files(audio, self.tx.clone(), ctx.clone());
+        }
+    }
+
+    // ----- MIDI -------------------------------------------------------------
+
+    /// Open a MIDI input and route its messages.
+    pub fn connect_midi(&mut self, name: &str, ctx: &egui::Context) {
+        self.midi.conn = None;
+        let mapping = self.midi.mapping.clone();
+        let learn = self.midi.learn.clone();
+        let last = self.midi.last.clone();
+        let ctl = self.ctl.clone();
+        let ui_tx = self.midi.ui_tx.clone();
+        let ctx2 = ctx.clone();
+        let result = midi::connect(name, move |ev| {
+            if let Ok(mut l) = learn.lock() {
+                if let Some((target, mode)) = l.take() {
+                    if let Ok(mut m) = mapping.lock() {
+                        m.learn(ev.key, &target, mode);
+                    }
+                    let _ = ui_tx.send(MidiUi::Learned(target, ev.key));
+                    ctx2.request_repaint();
+                    return;
+                }
+            }
+            if let Ok(mut l) = last.lock() {
+                *l = Some(ev.key.to_string());
+            }
+            let bindings: Vec<midi::Binding> = mapping
+                .lock()
+                .map(|m| m.lookup(&ev.key).cloned().collect())
+                .unwrap_or_default();
+            for b in bindings {
+                match b.mode {
+                    midi::ControlMode::Button => {
+                        if let Some(a) = Action::from_id(&b.target) {
+                            if !ctl.perform(a, ev.pressed) && ev.pressed {
+                                let _ = ui_tx.send(MidiUi::Action(a));
+                            }
+                        }
+                    }
+                    midi::ControlMode::Absolute | midi::ControlMode::Relative => {
+                        ctl.continuous(&b.target, ev.value, ev.relative());
+                    }
+                }
+            }
+            ctx2.request_repaint();
+        });
+        match result {
+            Ok(c) => {
+                self.midi.conn = Some(c);
+                self.cfg.midi_device = Some(name.to_string());
+                self.set_status(format!("MIDI-Controller verbunden: {name}"), false);
+            }
+            Err(e) => self.set_status(format!("MIDI: {e}"), true),
+        }
+    }
+
+    /// Persist the MIDI mapping.
+    pub fn save_mapping(&mut self) {
+        let path = config::config_dir().join("midi").join("mapping.toml");
+        let r: Option<Result<(), String>> = self
+            .midi
+            .mapping
+            .lock()
+            .ok()
+            .map(|m| m.save(&path).map_err(|e| e.to_string()));
+        match r {
+            Some(Ok(())) => self.set_status(
+                format!("MIDI-Mapping gespeichert: {}", path.display()),
+                false,
+            ),
+            Some(Err(e)) => self.set_status(format!("MIDI-Mapping: {e}"), true),
+            None => {}
+        }
+    }
+
+    /// The selected and downloaded AI stem model, if any.
+    pub fn stem_model(&self) -> Option<&'static crate::ai_stems::ModelInfo> {
+        self.cfg
+            .stem_model
+            .as_deref()
+            .and_then(crate::ai_stems::model)
+            .filter(|m| crate::ai_stems::is_installed(m))
+    }
+
+    /// (Re)start or stop the timecode vinyl input according to the settings.
+    pub fn restart_timecode(&mut self) {
+        let cfg = self.cfg.timecode.clone();
+        match self.engine.set_timecode(&cfg) {
+            Ok(()) => self.timecode_error = None,
+            Err(e) => {
+                self.set_status(format!("Timecode-Eingang: {e}"), true);
+                self.timecode_error = Some(e);
+            }
+        }
+    }
+
+    /// (Re)start or stop the MCP server according to the settings.
+    pub fn restart_mcp(&mut self, ctx: &egui::Context) {
+        self.mcp = None;
+        self.mcp_rx = None;
+        self.mcp_error = None;
+        // RUSTDECK_MCP_PORT forces the server on (also in demo mode) – used for
+        // automated end-to-end checks.
+        let forced: Option<u16> = std::env::var("RUSTDECK_MCP_PORT")
+            .ok()
+            .and_then(|p| p.parse().ok());
+        if forced.is_none() && (!self.cfg.mcp_enabled || self.demo_mode) {
+            return;
+        }
+        match crate::mcp::start(forced.unwrap_or(self.cfg.mcp_port), ctx.clone()) {
+            Ok((server, rx)) => {
+                self.mcp = Some(server);
+                self.mcp_rx = Some(rx);
+            }
+            Err(e) => {
+                self.set_status(format!("MCP-Server: {e}"), true);
+                self.mcp_error = Some(e);
+            }
+        }
+    }
+
+    /// Execute pending MCP tool calls (GUI thread, between frames).
+    fn drain_mcp(&mut self, ctx: &egui::Context) {
+        let Some(rx) = self.mcp_rx.clone() else {
+            return;
+        };
+        while let Ok(call) = rx.try_recv() {
+            let result = crate::mcp_tools::execute(self, ctx, &call.name, &call.args);
+            tracing::info!(
+                "MCP: {} → {}",
+                call.name,
+                if result.is_ok() { "ok" } else { "Fehler" }
+            );
+            let _ = call.reply.send(result);
+        }
+    }
+
+    fn drain_midi_ui(&mut self, ctx: &egui::Context) {
+        while let Ok(m) = self.midi.ui_rx.try_recv() {
+            match m {
+                MidiUi::Action(a) => self.perform(a, true, ctx),
+                MidiUi::Learned(t, k) => {
+                    self.set_status(format!("MIDI gelernt: {t} ← {k}"), false);
+                    if !self.demo_mode {
+                        self.save_mapping();
+                    }
+                }
+            }
+        }
+    }
+
+    // ----- per-frame bookkeeping -------------------------------------------
+
+    fn persist_cues_and_history(&mut self, dt: f64) {
+        for d in 0..NUM_DECKS {
+            let st = &self.engine.shared.deck_status[d];
+            let Some(info) = self.decks[d].loaded.as_ref() else {
+                continue;
+            };
+            let id = info.id;
+            if id == 0 || st.track_id.get() != id {
+                continue;
+            }
+            let cue = st.cue_point.get();
+            let hot: [f64; HOT_CUES] = std::array::from_fn(|i| st.hot_cues[i].get());
+            let changed = match self.decks[d].saved_cues {
+                Some((c, h)) => {
+                    (c - cue).abs() > 1e-6
+                        || h.iter().zip(hot.iter()).any(|(a, b)| (a - b).abs() > 1e-6)
+                }
+                None => true,
+            };
+            if changed {
+                self.decks[d].saved_cues = Some((cue, hot));
+                let pos = hot.map(|h| if h >= 0.0 { Some(h) } else { None });
+                if let Err(e) = self.library.set_cues(id, cue, pos) {
+                    tracing::warn!("Cues konnten nicht gespeichert werden: {e}");
+                }
+            }
+            if st.playing.get() {
+                self.decks[d].play_secs += dt;
+                if self.decks[d].play_secs > 30.0 && !self.decks[d].recorded {
+                    self.decks[d].recorded = true;
+                    let _ = self.library.record_play(id);
+                }
+            }
+        }
+    }
+
+    /// Playhead for this frame, independent of the audio buffer size and of
+    /// irregular callback timing (see [`crate::playhead`]).
+    fn update_display_positions(&mut self, raw_dt: f64) {
+        let step = self.frame_clock.step(raw_dt);
+        let sh = &self.engine.shared;
+        let now_ns = sh.epoch.elapsed().as_nanos() as u64;
+        for d in 0..NUM_DECKS {
+            let snap = sh.deck_status[d].read_position();
+            // Unbiased estimate of the audio position right now.
+            let audio = core_audio::params::extrapolate(snap, now_ns, 0.1);
+            let ui = &mut self.decks[d];
+            ui.disp_pos = ui.playhead.advance(step, audio, snap.speed);
+        }
+    }
+
+    /// Display refresh rate (for the status bar).
+    pub fn ui_fps(&self) -> f64 {
+        self.frame_clock.fps()
+    }
+
+    fn update_meters(&mut self) {
+        let sh = &self.engine.shared;
+        let decay = 0.86;
+        for d in 0..NUM_DECKS {
+            for ch in 0..2 {
+                let v = sh.deck_status[d].peak[ch].take();
+                let m = &mut self.decks[d].meter[ch];
+                *m = v.max(*m * decay);
+            }
+        }
+        for ch in 0..2 {
+            let v = sh.master.peak[ch].take();
+            self.master_meter[ch] = v.max(self.master_meter[ch] * decay);
+        }
+        let c = sh.master.cue_peak.take();
+        self.cue_meter = c.max(self.cue_meter * decay);
+        // Jog-wheel bend decays back to zero.
+        for d in 0..NUM_DECKS {
+            let j = &self.ctl.state.jog_bend[d];
+            let v = j.get();
+            if v != 0.0 {
+                let nv = if v.abs() < 0.001 { 0.0 } else { v * 0.8 };
+                j.set(nv);
+                sh.decks[d].bend.set(nv);
+            }
+        }
+    }
+
+    /// Refresh the browser view if inputs changed.
+    pub fn refresh_view(&mut self) {
+        let key = (
+            self.browser.source,
+            self.browser.query.clone(),
+            self.browser.sort,
+            self.browser.ascending,
+        );
+        let rev = self.library.revision();
+        let key_changed = self.browser.view_key.as_ref() != Some(&key);
+        let rev_changed = rev != self.browser.view_rev;
+        let throttled = self
+            .browser
+            .last_refresh
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(400));
+        if key_changed || (rev_changed && !throttled) {
+            let sort = if matches!(self.browser.source, Source::History)
+                && !key_changed
+                && self.browser.sort == SortColumn::Index
+            {
+                SortColumn::Index
+            } else {
+                self.browser.sort
+            };
+            self.browser.view = self.library.query(
+                self.browser.source,
+                &self.browser.query,
+                sort,
+                self.browser.ascending,
+            );
+            self.browser.view_key = Some(key);
+            self.browser.view_rev = rev;
+            self.browser.last_refresh = Some(Instant::now());
+        }
+    }
+
+    /// Force the browser to re-query.
+    pub fn invalidate_view(&mut self) {
+        self.browser.view_key = None;
+    }
+
+    /// Create the demo setup used for screenshots and first-time users.
+    fn setup_demo(&mut self, ctx: &egui::Context) {
+        // RUSTDECK_SHOT_SETTINGS=<tab> opens the settings window (UI checks).
+        if let Some(tab) = std::env::var("RUSTDECK_SHOT_SETTINGS")
+            .ok()
+            .and_then(|t| t.parse().ok())
+        {
+            self.settings.open = true;
+            self.settings.tab = tab;
+        }
+        let sr = self.engine.sample_rate();
+        // A believable collection to show in the browser.
+        let rows: [(&str, &str, &str, f64, &str, f64); 14] = [
+            ("Night Signal", "RustDeck", "Techno", 128.0, "9A", 96.0),
+            ("Demo Groove", "RustDeck", "House", 124.0, "8A", 96.0),
+            (
+                "Harbour Lights",
+                "Kalea Moss",
+                "Deep House",
+                122.0,
+                "5A",
+                402.0,
+            ),
+            (
+                "Concrete Bloom",
+                "Dario Venn",
+                "Techno",
+                132.0,
+                "10A",
+                377.0,
+            ),
+            (
+                "Velvet Static",
+                "Nora Linde",
+                "Melodic House",
+                123.0,
+                "2A",
+                415.0,
+            ),
+            (
+                "Tidal Memory",
+                "Ophir & Sol",
+                "Progressive",
+                126.0,
+                "7A",
+                448.0,
+            ),
+            ("Glass Corridor", "M. Arendt", "Techno", 130.0, "8A", 361.0),
+            (
+                "Saffron Hour",
+                "Lumen Drift",
+                "Afro House",
+                121.0,
+                "11A",
+                389.0,
+            ),
+            (
+                "Midnight Ferry",
+                "Ilse Varga",
+                "Deep House",
+                120.0,
+                "4A",
+                421.0,
+            ),
+            (
+                "Neon Orchard",
+                "Tobi Hale",
+                "Tech House",
+                125.0,
+                "6A",
+                356.0,
+            ),
+            (
+                "Low Tide Ritual",
+                "Kalea Moss",
+                "Organic House",
+                118.0,
+                "3A",
+                466.0,
+            ),
+            (
+                "Signal Fires",
+                "Dario Venn",
+                "Peak Time",
+                134.0,
+                "12A",
+                342.0,
+            ),
+            ("Paper Planets", "Ruth Calder", "Breaks", 128.0, "9B", 318.0),
+            (
+                "Amber Room",
+                "Ophir & Sol",
+                "Melodic Techno",
+                124.0,
+                "8B",
+                437.0,
+            ),
+        ];
+        let tracks: Vec<Track> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, (title, artist, genre, bpm, key, dur))| {
+                let mut t = Track {
+                    path: PathBuf::from(format!("/demo/{artist} - {title}.wav")),
+                    title: title.to_string(),
+                    artist: artist.to_string(),
+                    genre: genre.to_string(),
+                    bpm: *bpm,
+                    key: key.to_string(),
+                    duration: *dur,
+                    analyzed: true,
+                    added: 1_700_000_000 + i as u64,
+                    ..Default::default()
+                };
+                t.update_search_text();
+                t
+            })
+            .collect();
+        let ids = self.library.add_scanned(tracks).unwrap_or_default();
+        if let Ok(l) = self.library.create_list("Warm-up", ListKind::Playlist) {
+            let _ = self.library.add_to_list(l, &ids[2..7]);
+        }
+        if let Ok(l) = self.library.create_list("Peak Time", ListKind::Crate) {
+            let _ = self.library.add_to_list(l, &ids[7..12]);
+        }
+        let _ = self.library.create_list("Closing", ListKind::Playlist);
+        self.browser.selected = ids.get(2).copied();
+        // Render and analyse the two demo tracks for the decks.
+        let opts = self.bpm_options();
+        for (deck, spec) in crate::demo::DEMOS.iter().enumerate().take(NUM_DECKS) {
+            let id = ids[1 - deck.min(1)];
+            let samples = crate::demo::render(spec, sr);
+            let mono = analysis::downmix_stereo(&samples);
+            let res = analysis::analyze_mono(&mono, sr, &opts);
+            let key = res.key.map(|k| k.camelot_string()).unwrap_or_default();
+            let hot: Vec<f64> = [0.0, 8.0, 16.0, 24.0, 32.0]
+                .iter()
+                .map(|bars| res.grid_offset_sec + bars * 4.0 * 60.0 / res.bpm.max(1.0))
+                .collect();
+            let _ = self.library.update(id, |t| {
+                t.bpm = res.bpm;
+                t.grid_offset = res.grid_offset_sec;
+                t.cue_point = res.grid_offset_sec;
+                t.key = key.clone();
+                for (i, h) in hot.iter().enumerate() {
+                    t.hot_cues[i] = Some(library::HotCue {
+                        position: *h,
+                        color: library::HOT_CUE_COLORS[i],
+                        label: String::new(),
+                    });
+                }
+            });
+            let track = self.library.get(id).cloned().unwrap_or_default();
+            let buf = Arc::new(TrackBuffer::new(id, samples, sr));
+            let info = workers::make_loaded(&track, buf);
+            let start = if deck == 0 {
+                Some(41.3)
+            } else {
+                Some(track.cue_point + 16.0 * 60.0 / track.bpm.max(1.0))
+            };
+            self.send_load(deck, &info, start, deck == 0);
+            {
+                use analysis::stems::{DspSeparator, StemSeparator};
+                let never = std::sync::atomic::AtomicBool::new(false);
+                if let Ok(set) = DspSeparator.separate(&info.buffer.samples, sr, &|_| {}, &never) {
+                    self.engine.send(Command::SetStems {
+                        deck,
+                        stems: Arc::new(core_audio::track::StemBuffers {
+                            track_id: id,
+                            vocals: set.vocals,
+                            drums: set.drums,
+                            bass: set.bass,
+                        }),
+                    });
+                }
+            }
+            self.decks[deck].loaded = Some(info);
+        }
+        let sh = &self.engine.shared;
+        sh.mixer.crossfader.set(-0.35);
+        sh.decks[0].eq[0].set(core_audio::dsp::eq_knob_to_gain(0.62));
+        sh.decks[1].eq[0].set(core_audio::dsp::eq_knob_to_gain(0.18));
+        sh.decks[1].filter.set(0.35);
+        sh.decks[1].fader.set(0.72);
+        sh.decks[1].pfl.set(true);
+        // Show the stem pads in use: deck B plays without vocals.
+        sh.decks[1].stems[0].set(0.0);
+        sh.decks[0].keylock.set(true);
+        sh.fx[0].enabled.set(true);
+        self.engine.send(Command::SetSync { deck: 1, on: true });
+        self.engine.send(Command::AutoLoop {
+            deck: 1,
+            beats: 8.0,
+        });
+        let _ = ctx;
+    }
+
+    fn handle_screenshot(&mut self, ctx: &egui::Context) {
+        let Some(s) = self.screenshot.as_mut() else {
+            return;
+        };
+        s.frames += 1;
+        let mut done = None;
+        ctx.input(|i| {
+            for e in &i.raw.events {
+                if let egui::Event::Screenshot { image, .. } = e {
+                    done = Some(image.clone());
+                }
+            }
+        });
+        if let Some(img) = done {
+            let path = s.path.clone();
+            match save_png(&path, &img) {
+                Ok(()) => {
+                    tracing::info!("Bildschirmfoto gespeichert: {}", path.display());
+                    let s = &self.frame_stats[self.frame_stats.len().min(30)..];
+                    if !s.is_empty() {
+                        let n = s.len() as f64;
+                        let avg_dt = s.iter().map(|x| x.0).sum::<f64>() / n;
+                        let max_dt = s.iter().map(|x| x.0).fold(0.0, f64::max);
+                        let avg_cost = s.iter().map(|x| x.1).sum::<f64>() / n;
+                        let max_cost = s.iter().map(|x| x.1).fold(0.0, f64::max);
+                        tracing::info!(
+                            "Frames: Abstand Ø {:.1} ms (max {:.1}), UI-Rechenzeit Ø {:.1} ms (max {:.1})",
+                            avg_dt * 1e3, max_dt * 1e3, avg_cost * 1e3, max_cost * 1e3
+                        );
+                    }
+                }
+                Err(e) => tracing::error!("Bildschirmfoto fehlgeschlagen: {e}"),
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        // RUSTDECK_SHOT_FRAMES lets diagnostics run longer (e.g. to record pacing).
+        let wait: u32 = std::env::var("RUSTDECK_SHOT_FRAMES")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(120);
+        if s.frames >= wait && !s.requested {
+            s.requested = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+        }
+        if s.frames > wait + 480 {
+            tracing::error!("Bildschirmfoto: keine Antwort vom Renderer");
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+}
+
+fn save_png(path: &std::path::Path, img: &egui::ColorImage) -> Result<(), String> {
+    if let Some(d) = path.parent() {
+        if !d.as_os_str().is_empty() {
+            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        }
+    }
+    let file = std::fs::File::create(path).map_err(|e| e.to_string())?;
+    let w = std::io::BufWriter::new(file);
+    let mut enc = png::Encoder::new(w, img.size[0] as u32, img.size[1] as u32);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().map_err(|e| e.to_string())?;
+    let mut data = Vec::with_capacity(img.pixels.len() * 4);
+    for p in &img.pixels {
+        data.extend_from_slice(&[p.r(), p.g(), p.b(), 255]);
+    }
+    writer.write_image_data(&data).map_err(|e| e.to_string())
+}
+
+/// `YYYY-MM-DD HH-MM-SS` in UTC without pulling in a date crate.
+fn chrono_like_stamp() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = secs / 86_400;
+    let rem = secs % 86_400;
+    // Civil-from-days (Howard Hinnant).
+    let z = days as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}-{:02}-{:02}",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
+}
+
+impl eframe::App for RustDeckApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let now = Instant::now();
+        let dt = now.duration_since(self.last_frame).as_secs_f64().min(0.5);
+        self.last_frame = now;
+        self.engine.maintenance();
+        self.drain_workers(ctx);
+        self.drain_midi_ui(ctx);
+        self.drain_mcp(ctx);
+        self.handle_dropped_files(ctx);
+        self.handle_keys(ctx);
+        self.update_meters();
+        self.update_display_positions(dt);
+        self.persist_cues_and_history(dt);
+        self.refresh_view();
+
+        ui::draw(self, ctx);
+
+        if self.screenshot.is_some() {
+            self.frame_stats.push((dt, now.elapsed().as_secs_f64()));
+        }
+        self.handle_screenshot(ctx);
+        let busy = (0..NUM_DECKS).any(|d| self.engine.shared.deck_status[d].playing.get())
+            || self.screenshot.is_some()
+            || self.engine.recorder().is_recording();
+        if busy {
+            ctx.request_repaint();
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(60));
+        }
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.engine.recorder().is_recording() {
+            self.engine.recorder().stop();
+        }
+        if !self.demo_mode {
+            self.cfg.ui_zoom = self.cfg.ui_zoom.clamp(0.6, 2.0);
+            self.cfg.save();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stamp_format() {
+        let s = chrono_like_stamp();
+        assert_eq!(s.len(), 19);
+        assert!(s.starts_with("20"));
+    }
+}

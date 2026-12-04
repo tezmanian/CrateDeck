@@ -1,0 +1,395 @@
+//! Shared, lock-free parameter and status blocks.
+//!
+//! * **Parameters** (`DeckParams`, `MixerParams`, `FxParams`) are written by
+//!   the GUI/MIDI threads and read by the audio callback once per block.
+//! * **Status** (`DeckStatus`, `MasterStatus`) is written by the audio
+//!   callback and read by the GUI for displays and meters.
+//!
+//! Everything is made of atomics, so neither side ever waits for the other.
+
+use crate::atomic::{AtomicF32, AtomicF64, AtomicU32Cell, AtomicU64Cell, Flag};
+use crate::{HOT_CUES, NUM_DECKS, NUM_FX_UNITS};
+
+/// Crossfader assignment of a channel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum XfaderAssign {
+    /// Left side of the crossfader.
+    A = 0,
+    /// Not affected by the crossfader.
+    Thru = 1,
+    /// Right side of the crossfader.
+    B = 2,
+}
+
+impl XfaderAssign {
+    /// Decode from the stored integer.
+    pub fn from_u32(v: u32) -> Self {
+        match v {
+            0 => Self::A,
+            2 => Self::B,
+            _ => Self::Thru,
+        }
+    }
+}
+
+/// Parameters of one deck / mixer channel.
+#[derive(Debug)]
+pub struct DeckParams {
+    /// Channel trim, linear gain (1.0 = 0 dB).
+    pub gain: AtomicF32,
+    /// EQ band gains (low, mid, high), linear.
+    pub eq: [AtomicF32; 3],
+    /// EQ kill switches (low, mid, high).
+    pub kill: [Flag; 3],
+    /// Channel fader position 0..1.
+    pub fader: AtomicF32,
+    /// Sweep filter −1 (low-pass) … 0 (off) … +1 (high-pass).
+    pub filter: AtomicF32,
+    /// Pre-fader listen (headphone cue).
+    pub pfl: Flag,
+    /// Pitch fader position −1..1 (scaled by `pitch_range`).
+    pub pitch: AtomicF32,
+    /// Pitch fader range, e.g. 0.08 for ±8 %.
+    pub pitch_range: AtomicF32,
+    /// Temporary pitch bend (nudge), e.g. ±0.04.
+    pub bend: AtomicF32,
+    /// Keep the musical key when the tempo changes.
+    pub keylock: Flag,
+    /// Crossfader assignment ([`XfaderAssign`] as integer).
+    pub xfader_assign: AtomicU32Cell,
+    /// Timecode vinyl controls this deck (relative mode).
+    pub vinyl: Flag,
+    /// Turntable speed from the timecode decoder (1 = normal, < 0 = reverse).
+    pub vinyl_speed: AtomicF32,
+    /// Timecode signal quality 0..1.
+    pub vinyl_signal: AtomicF32,
+    /// Stem volumes 0..1: vocals, drums, bass, melody (used once stems exist).
+    pub stems: [AtomicF32; 4],
+}
+
+impl Default for DeckParams {
+    fn default() -> Self {
+        Self {
+            gain: AtomicF32::new(1.0),
+            eq: [
+                AtomicF32::new(1.0),
+                AtomicF32::new(1.0),
+                AtomicF32::new(1.0),
+            ],
+            kill: Default::default(),
+            fader: AtomicF32::new(1.0),
+            filter: AtomicF32::new(0.0),
+            pfl: Flag::new(false),
+            pitch: AtomicF32::new(0.0),
+            pitch_range: AtomicF32::new(0.08),
+            bend: AtomicF32::new(0.0),
+            keylock: Flag::new(false),
+            xfader_assign: AtomicU32Cell::new(1),
+            vinyl: Flag::new(false),
+            vinyl_speed: AtomicF32::new(0.0),
+            vinyl_signal: AtomicF32::new(0.0),
+            stems: std::array::from_fn(|_| AtomicF32::new(1.0)),
+        }
+    }
+}
+
+impl DeckParams {
+    /// Tempo ratio from pitch fader and bend (1.0 = original tempo).
+    pub fn tempo_ratio(&self) -> f64 {
+        1.0 + self.pitch.get() as f64 * self.pitch_range.get() as f64 + self.bend.get() as f64
+    }
+}
+
+/// Master section parameters.
+#[derive(Debug)]
+pub struct MixerParams {
+    /// Crossfader −1 (A) … +1 (B).
+    pub crossfader: AtomicF32,
+    /// Crossfader curve 0 (linear) … 0.5 (constant power) … 1 (sharp cut).
+    pub xfader_curve: AtomicF32,
+    /// Master volume, linear.
+    pub master_volume: AtomicF32,
+    /// Headphone mix 0 (cue only) … 1 (master only).
+    pub cue_mix: AtomicF32,
+    /// Headphone volume, linear.
+    pub cue_volume: AtomicF32,
+    /// Split cue mode for stereo outputs: left = cue (mono), right = master (mono).
+    pub cue_split: Flag,
+    /// First output channel (0-based) of the master pair.
+    pub master_channel: AtomicU32Cell,
+    /// First output channel (0-based) of the headphone pair; `u32::MAX` = none.
+    pub cue_channel: AtomicU32Cell,
+    /// Soft limiter on the master bus.
+    pub limiter: Flag,
+    /// Quantize hot cues, loops and jumps to the beatgrid.
+    pub quantize: Flag,
+}
+
+impl Default for MixerParams {
+    fn default() -> Self {
+        Self {
+            crossfader: AtomicF32::new(0.0),
+            xfader_curve: AtomicF32::new(0.5),
+            master_volume: AtomicF32::new(0.8),
+            cue_mix: AtomicF32::new(0.0),
+            cue_volume: AtomicF32::new(0.8),
+            cue_split: Flag::new(false),
+            master_channel: AtomicU32Cell::new(0),
+            cue_channel: AtomicU32Cell::new(u32::MAX),
+            limiter: Flag::new(true),
+            quantize: Flag::new(true),
+        }
+    }
+}
+
+/// Parameters of one effect unit.
+#[derive(Debug)]
+pub struct FxParams {
+    /// Unit on/off.
+    pub enabled: Flag,
+    /// Effect type ([`crate::fx::FxKind`] as integer).
+    pub kind: AtomicU32Cell,
+    /// Dry/wet 0..1.
+    pub wet: AtomicF32,
+    /// Effect specific parameter 0..1 (feedback, resonance, depth …).
+    pub param: AtomicF32,
+    /// Beat multiplier for time based effects (e.g. 0.25 … 8).
+    pub beats: AtomicF32,
+    /// Bit mask of decks routed through this unit (bit 0 = deck A).
+    pub assign: AtomicU32Cell,
+}
+
+impl FxParams {
+    fn new(unit: usize) -> Self {
+        Self {
+            enabled: Flag::new(false),
+            kind: AtomicU32Cell::new(if unit == 0 { 1 } else { 2 }),
+            wet: AtomicF32::new(0.5),
+            param: AtomicF32::new(0.5),
+            beats: AtomicF32::new(0.75),
+            assign: AtomicU32Cell::new(1 << unit.min(NUM_DECKS - 1)),
+        }
+    }
+}
+
+/// What the audio thread reports about one deck.
+#[derive(Debug)]
+pub struct DeckStatus {
+    /// Id of the loaded track (0 = empty).
+    pub track_id: AtomicU64Cell,
+    /// Play position in seconds.
+    pub position: AtomicF64,
+    /// Track length in seconds.
+    pub duration: AtomicF64,
+    /// Is the deck playing?
+    pub playing: Flag,
+    /// Current tempo ratio (after sync).
+    pub tempo: AtomicF64,
+    /// Effective BPM (track BPM × tempo).
+    pub bpm: AtomicF64,
+    /// Cue point in seconds.
+    pub cue_point: AtomicF64,
+    /// Hot cue positions in seconds (negative = unset).
+    pub hot_cues: [AtomicF64; HOT_CUES],
+    /// Loop start in seconds (negative = unset).
+    pub loop_in: AtomicF64,
+    /// Loop end in seconds (negative = unset).
+    pub loop_out: AtomicF64,
+    /// Loop currently active.
+    pub loop_active: Flag,
+    /// Sync lock enabled.
+    pub sync: Flag,
+    /// This deck is the tempo leader.
+    pub leader: Flag,
+    /// Peak level (pre-fader, post-EQ) since the GUI last read it, left/right.
+    pub peak: [AtomicF32; 2],
+    /// Incremented whenever hot cues or the cue point change (GUI persists them).
+    pub cue_revision: AtomicU64Cell,
+    /// Beat phase 0..1 (for the beat indicator).
+    pub beat_phase: AtomicF32,
+    /// Stems are available for the loaded track.
+    pub stems_ready: Flag,
+    /// Seqlock counter guarding `position` + `pos_stamp_ns` + `speed` (odd = writing).
+    pub pos_seq: AtomicU64Cell,
+    /// Time of the last position update in ns since [`Shared::epoch`].
+    pub pos_stamp_ns: AtomicU64Cell,
+    /// Playback speed (tempo × bend, 0 when stopped) at the last update.
+    pub speed: AtomicF64,
+}
+
+impl Default for DeckStatus {
+    fn default() -> Self {
+        Self {
+            track_id: AtomicU64Cell::new(0),
+            position: AtomicF64::new(0.0),
+            duration: AtomicF64::new(0.0),
+            playing: Flag::new(false),
+            tempo: AtomicF64::new(1.0),
+            bpm: AtomicF64::new(0.0),
+            cue_point: AtomicF64::new(0.0),
+            hot_cues: std::array::from_fn(|_| AtomicF64::new(-1.0)),
+            loop_in: AtomicF64::new(-1.0),
+            loop_out: AtomicF64::new(-1.0),
+            loop_active: Flag::new(false),
+            sync: Flag::new(false),
+            leader: Flag::new(false),
+            peak: Default::default(),
+            cue_revision: AtomicU64Cell::new(0),
+            beat_phase: AtomicF32::new(0.0),
+            stems_ready: Flag::new(false),
+            pos_seq: AtomicU64Cell::new(0),
+            pos_stamp_ns: AtomicU64Cell::new(0),
+            speed: AtomicF64::new(0.0),
+        }
+    }
+}
+
+/// What the audio thread reports about the master bus and the stream.
+#[derive(Debug, Default)]
+pub struct MasterStatus {
+    /// Master peak since last read (left/right).
+    pub peak: [AtomicF32; 2],
+    /// Headphone bus peak since last read.
+    pub cue_peak: AtomicF32,
+    /// Running sample rate.
+    pub sample_rate: AtomicU32Cell,
+    /// Frames of the last callback.
+    pub block_frames: AtomicU32Cell,
+    /// Output channels of the stream.
+    pub channels: AtomicU32Cell,
+    /// Callback load: processing time / buffer duration (0..1+).
+    pub load: AtomicF32,
+    /// Highest load seen since the GUI last read it.
+    pub load_peak: AtomicF32,
+    /// Number of callbacks processed.
+    pub callbacks: AtomicU64Cell,
+    /// Late callbacks / buffer underruns detected (audible glitches).
+    pub xruns: AtomicU64Cell,
+    /// Callbacks whose processing took longer than the buffer duration.
+    pub overloads: AtomicU64Cell,
+    /// Samples dropped because the recorder could not keep up.
+    pub rec_dropped: AtomicU64Cell,
+    /// Recording is running (audio thread feeds the recorder).
+    pub recording: Flag,
+    /// Frames recorded.
+    pub rec_frames: AtomicU64Cell,
+}
+
+/// Everything shared between the threads, behind one `Arc`.
+#[derive(Debug)]
+pub struct Shared {
+    /// Per-deck parameters.
+    pub decks: [DeckParams; NUM_DECKS],
+    /// Per-deck status.
+    pub deck_status: [DeckStatus; NUM_DECKS],
+    /// Mixer parameters.
+    pub mixer: MixerParams,
+    /// Effect units.
+    pub fx: [FxParams; NUM_FX_UNITS],
+    /// Master/stream status.
+    pub master: MasterStatus,
+    /// Common time base for position timestamps (audio and GUI threads).
+    pub epoch: std::time::Instant,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self {
+            decks: Default::default(),
+            deck_status: Default::default(),
+            mixer: MixerParams::default(),
+            fx: std::array::from_fn(FxParams::new),
+            master: MasterStatus::default(),
+            epoch: std::time::Instant::now(),
+        }
+    }
+}
+
+impl Shared {
+    /// Initialise sensible crossfader assignments (deck A left, deck B right).
+    pub fn new() -> Self {
+        let s = Self::default();
+        s.decks[0].xfader_assign.set(XfaderAssign::A as u32);
+        if NUM_DECKS > 1 {
+            s.decks[1].xfader_assign.set(XfaderAssign::B as u32);
+        }
+        s
+    }
+}
+
+/// A consistent playhead sample taken by the audio thread.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PositionSnapshot {
+    /// Position in seconds at the end of the last callback.
+    pub position: f64,
+    /// When it was published (ns since [`Shared::epoch`]).
+    pub stamp_ns: u64,
+    /// Playback speed (seconds of track per second), 0 when stopped.
+    pub speed: f64,
+}
+
+impl DeckStatus {
+    /// Publish position, timestamp and speed together (audio thread).
+    /// Lock-free seqlock: readers retry while a write is in progress.
+    pub fn write_position(&self, position: f64, stamp_ns: u64, speed: f64) {
+        let s = self.pos_seq.get();
+        self.pos_seq.set(s.wrapping_add(1));
+        std::sync::atomic::fence(std::sync::atomic::Ordering::Release);
+        self.position.set(position);
+        self.pos_stamp_ns.set(stamp_ns);
+        self.speed.set(speed);
+        std::sync::atomic::fence(std::sync::atomic::Ordering::Release);
+        self.pos_seq.set(s.wrapping_add(2));
+    }
+
+    /// Read a consistent snapshot (GUI thread).
+    pub fn read_position(&self) -> PositionSnapshot {
+        loop {
+            let a = self.pos_seq.get();
+            std::sync::atomic::fence(std::sync::atomic::Ordering::Acquire);
+            let snap = PositionSnapshot {
+                position: self.position.get(),
+                stamp_ns: self.pos_stamp_ns.get(),
+                speed: self.speed.get(),
+            };
+            std::sync::atomic::fence(std::sync::atomic::Ordering::Acquire);
+            if a.is_multiple_of(2) && self.pos_seq.get() == a {
+                return snap;
+            }
+            std::hint::spin_loop();
+        }
+    }
+}
+
+/// Estimate the playhead for "now" from a snapshot (GUI thread).
+///
+/// The position is advanced by the elapsed time × speed, but never further
+/// than one audio buffer past the snapshot, so a late callback makes the
+/// display wait instead of overshooting and jumping back.
+pub fn extrapolate(snap: PositionSnapshot, now_ns: u64, max_ahead_sec: f64) -> f64 {
+    let elapsed = now_ns.saturating_sub(snap.stamp_ns) as f64 * 1e-9;
+    snap.position + snap.speed * elapsed.min(max_ahead_sec.max(0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_roundtrip_and_extrapolation() {
+        let st = DeckStatus::default();
+        st.write_position(10.0, 1_000_000_000, 1.04);
+        let s = st.read_position();
+        assert_eq!(s.position, 10.0);
+        assert_eq!(s.stamp_ns, 1_000_000_000);
+        // 5 ms later at 1.04× → +5.2 ms of track.
+        let p = extrapolate(s, 1_005_000_000, 0.010);
+        assert!((p - 10.0052).abs() < 1e-9);
+        // Clamped to one buffer (10 ms) when the next callback is late.
+        let p = extrapolate(s, 1_050_000_000, 0.010);
+        assert!((p - 10.0104).abs() < 1e-9);
+        // Stopped decks don't move.
+        st.write_position(3.0, 0, 0.0);
+        assert_eq!(extrapolate(st.read_position(), 9_000_000_000, 0.01), 3.0);
+    }
+}

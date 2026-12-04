@@ -1,0 +1,278 @@
+//! # core-audio
+//!
+//! The RustDeck audio engine. It has no GUI dependencies and can be driven
+//! by any front-end.
+//!
+//! ## Threads and data flow
+//!
+//! ```text
+//!  GUI thread ──┐  Command (rtrb SPSC ring)   ┌──────────────────────────┐
+//!  MIDI thread ─┴──────────────────────────▶  │ audio callback           │
+//!                                             │  EngineCore::process     │
+//!  GUI/MIDI ──── atomics (faders, EQ …) ────▶ │  decks → EQ → filter →   │──▶ device
+//!                                             │  FX → faders → master    │
+//!  GUI ◀──────── atomics (position, meters) ─ │                          │
+//!  GUI ◀──────── old TrackBuffers (rtrb) ──── │                          │
+//!  recorder ◀─── master samples (rtrb) ────── └──────────────────────────┘
+//! ```
+//!
+//! Tracks are decoded by loader threads (see [`track`]) into RAM and handed
+//! to the engine as `Arc<TrackBuffer>`.
+
+pub mod atomic;
+pub mod commands;
+pub mod deck;
+pub mod dsp;
+pub mod engine;
+pub mod fx;
+pub mod output;
+pub mod params;
+pub mod recorder;
+pub mod timecode;
+pub mod track;
+
+use std::sync::{Arc, Mutex};
+
+pub use commands::Command;
+pub use output::{AudioConfig, DeviceInfo};
+pub use params::Shared;
+pub use recorder::{RecordFormat, Recorder};
+pub use track::TrackBuffer;
+
+use engine::EngineCore;
+use output::RunningOutput;
+use rtrb::{Consumer, Producer, RingBuffer};
+
+/// Number of decks.
+pub const NUM_DECKS: usize = 2;
+/// Hot cues per deck.
+pub const HOT_CUES: usize = 8;
+/// Number of effect units.
+pub const NUM_FX_UNITS: usize = 2;
+
+/// Queues created together with a new engine core (GUI side).
+type PendingQueues = (Consumer<track::Garbage>, Consumer<f32>, Producer<Command>);
+
+const COMMAND_QUEUE: usize = 1024;
+const GARBAGE_QUEUE: usize = 64;
+/// Recorder ring: ~10 s of stereo audio at 48 kHz.
+const RECORD_QUEUE: usize = 48_000 * 2 * 10;
+
+/// Cheap, clonable handle for sending commands from any non-real-time thread
+/// (GUI, MIDI). The producer side is guarded by a mutex shared only between
+/// those threads – the audio thread never touches it.
+#[derive(Clone)]
+pub struct Controller {
+    /// Shared parameters and status.
+    pub shared: Arc<Shared>,
+    tx: Arc<Mutex<Producer<Command>>>,
+}
+
+impl Controller {
+    /// Send a command; returns `false` if the queue was full.
+    pub fn send(&self, cmd: Command) -> bool {
+        match self.tx.lock() {
+            Ok(mut p) => p.push(cmd).is_ok(),
+            Err(_) => false,
+        }
+    }
+}
+
+/// Owner of the running audio output, used by the application.
+pub struct Engine {
+    /// Shared parameters and status.
+    pub shared: Arc<Shared>,
+    controller: Controller,
+    garbage: Option<Consumer<track::Garbage>>,
+    output: Option<RunningOutput>,
+    recorder: Recorder,
+    /// Error message of the last start attempt.
+    pub last_error: Option<String>,
+    seen_xruns: u64,
+    seen_overloads: u64,
+    seen_dropped: u64,
+    timecode: Option<output::TimecodeInput>,
+}
+
+impl Engine {
+    /// Start the engine. When `silent` is set or no device can be opened, a
+    /// silent timer-driven output is used so the application stays usable.
+    pub fn start(cfg: &AudioConfig, silent: bool) -> Self {
+        let shared = Arc::new(Shared::new());
+        let (tx, _rx) = RingBuffer::<Command>::new(COMMAND_QUEUE);
+        let (_rtx, rrx) = RingBuffer::<f32>::new(4);
+        let controller = Controller {
+            shared: shared.clone(),
+            tx: Arc::new(Mutex::new(tx)),
+        };
+        let recorder = Recorder::spawn(shared.clone(), rrx);
+        let mut e = Self {
+            shared,
+            controller,
+            garbage: None,
+            output: None,
+            recorder,
+            last_error: None,
+            seen_xruns: 0,
+            seen_overloads: 0,
+            seen_dropped: 0,
+            timecode: None,
+        };
+        let _ = e.restart(cfg, silent);
+        e
+    }
+
+    /// (Re)open the output with new settings. Loaded tracks are dropped;
+    /// the caller reloads them (sample rate may have changed).
+    pub fn restart(&mut self, cfg: &AudioConfig, silent: bool) -> Result<(), String> {
+        if self.recorder.is_recording() {
+            self.recorder.stop();
+        }
+        // Stop the old stream first (drops the old core on this thread).
+        self.output = None;
+        let mixer = &self.shared.mixer;
+        mixer.master_channel.set(cfg.master_channel);
+        mixer.cue_channel.set(cfg.cue_channel.unwrap_or(u32::MAX));
+        mixer.cue_split.set(cfg.cue_split);
+
+        let shared = self.shared.clone();
+        let mut pending: Vec<PendingQueues> = Vec::new();
+        let mut make_core = |sr: u32| {
+            let (tx, rx) = RingBuffer::<Command>::new(COMMAND_QUEUE);
+            let (gtx, grx) = RingBuffer::<track::Garbage>::new(GARBAGE_QUEUE);
+            let (rtx, rrx) = RingBuffer::<f32>::new(RECORD_QUEUE);
+            pending.push((grx, rrx, tx));
+            EngineCore::new(shared.clone(), sr, rx, gtx, Some(rtx))
+        };
+        let result = if silent {
+            Err("stumm".to_string())
+        } else {
+            output::start_cpal(cfg, self.shared.clone(), &mut make_core)
+        };
+        let out = match result {
+            Ok(o) => {
+                self.last_error = None;
+                o
+            }
+            Err(e) => {
+                if !silent {
+                    tracing::error!("Audioausgabe konnte nicht gestartet werden: {e}");
+                    self.last_error = Some(e);
+                }
+                let sr = cfg.sample_rate.unwrap_or(48_000);
+                let core = make_core(sr);
+                output::start_null(
+                    sr,
+                    cfg.buffer_frames.unwrap_or(256),
+                    self.shared.clone(),
+                    core,
+                )
+            }
+        };
+        // The last created core is the one that is running.
+        if let Some((grx, rrx, tx)) = pending.pop() {
+            self.garbage = Some(grx);
+            self.recorder.set_source(rrx);
+            if let Ok(mut p) = self.controller.tx.lock() {
+                *p = tx;
+            }
+        }
+        self.output = Some(out);
+        if self.last_error.is_some() {
+            return Err(self.last_error.clone().unwrap_or_default());
+        }
+        Ok(())
+    }
+
+    /// Start, restart or stop the timecode vinyl input.
+    pub fn set_timecode(&mut self, cfg: &timecode::TimecodeConfig) -> Result<(), String> {
+        self.timecode = None;
+        if !cfg.enabled {
+            for p in &self.shared.decks {
+                p.vinyl_speed.set(0.0);
+                p.vinyl_signal.set(0.0);
+            }
+            return Ok(());
+        }
+        let input = output::start_timecode(cfg, self.shared.clone(), self.sample_rate())?;
+        self.timecode = Some(input);
+        Ok(())
+    }
+
+    /// The running timecode input, if any.
+    pub fn timecode_input(&self) -> Option<&output::TimecodeInput> {
+        self.timecode.as_ref()
+    }
+
+    /// Clonable command sender.
+    pub fn controller(&self) -> Controller {
+        self.controller.clone()
+    }
+
+    /// Send a command.
+    pub fn send(&self, cmd: Command) -> bool {
+        self.controller.send(cmd)
+    }
+
+    /// Running sample rate.
+    pub fn sample_rate(&self) -> u32 {
+        self.output
+            .as_ref()
+            .map(|o| o.sample_rate)
+            .unwrap_or(48_000)
+    }
+
+    /// Info about the running output.
+    pub fn output(&self) -> Option<&RunningOutput> {
+        self.output.as_ref()
+    }
+
+    /// The recorder.
+    pub fn recorder(&self) -> &Recorder {
+        &self.recorder
+    }
+
+    /// Call regularly from the GUI thread: frees returned track buffers and
+    /// logs glitches detected by the audio thread.
+    pub fn maintenance(&mut self) {
+        if let Some(g) = self.garbage.as_mut() {
+            let mut old = Vec::new();
+            while let Ok(t) = g.pop() {
+                old.push(t);
+            }
+            if !old.is_empty() {
+                // Freeing a decoded track (tens of MB) can take several ms;
+                // do it off the GUI thread so the display never hitches.
+                let _ = std::thread::Builder::new()
+                    .name("rustdeck-free".into())
+                    .spawn(move || drop(old));
+            }
+        }
+        let m = &self.shared.master;
+        let x = m.xruns.get();
+        if x != self.seen_xruns {
+            tracing::warn!(
+                "Audio-Aussetzer erkannt: {} neu (gesamt {x}). Puffergröße erhöhen?",
+                x - self.seen_xruns
+            );
+            self.seen_xruns = x;
+        }
+        let o = m.overloads.get();
+        if o != self.seen_overloads {
+            tracing::warn!(
+                "Audio-Callback überlastet: {} neu (gesamt {o}, Spitzenlast {:.0} %)",
+                o - self.seen_overloads,
+                m.load_peak.take() * 100.0
+            );
+            self.seen_overloads = o;
+        }
+        let d = m.rec_dropped.get();
+        if d != self.seen_dropped {
+            tracing::warn!(
+                "Aufnahme: {} Samples verworfen (Festplatte zu langsam?)",
+                d - self.seen_dropped
+            );
+            self.seen_dropped = d;
+        }
+    }
+}

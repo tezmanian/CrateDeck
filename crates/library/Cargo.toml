@@ -1,0 +1,19 @@
+[package]
+name = "library"
+description = "RustDeck music library: database, import, search, playlists, crates, history"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+redb.workspace = true
+lofty.workspace = true
+walkdir.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+quick-xml.workspace = true
+percent-encoding.workspace = true
+analysis.workspace = true
+

@@ -1,0 +1,373 @@
+//! Mixer (gain, 3-band EQ with kills, filter, PFL, faders, meters, master,
+//! headphones, crossfader) and the effect units.
+
+use eframe::egui::{self, vec2, Align, Align2, FontId, Layout, RichText, Sense, Stroke};
+
+use core_audio::dsp::{eq_gain_to_knob, eq_knob_to_gain, trim_gain_to_knob, trim_knob_to_gain};
+use core_audio::fx::FxKind;
+use core_audio::{NUM_DECKS, NUM_FX_UNITS};
+
+use super::theme;
+use super::widgets::{self, ButtonStyle};
+use crate::app::RustDeckApp;
+use crate::shortcuts::deck_letter;
+
+const KNOB: f32 = 30.0;
+
+/// Beat divisions offered for time based effects.
+const FX_BEATS: [f32; 9] = [1.0 / 16.0, 0.125, 0.25, 0.5, 0.75, 1.0, 2.0, 4.0, 8.0];
+
+/// Draw the mixer section.
+pub fn mixer_panel(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+    let sh = app.engine.shared.clone();
+    egui::Frame::new()
+        .fill(theme::PANEL)
+        .stroke(Stroke::new(1.0_f32, theme::BORDER))
+        .corner_radius(6)
+        .inner_margin(egui::Margin::same(6))
+        .show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            let full_h = ui.available_height();
+            let w = ui.available_width();
+            let xfader_h = 54.0;
+            let strip_w = (w - 96.0) / 2.0;
+            let body_h = full_h - xfader_h;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                channel_strip(app, ui, 0, strip_w, body_h);
+                ui.allocate_ui_with_layout(
+                    vec2(84.0, body_h),
+                    Layout::top_down(Align::Center),
+                    |ui| {
+                        master_section(app, ui, body_h);
+                    },
+                );
+                if NUM_DECKS > 1 {
+                    channel_strip(app, ui, 1, strip_w, body_h);
+                }
+            });
+            // Crossfader.
+            ui.vertical_centered(|ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("A").strong().color(theme::DECK_A));
+                    let mut x = sh.mixer.crossfader.get();
+                    let fw = ui.available_width() - 24.0;
+                    if widgets::hfader(ui, &mut x, vec2(fw, 30.0), theme::TEXT)
+                        .on_hover_text("Crossfader (Doppelklick = Mitte)")
+                        .changed()
+                    {
+                        sh.mixer.crossfader.set(x);
+                    }
+                    ui.label(RichText::new("B").strong().color(theme::DECK_B));
+                });
+            });
+        });
+}
+
+fn channel_strip(app: &mut RustDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: f32) {
+    let sh = app.engine.shared.clone();
+    let p = &sh.decks[d];
+    let color = theme::deck_color(d);
+    ui.allocate_ui_with_layout(vec2(w, h), Layout::top_down(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        ui.label(
+            RichText::new(format!("CH {}", deck_letter(d)))
+                .size(11.0)
+                .strong()
+                .color(color),
+        );
+        // Gain.
+        let mut g = trim_gain_to_knob(p.gain.get());
+        if widgets::knob(ui, &mut g, 0.5, "GAIN", true, theme::TEXT, KNOB)
+            .on_hover_text(format!("Gain {:+.1} dB", (g - 0.5) * 24.0))
+            .changed()
+        {
+            p.gain.set(trim_knob_to_gain(g));
+        }
+        // EQ with kills.
+        for (band, label) in [(2usize, "HI"), (1, "MID"), (0, "LOW")] {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let kill = p.kill[band].get();
+                let kr = widgets::dj_button(
+                    ui,
+                    "K",
+                    vec2(16.0, 16.0),
+                    ButtonStyle {
+                        color: theme::RED,
+                        active: kill,
+                        text_size: 9.5,
+                    },
+                )
+                .on_hover_text(format!("{label} kill"));
+                if kr.clicked() {
+                    p.kill[band].toggle();
+                }
+                let mut v = eq_gain_to_knob(p.eq[band].get());
+                let resp = widgets::knob(
+                    ui,
+                    &mut v,
+                    0.5,
+                    label,
+                    true,
+                    if kill { theme::RED } else { color },
+                    KNOB,
+                );
+                if resp.changed() {
+                    p.eq[band].set(eq_knob_to_gain(v));
+                }
+            });
+        }
+        // Filter.
+        let mut f = (p.filter.get() + 1.0) * 0.5;
+        let txt = if (f - 0.5).abs() < 0.02 {
+            "FILTER".to_string()
+        } else if f < 0.5 {
+            "LPF".into()
+        } else {
+            "HPF".into()
+        };
+        if widgets::knob(ui, &mut f, 0.5, &txt, true, theme::CUE, KNOB)
+            .on_hover_text("Links: Low-Pass, rechts: High-Pass, Mitte: aus")
+            .changed()
+        {
+            p.filter.set(f * 2.0 - 1.0);
+        }
+        // PFL.
+        let pfl = p.pfl.get();
+        if widgets::dj_button(
+            ui,
+            "🎧",
+            vec2(40.0, 20.0),
+            ButtonStyle {
+                color: theme::CUE,
+                active: pfl,
+                text_size: 12.0,
+            },
+        )
+        .on_hover_text("Vorhören (PFL)")
+        .clicked()
+        {
+            p.pfl.toggle();
+        }
+        ui.add_space(3.0);
+        // Fader + meter.
+        let rest = (ui.available_height() - 4.0).max(50.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            let (mr, _) = ui.allocate_exact_size(vec2(14.0, rest), Sense::hover());
+            widgets::meter(ui, mr, &app.decks[d].meter);
+            let mut v = p.fader.get();
+            if widgets::vfader(ui, &mut v, 1.0, vec2(34.0, rest), color, false).changed() {
+                p.fader.set(v);
+            }
+        });
+    });
+}
+
+fn master_section(app: &mut RustDeckApp, ui: &mut egui::Ui, h: f32) {
+    let sh = app.engine.shared.clone();
+    let m = &sh.mixer;
+    ui.spacing_mut().item_spacing.y = 1.0;
+    ui.label(
+        RichText::new("MASTER")
+            .size(11.0)
+            .strong()
+            .color(theme::TEXT),
+    );
+    let mut mv = m.master_volume.get() / 1.25;
+    if widgets::knob(ui, &mut mv, 0.64, "LEVEL", false, theme::TEXT, KNOB).changed() {
+        m.master_volume.set(mv * 1.25);
+    }
+    let meter_h = (h - 250.0).clamp(60.0, 220.0);
+    let (r, _) = ui.allocate_exact_size(vec2(30.0, meter_h), Sense::hover());
+    widgets::meter(ui, r, &app.master_meter);
+    ui.add_space(2.0);
+    ui.label(
+        RichText::new("PHONES")
+            .size(10.5)
+            .strong()
+            .color(theme::CUE),
+    );
+    let mut cm = m.cue_mix.get();
+    if widgets::knob(ui, &mut cm, 0.0, "CUE/MST", true, theme::CUE, KNOB)
+        .on_hover_text("Kopfhörer: links nur Cue, rechts nur Master")
+        .changed()
+    {
+        m.cue_mix.set(cm);
+    }
+    let mut cv = m.cue_volume.get() / 1.25;
+    if widgets::knob(ui, &mut cv, 0.64, "VOL", false, theme::CUE, KNOB).changed() {
+        m.cue_volume.set(cv * 1.25);
+    }
+    let mut curve = m.xfader_curve.get();
+    if widgets::knob(ui, &mut curve, 0.5, "X-CURVE", false, theme::TEXT_DIM, KNOB)
+        .on_hover_text("Crossfader-Kurve: links weich (linear), Mitte konstante Leistung, rechts scharf (Scratch)")
+        .changed()
+    {
+        m.xfader_curve.set(curve);
+        app.cfg.crossfader_curve = curve;
+    }
+}
+
+/// The two effect units.
+pub fn fx_row(app: &mut RustDeckApp, ui: &mut egui::Ui) {
+    let sh = app.engine.shared.clone();
+    let w = ui.available_width();
+    ui.horizontal(|ui| {
+        for (u, fx) in sh.fx.iter().enumerate() {
+            egui::Frame::new()
+                .fill(theme::PANEL)
+                .stroke(Stroke::new(1.0_f32, theme::BORDER))
+                .corner_radius(6)
+                .inner_margin(egui::Margin::symmetric(8, 4))
+                .show(ui, |ui| {
+                    ui.set_width((w - 26.0) / NUM_FX_UNITS as f32);
+                    ui.set_height(52.0);
+                    ui.horizontal_centered(|ui| {
+                        let on = fx.enabled.get();
+                        if widgets::dj_button(
+                            ui,
+                            &format!("FX {}", u + 1),
+                            vec2(52.0, 40.0),
+                            ButtonStyle {
+                                color: theme::LOOP,
+                                active: on,
+                                text_size: 13.0,
+                            },
+                        )
+                        .on_hover_text("Effekt-Einheit ein/aus")
+                        .clicked()
+                        {
+                            fx.enabled.toggle();
+                        }
+                        ui.vertical(|ui| {
+                            let kind = FxKind::from_u32(fx.kind.get());
+                            egui::ComboBox::from_id_salt(("fxkind", u))
+                                .width(100.0)
+                                .selected_text(kind.name())
+                                .show_ui(ui, |ui| {
+                                    for k in FxKind::ALL {
+                                        if ui.selectable_label(k == kind, k.name()).clicked() {
+                                            fx.kind.set(k as u32);
+                                        }
+                                    }
+                                });
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                let mask = fx.assign.get();
+                                for d in 0..NUM_DECKS {
+                                    let bit = 1u32 << d;
+                                    let a = mask & bit != 0;
+                                    if widgets::dj_button(
+                                        ui,
+                                        &deck_letter(d).to_string(),
+                                        vec2(24.0, 18.0),
+                                        ButtonStyle {
+                                            color: theme::deck_color(d),
+                                            active: a,
+                                            text_size: 11.0,
+                                        },
+                                    )
+                                    .on_hover_text(format!(
+                                        "FX {} auf Deck {}",
+                                        u + 1,
+                                        deck_letter(d)
+                                    ))
+                                    .clicked()
+                                    {
+                                        fx.assign.set(mask ^ bit);
+                                    }
+                                }
+                            });
+                        });
+                        let kind = FxKind::from_u32(fx.kind.get());
+                        let mut wet = fx.wet.get();
+                        if widgets::knob(ui, &mut wet, 0.5, "MIX", false, theme::LOOP, 28.0)
+                            .changed()
+                        {
+                            fx.wet.set(wet);
+                        }
+                        let mut prm = fx.param.get();
+                        let bip = kind == FxKind::Filter;
+                        if widgets::knob(
+                            ui,
+                            &mut prm,
+                            0.5,
+                            kind.param_name(),
+                            bip,
+                            theme::LOOP,
+                            28.0,
+                        )
+                        .changed()
+                        {
+                            fx.param.set(prm);
+                        }
+                        // Beat multiplier.
+                        let beats = fx.beats.get();
+                        let idx = FX_BEATS
+                            .iter()
+                            .enumerate()
+                            .min_by(|a, b| (a.1 - beats).abs().total_cmp(&(b.1 - beats).abs()))
+                            .map(|(i, _)| i)
+                            .unwrap_or(4);
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new("BEATS").size(10.0).color(theme::TEXT_DIM));
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                if widgets::dj_button(
+                                    ui,
+                                    "◀",
+                                    vec2(20.0, 20.0),
+                                    ButtonStyle {
+                                        color: theme::TEXT,
+                                        active: false,
+                                        text_size: 10.0,
+                                    },
+                                )
+                                .clicked()
+                                {
+                                    fx.beats.set(FX_BEATS[idx.saturating_sub(1)]);
+                                }
+                                let (r, _) =
+                                    ui.allocate_exact_size(vec2(40.0, 20.0), Sense::hover());
+                                ui.painter().rect_filled(r, 3.0, theme::WAVE_BG);
+                                let txt = fx_beats_label(beats);
+                                ui.painter().text(
+                                    r.center(),
+                                    Align2::CENTER_CENTER,
+                                    txt,
+                                    FontId::monospace(12.0),
+                                    theme::LOOP,
+                                );
+                                if widgets::dj_button(
+                                    ui,
+                                    "▶",
+                                    vec2(20.0, 20.0),
+                                    ButtonStyle {
+                                        color: theme::TEXT,
+                                        active: false,
+                                        text_size: 10.0,
+                                    },
+                                )
+                                .clicked()
+                                {
+                                    fx.beats.set(FX_BEATS[(idx + 1).min(FX_BEATS.len() - 1)]);
+                                }
+                            });
+                        });
+                    });
+                });
+        }
+    });
+}
+
+fn fx_beats_label(b: f32) -> String {
+    if (b - 0.75).abs() < 1e-3 {
+        "3/4".into()
+    } else if b >= 1.0 {
+        format!("{}", b as u32)
+    } else {
+        format!("1/{}", (1.0 / b).round() as u32)
+    }
+}

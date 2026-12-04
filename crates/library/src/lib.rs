@@ -1,0 +1,872 @@
+//! # library
+//!
+//! RustDeck's music collection: persistent storage, folder import, instant
+//! search, sorting, playlists, crates and play history.
+//!
+//! ## Storage
+//! The collection is persisted in an embedded, transactional key-value
+//! database ([`redb`], pure Rust, crash-safe). Tracks, lists and history are
+//! stored as JSON documents keyed by id. **Why not SQLite (`rusqlite`)?**
+//! `rusqlite` needs a C compiler for its bundled SQLite; `redb` builds with
+//! nothing but `cargo` on every platform, which keeps the build simple. All
+//! queries RustDeck needs (search, sort, filters) run on an in-memory index
+//! anyway, which is what makes searching 50 000+ tracks instant.
+//!
+//! The in-memory index holds every [`Track`] plus a lower-cased search
+//! string; filtering 50 000 tracks takes a few milliseconds.
+
+pub mod external;
+pub mod model;
+pub mod scan;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use redb::{Database, ReadableTable, TableDefinition};
+use serde::{de::DeserializeOwned, Serialize};
+
+pub use model::*;
+
+const TRACKS: TableDefinition<u64, &[u8]> = TableDefinition::new("tracks");
+const LISTS: TableDefinition<u64, &[u8]> = TableDefinition::new("lists");
+const HISTORY: TableDefinition<u64, u64> = TableDefinition::new("history");
+const META: TableDefinition<&str, &[u8]> = TableDefinition::new("meta");
+
+/// Library errors.
+#[derive(Debug, thiserror::Error)]
+pub enum LibraryError {
+    /// Database error.
+    #[error("Datenbankfehler: {0}")]
+    Db(String),
+    /// Serialisation error.
+    #[error("Datenformat: {0}")]
+    Serde(#[from] serde_json::Error),
+}
+
+/// Start a write transaction without a synchronous fsync.
+///
+/// Library writes happen on the GUI thread (analysis results, cues, play
+/// history). An fsync per commit can block for tens of milliseconds and made
+/// the scrolling waveforms hitch now and then. `Eventual` hands the data to
+/// the OS immediately (safe if the app crashes) and lets it reach the disk
+/// shortly after; the database stays consistent in any case.
+fn begin(db: &Database) -> Result<redb::WriteTransaction> {
+    let mut w = db.begin_write().map_err(db_err)?;
+    w.set_durability(redb::Durability::Eventual);
+    Ok(w)
+}
+
+fn db_err<E: std::fmt::Display>(e: E) -> LibraryError {
+    LibraryError::Db(e.to_string())
+}
+
+/// Result type of this crate.
+pub type Result<T> = std::result::Result<T, LibraryError>;
+
+/// Which tracks a view shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// The whole collection.
+    Collection,
+    /// A playlist or crate.
+    List(u64),
+    /// The play history.
+    History,
+}
+
+/// The music library.
+pub struct Library {
+    db: Option<Database>,
+    tracks: Vec<Track>,
+    index: HashMap<TrackId, usize>,
+    by_path: HashMap<PathBuf, TrackId>,
+    lists: Vec<TrackList>,
+    history: Vec<HistoryEntry>,
+    next_id: u64,
+    /// Folders imported by the user (watched for new files).
+    pub folders: Vec<PathBuf>,
+    revision: u64,
+}
+
+impl Library {
+    /// An empty, purely in-memory library (tests, demo, fallback).
+    pub fn in_memory() -> Self {
+        Self {
+            db: None,
+            tracks: Vec::new(),
+            index: HashMap::new(),
+            by_path: HashMap::new(),
+            lists: Vec::new(),
+            history: Vec::new(),
+            next_id: 1,
+            folders: Vec::new(),
+            revision: 0,
+        }
+    }
+
+    /// Open (or create) the library database at `path`.
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let db = Database::create(path).map_err(db_err)?;
+        // Make sure all tables exist.
+        {
+            let w = db.begin_write().map_err(db_err)?;
+            w.open_table(TRACKS).map_err(db_err)?;
+            w.open_table(LISTS).map_err(db_err)?;
+            w.open_table(HISTORY).map_err(db_err)?;
+            w.open_table(META).map_err(db_err)?;
+            w.commit().map_err(db_err)?;
+        }
+        let mut lib = Self::in_memory();
+        {
+            let r = db.begin_read().map_err(db_err)?;
+            let t = r.open_table(TRACKS).map_err(db_err)?;
+            for item in t.iter().map_err(db_err)? {
+                let (_, v) = item.map_err(db_err)?;
+                if let Ok(mut track) = serde_json::from_slice::<Track>(v.value()) {
+                    track.update_search_text();
+                    lib.insert_mem(track);
+                }
+            }
+            let l = r.open_table(LISTS).map_err(db_err)?;
+            for item in l.iter().map_err(db_err)? {
+                let (_, v) = item.map_err(db_err)?;
+                if let Ok(list) = serde_json::from_slice::<TrackList>(v.value()) {
+                    lib.lists.push(list);
+                }
+            }
+            let h = r.open_table(HISTORY).map_err(db_err)?;
+            for item in h.iter().map_err(db_err)? {
+                let (k, v) = item.map_err(db_err)?;
+                lib.history.push(HistoryEntry {
+                    played_at_ms: k.value() / 1000,
+                    track: v.value(),
+                });
+            }
+            let m = r.open_table(META).map_err(db_err)?;
+            if let Some(v) = m.get("folders").map_err(db_err)? {
+                lib.folders = serde_json::from_slice(v.value()).unwrap_or_default();
+            }
+        }
+        lib.lists.sort_by_key(|l| l.id);
+        lib.next_id = lib
+            .tracks
+            .iter()
+            .map(|t| t.id)
+            .chain(lib.lists.iter().map(|l| l.id))
+            .max()
+            .unwrap_or(0)
+            + 1;
+        lib.db = Some(db);
+        Ok(lib)
+    }
+
+    fn insert_mem(&mut self, t: Track) {
+        self.by_path.insert(t.path.clone(), t.id);
+        if let Some(&i) = self.index.get(&t.id) {
+            self.tracks[i] = t;
+        } else {
+            self.index.insert(t.id, self.tracks.len());
+            self.tracks.push(t);
+        }
+        self.revision += 1;
+    }
+
+    fn put<T: Serialize>(
+        &self,
+        table: TableDefinition<u64, &[u8]>,
+        items: &[(u64, &T)],
+    ) -> Result<()> {
+        let Some(db) = &self.db else { return Ok(()) };
+        let w = begin(db)?;
+        {
+            let mut t = w.open_table(table).map_err(db_err)?;
+            for (id, item) in items {
+                let bytes = serde_json::to_vec(item)?;
+                t.insert(*id, bytes.as_slice()).map_err(db_err)?;
+            }
+        }
+        w.commit().map_err(db_err)
+    }
+
+    fn put_meta<T: Serialize>(&self, key: &str, v: &T) -> Result<()> {
+        let Some(db) = &self.db else { return Ok(()) };
+        let w = begin(db)?;
+        {
+            let mut t = w.open_table(META).map_err(db_err)?;
+            let bytes = serde_json::to_vec(v)?;
+            t.insert(key, bytes.as_slice()).map_err(db_err)?;
+        }
+        w.commit().map_err(db_err)
+    }
+
+    /// Read a value stored with [`Library::set_setting`].
+    pub fn setting<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
+        let db = self.db.as_ref()?;
+        let r = db.begin_read().ok()?;
+        let t = r.open_table(META).ok()?;
+        let v = t.get(key).ok()??;
+        serde_json::from_slice(v.value()).ok()
+    }
+
+    /// Store an arbitrary setting in the database.
+    pub fn set_setting<T: Serialize>(&self, key: &str, v: &T) -> Result<()> {
+        self.put_meta(key, v)
+    }
+
+    /// Changes whenever tracks are added or modified (for view caching).
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Number of tracks.
+    pub fn len(&self) -> usize {
+        self.tracks.len()
+    }
+
+    /// Is the collection empty?
+    pub fn is_empty(&self) -> bool {
+        self.tracks.is_empty()
+    }
+
+    /// All tracks.
+    pub fn tracks(&self) -> &[Track] {
+        &self.tracks
+    }
+
+    /// Look up a track.
+    pub fn get(&self, id: TrackId) -> Option<&Track> {
+        self.index.get(&id).map(|&i| &self.tracks[i])
+    }
+
+    /// Look up a track by file path.
+    pub fn find_by_path(&self, p: &Path) -> Option<&Track> {
+        self.by_path.get(p).and_then(|id| self.get(*id))
+    }
+
+    /// Add scanned tracks (from [`scan`]); already known paths are skipped.
+    /// Returns the ids of the new tracks.
+    pub fn add_scanned(&mut self, scanned: Vec<Track>) -> Result<Vec<TrackId>> {
+        let mut new = Vec::new();
+        for mut t in scanned {
+            if self.by_path.contains_key(&t.path) {
+                continue;
+            }
+            t.id = self.next_id;
+            self.next_id += 1;
+            t.update_search_text();
+            new.push(t.id);
+            self.insert_mem(t);
+        }
+        let items: Vec<(u64, &Track)> = new
+            .iter()
+            .filter_map(|id| self.get(*id).map(|t| (*id, t)))
+            .collect();
+        self.put(TRACKS, &items)?;
+        Ok(new)
+    }
+
+    /// Add (or find) a single file, e.g. dropped from the file manager.
+    pub fn add_file(&mut self, path: &Path) -> Result<TrackId> {
+        if let Some(t) = self.find_by_path(path) {
+            return Ok(t.id);
+        }
+        let t = scan::read_track(path);
+        let ids = self.add_scanned(vec![t])?;
+        ids.first()
+            .copied()
+            .ok_or_else(|| LibraryError::Db("Track konnte nicht angelegt werden".into()))
+    }
+
+    /// Modify a track and persist it.
+    pub fn update<F: FnOnce(&mut Track)>(&mut self, id: TrackId, f: F) -> Result<()> {
+        let Some(&i) = self.index.get(&id) else {
+            return Ok(());
+        };
+        f(&mut self.tracks[i]);
+        self.tracks[i].update_search_text();
+        self.revision += 1;
+        let t = &self.tracks[i];
+        self.put(TRACKS, &[(id, t)])
+    }
+
+    /// Store analysis results.
+    pub fn set_analysis(
+        &mut self,
+        id: TrackId,
+        bpm: f64,
+        grid_offset: f64,
+        key: Option<String>,
+    ) -> Result<()> {
+        self.update(id, |t| {
+            if bpm > 0.0 {
+                t.bpm = bpm;
+                t.grid_offset = grid_offset;
+            }
+            if let Some(k) = key {
+                t.key = k;
+            }
+            t.analyzed = true;
+        })
+    }
+
+    /// Store cue point and hot cues of a track.
+    pub fn set_cues(
+        &mut self,
+        id: TrackId,
+        cue_point: f64,
+        positions: [Option<f64>; HOT_CUES],
+    ) -> Result<()> {
+        self.update(id, |t| {
+            t.cue_point = cue_point;
+            for (i, p) in positions.iter().enumerate() {
+                t.hot_cues[i] = p.map(|pos| HotCue {
+                    position: pos,
+                    color: t.hot_cues[i]
+                        .as_ref()
+                        .map(|h| h.color)
+                        .unwrap_or(HOT_CUE_COLORS[i]),
+                    label: t.hot_cues[i]
+                        .as_ref()
+                        .map(|h| h.label.clone())
+                        .unwrap_or_default(),
+                });
+            }
+        })
+    }
+
+    /// Remove tracks from the collection (files are not touched).
+    pub fn remove(&mut self, ids: &[TrackId]) -> Result<()> {
+        for id in ids {
+            if let Some(i) = self.index.remove(id) {
+                let t = self.tracks.swap_remove(i);
+                self.by_path.remove(&t.path);
+                if i < self.tracks.len() {
+                    let moved = self.tracks[i].id;
+                    self.index.insert(moved, i);
+                }
+            }
+        }
+        for l in &mut self.lists {
+            l.tracks.retain(|t| !ids.contains(t));
+        }
+        self.revision += 1;
+        if let Some(db) = &self.db {
+            let w = begin(db)?;
+            {
+                let mut t = w.open_table(TRACKS).map_err(db_err)?;
+                for id in ids {
+                    t.remove(*id).map_err(db_err)?;
+                }
+            }
+            w.commit().map_err(db_err)?;
+        }
+        let lists: Vec<(u64, &TrackList)> = self.lists.iter().map(|l| (l.id, l)).collect();
+        self.put(LISTS, &lists)
+    }
+
+    /// Remember an imported folder.
+    pub fn add_folder(&mut self, p: PathBuf) -> Result<()> {
+        if !self.folders.contains(&p) {
+            self.folders.push(p);
+            self.put_meta("folders", &self.folders)?;
+        }
+        Ok(())
+    }
+
+    // ----- lists ------------------------------------------------------------
+
+    /// All playlists and crates.
+    pub fn lists(&self) -> &[TrackList] {
+        &self.lists
+    }
+
+    /// Get a list.
+    pub fn list(&self, id: u64) -> Option<&TrackList> {
+        self.lists.iter().find(|l| l.id == id)
+    }
+
+    /// Create a playlist or crate.
+    pub fn create_list(&mut self, name: &str, kind: ListKind) -> Result<u64> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let l = TrackList {
+            id,
+            name: name.to_string(),
+            kind,
+            tracks: Vec::new(),
+        };
+        self.put(LISTS, &[(id, &l)])?;
+        self.lists.push(l);
+        Ok(id)
+    }
+
+    fn save_list(&self, id: u64) -> Result<()> {
+        if let Some(l) = self.list(id) {
+            self.put(LISTS, &[(id, l)])?;
+        }
+        Ok(())
+    }
+
+    /// Rename a list.
+    pub fn rename_list(&mut self, id: u64, name: &str) -> Result<()> {
+        if let Some(l) = self.lists.iter_mut().find(|l| l.id == id) {
+            l.name = name.to_string();
+        }
+        self.save_list(id)
+    }
+
+    /// Delete a list.
+    pub fn delete_list(&mut self, id: u64) -> Result<()> {
+        self.lists.retain(|l| l.id != id);
+        if let Some(db) = &self.db {
+            let w = begin(db)?;
+            {
+                let mut t = w.open_table(LISTS).map_err(db_err)?;
+                t.remove(id).map_err(db_err)?;
+            }
+            w.commit().map_err(db_err)?;
+        }
+        Ok(())
+    }
+
+    /// Add tracks to a list (crates ignore duplicates).
+    pub fn add_to_list(&mut self, id: u64, tracks: &[TrackId]) -> Result<()> {
+        if let Some(l) = self.lists.iter_mut().find(|l| l.id == id) {
+            for t in tracks {
+                if l.kind == ListKind::Crate && l.tracks.contains(t) {
+                    continue;
+                }
+                l.tracks.push(*t);
+            }
+        }
+        self.save_list(id)
+    }
+
+    /// Remove the entries at `positions` from a list.
+    pub fn remove_from_list(&mut self, id: u64, tracks: &[TrackId]) -> Result<()> {
+        if let Some(l) = self.lists.iter_mut().find(|l| l.id == id) {
+            l.tracks.retain(|t| !tracks.contains(t));
+        }
+        self.save_list(id)
+    }
+
+    /// Move a playlist entry from one position to another.
+    pub fn move_in_list(&mut self, id: u64, from: usize, to: usize) -> Result<()> {
+        if let Some(l) = self.lists.iter_mut().find(|l| l.id == id) {
+            if from < l.tracks.len() && to < l.tracks.len() {
+                let t = l.tracks.remove(from);
+                l.tracks.insert(to, t);
+            }
+        }
+        self.save_list(id)
+    }
+
+    // ----- history ----------------------------------------------------------
+
+    /// Record that a track was played.
+    pub fn record_play(&mut self, id: TrackId) -> Result<()> {
+        let now = now_millis();
+        self.history.push(HistoryEntry {
+            played_at_ms: now,
+            track: id,
+        });
+        if let Some(db) = &self.db {
+            let w = begin(db)?;
+            {
+                let mut t = w.open_table(HISTORY).map_err(db_err)?;
+                // Key = ms * 1000 + sequence to keep keys unique.
+                let key = now * 1000 + (self.history.len() as u64 % 1000);
+                t.insert(key, id).map_err(db_err)?;
+            }
+            w.commit().map_err(db_err)?;
+        }
+        let secs = now / 1000;
+        self.update(id, |t| {
+            t.play_count += 1;
+            t.last_played = Some(secs);
+        })
+    }
+
+    /// The play history, oldest first.
+    pub fn history(&self) -> &[HistoryEntry] {
+        &self.history
+    }
+
+    // ----- search -----------------------------------------------------------
+
+    /// Ids of the tracks in a source, in source order.
+    pub fn source_ids(&self, source: Source) -> Vec<TrackId> {
+        match source {
+            Source::Collection => self.tracks.iter().map(|t| t.id).collect(),
+            Source::List(id) => self.list(id).map(|l| l.tracks.clone()).unwrap_or_default(),
+            Source::History => self.history.iter().rev().map(|h| h.track).collect(),
+        }
+    }
+
+    /// Filter and sort. Every whitespace separated word of `query` must
+    /// appear in title, artist, album, genre, key, BPM, comment or file name.
+    pub fn query(
+        &self,
+        source: Source,
+        query: &str,
+        sort: SortColumn,
+        ascending: bool,
+    ) -> Vec<TrackId> {
+        let terms: Vec<String> = query.split_whitespace().map(|s| s.to_lowercase()).collect();
+        let mut ids: Vec<(usize, TrackId)> = self
+            .source_ids(source)
+            .into_iter()
+            .enumerate()
+            .filter(|(_, id)| {
+                self.get(*id)
+                    .is_some_and(|t| terms.iter().all(|q| t.search_text.contains(q.as_str())))
+            })
+            .collect();
+        if sort != SortColumn::Index {
+            // Keys are computed once per track (lower-casing strings inside the
+            // comparator allocated millions of times for big libraries and
+            // blocked the GUI thread for tens of milliseconds).
+            ids.sort_by_cached_key(|(i, id)| (self.get(*id).map(|t| sort_key(t, sort)), *i));
+        }
+        if !ascending {
+            ids.reverse();
+        }
+        ids.into_iter().map(|(_, id)| id).collect()
+    }
+}
+
+fn camelot_rank(k: &str) -> u32 {
+    if k.is_empty() {
+        return u32::MAX;
+    }
+    let (num, letter) = k.split_at(k.len() - 1);
+    num.parse::<u32>().unwrap_or(99) * 2 + if letter == "B" { 1 } else { 0 }
+}
+
+impl Library {
+    /// Merge a foreign library (Rekordbox/Traktor). Tracks are matched by
+    /// path; unknown tracks are added. Returns (new, updated, playlists).
+    pub fn merge_external(
+        &mut self,
+        ext: external::ExternalLibrary,
+    ) -> Result<(usize, usize, usize)> {
+        let mut new_tracks = Vec::new();
+        let mut updated = 0;
+        let mut ext_to_id: HashMap<String, TrackId> = HashMap::new();
+        for e in &ext.tracks {
+            if let Some(id) = self.find_by_path(&e.path).map(|t| t.id) {
+                ext_to_id.insert(e.ext_id.clone(), id);
+                let e = e.clone();
+                self.update(id, |t| apply_external(t, &e))?;
+                updated += 1;
+            } else {
+                let mut t = Track {
+                    path: e.path.clone(),
+                    title: if e.title.is_empty() {
+                        e.path
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().to_string())
+                            .unwrap_or_default()
+                    } else {
+                        e.title.clone()
+                    },
+                    added: now_secs(),
+                    ..Default::default()
+                };
+                apply_external(&mut t, e);
+                new_tracks.push((e.ext_id.clone(), t));
+            }
+        }
+        let (keys, tracks): (Vec<String>, Vec<Track>) = new_tracks.into_iter().unzip();
+        let added = tracks.len();
+        let paths: Vec<PathBuf> = tracks.iter().map(|t| t.path.clone()).collect();
+        self.add_scanned(tracks)?;
+        for (k, p) in keys.into_iter().zip(paths) {
+            if let Some(t) = self.find_by_path(&p) {
+                ext_to_id.insert(k, t.id);
+            }
+        }
+        let mut lists = 0;
+        for (name, entries) in ext.playlists {
+            let ids: Vec<TrackId> = entries
+                .iter()
+                .filter_map(|e| ext_to_id.get(e).copied())
+                .collect();
+            if ids.is_empty() {
+                continue;
+            }
+            let id = self.create_list(&name, ListKind::Playlist)?;
+            self.add_to_list(id, &ids)?;
+            lists += 1;
+        }
+        Ok((added, updated, lists))
+    }
+}
+
+fn apply_external(t: &mut Track, e: &external::ExternalTrack) {
+    let fill = |dst: &mut String, src: &str| {
+        if dst.is_empty() && !src.is_empty() {
+            *dst = src.to_string();
+        }
+    };
+    fill(&mut t.artist, &e.artist);
+    fill(&mut t.album, &e.album);
+    fill(&mut t.genre, &e.genre);
+    if !e.key.is_empty() {
+        t.key = e.key.clone();
+    }
+    if e.bpm > 0.0 {
+        t.bpm = e.bpm;
+    }
+    if e.duration > 0.0 {
+        t.duration = e.duration;
+    }
+    if let Some(g) = e.grid_offset {
+        t.grid_offset = g;
+    }
+    if let Some(c) = e.cue_point {
+        t.cue_point = c;
+    }
+    for &(slot, pos, color) in &e.hot_cues {
+        if slot < HOT_CUES {
+            t.hot_cues[slot] = Some(HotCue {
+                position: pos,
+                color: color.unwrap_or(HOT_CUE_COLORS[slot]),
+                label: String::new(),
+            });
+        }
+    }
+    t.update_search_text();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(title: &str, artist: &str, bpm: f64, key: &str) -> Track {
+        let mut t = Track {
+            path: PathBuf::from(format!("/music/{artist} - {title}.mp3")),
+            title: title.into(),
+            artist: artist.into(),
+            bpm,
+            key: key.into(),
+            ..Default::default()
+        };
+        t.update_search_text();
+        t
+    }
+
+    fn sample() -> Library {
+        let mut lib = Library::in_memory();
+        lib.add_scanned(vec![
+            track("Sunrise", "Alpha", 124.0, "8A"),
+            track("Moonlight", "Beta", 128.0, "5B"),
+            track("Deep Sunrise", "Gamma", 120.0, "12A"),
+        ])
+        .unwrap();
+        lib
+    }
+
+    #[test]
+    fn search_matches_all_terms() {
+        let lib = sample();
+        assert_eq!(
+            lib.query(Source::Collection, "sunrise", SortColumn::Title, true)
+                .len(),
+            2
+        );
+        assert_eq!(
+            lib.query(Source::Collection, "sunrise gamma", SortColumn::Title, true)
+                .len(),
+            1
+        );
+        assert_eq!(
+            lib.query(Source::Collection, "128", SortColumn::Title, true)
+                .len(),
+            1
+        );
+        assert_eq!(
+            lib.query(Source::Collection, "", SortColumn::Title, true)
+                .len(),
+            3
+        );
+        assert!(lib
+            .query(Source::Collection, "zzz", SortColumn::Title, true)
+            .is_empty());
+    }
+
+    #[test]
+    fn sorting() {
+        let lib = sample();
+        let by_bpm = lib.query(Source::Collection, "", SortColumn::Bpm, true);
+        let bpms: Vec<f64> = by_bpm.iter().map(|id| lib.get(*id).unwrap().bpm).collect();
+        assert_eq!(bpms, vec![120.0, 124.0, 128.0]);
+        let by_key = lib.query(Source::Collection, "", SortColumn::Key, false);
+        let keys: Vec<&str> = by_key
+            .iter()
+            .map(|id| lib.get(*id).unwrap().key.as_str())
+            .collect();
+        assert_eq!(keys, vec!["12A", "8A", "5B"]);
+    }
+
+    #[test]
+    fn duplicates_are_skipped() {
+        let mut lib = sample();
+        let ids = lib
+            .add_scanned(vec![track("Sunrise", "Alpha", 124.0, "8A")])
+            .unwrap();
+        assert!(ids.is_empty());
+        assert_eq!(lib.len(), 3);
+    }
+
+    #[test]
+    fn playlists_crates_and_history() {
+        let mut lib = sample();
+        let ids = lib.source_ids(Source::Collection);
+        let p = lib.create_list("Set", ListKind::Playlist).unwrap();
+        lib.add_to_list(p, &[ids[0], ids[1], ids[0]]).unwrap();
+        assert_eq!(lib.list(p).unwrap().tracks.len(), 3);
+        let c = lib.create_list("Crate", ListKind::Crate).unwrap();
+        lib.add_to_list(c, &[ids[0], ids[0]]).unwrap();
+        assert_eq!(lib.list(c).unwrap().tracks.len(), 1);
+        lib.move_in_list(p, 0, 2).unwrap();
+        assert_eq!(lib.list(p).unwrap().tracks, vec![ids[1], ids[0], ids[0]]);
+        lib.record_play(ids[2]).unwrap();
+        assert_eq!(lib.source_ids(Source::History), vec![ids[2]]);
+        assert_eq!(lib.get(ids[2]).unwrap().play_count, 1);
+        lib.remove(&[ids[0]]).unwrap();
+        assert_eq!(lib.list(p).unwrap().tracks, vec![ids[1]]);
+        assert!(lib.get(ids[0]).is_none());
+        assert!(lib.get(ids[1]).is_some());
+    }
+
+    #[test]
+    fn persists_to_disk() {
+        let dir = std::env::temp_dir().join(format!("rustdeck_lib_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("lib.redb");
+        let id;
+        {
+            let mut lib = Library::open(&path).unwrap();
+            lib.add_scanned(vec![track("Persist", "Me", 125.0, "1A")])
+                .unwrap();
+            id = lib.tracks()[0].id;
+            lib.set_cues(
+                id,
+                1.5,
+                [Some(10.0), None, None, None, None, None, None, Some(99.0)],
+            )
+            .unwrap();
+            let l = lib.create_list("Saved", ListKind::Crate).unwrap();
+            lib.add_to_list(l, &[id]).unwrap();
+            lib.record_play(id).unwrap();
+            lib.add_folder(PathBuf::from("/music")).unwrap();
+        }
+        let lib = Library::open(&path).unwrap();
+        let t = lib.get(id).unwrap();
+        assert_eq!(t.title, "Persist");
+        assert_eq!(t.cue_point, 1.5);
+        assert_eq!(t.hot_cues[0].as_ref().unwrap().position, 10.0);
+        assert_eq!(t.hot_cues[7].as_ref().unwrap().color, HOT_CUE_COLORS[7]);
+        assert_eq!(lib.lists().len(), 1);
+        assert_eq!(lib.history().len(), 1);
+        assert_eq!(lib.folders, vec![PathBuf::from("/music")]);
+        assert!(lib.search_ok());
+    }
+
+    impl Library {
+        fn search_ok(&self) -> bool {
+            !self
+                .query(Source::Collection, "persist", SortColumn::Title, true)
+                .is_empty()
+        }
+    }
+
+    #[test]
+    fn large_collection_search_is_fast() {
+        let mut lib = Library::in_memory();
+        let tracks: Vec<Track> = (0..50_000)
+            .map(|i| {
+                track(
+                    &format!("Track {i}"),
+                    &format!("Artist {}", i % 997),
+                    100.0 + (i % 60) as f64,
+                    "8A",
+                )
+            })
+            .collect();
+        lib.add_scanned(tracks).unwrap();
+        let start = std::time::Instant::now();
+        let r = lib.query(Source::Collection, "artist 99", SortColumn::Bpm, true);
+        let el = start.elapsed();
+        assert!(!r.is_empty());
+        // Generous bound so slow CI machines in debug mode still pass.
+        assert!(el.as_millis() < 1500, "{el:?}");
+    }
+
+    #[test]
+    fn merges_external_library() {
+        let mut lib = sample();
+        let existing = lib.tracks()[0].path.clone();
+        let ext = external::ExternalLibrary {
+            tracks: vec![
+                external::ExternalTrack {
+                    ext_id: "1".into(),
+                    path: existing,
+                    bpm: 125.5,
+                    hot_cues: vec![(2, 33.0, None)],
+                    ..Default::default()
+                },
+                external::ExternalTrack {
+                    ext_id: "2".into(),
+                    path: PathBuf::from("/other/new.mp3"),
+                    title: "New".into(),
+                    ..Default::default()
+                },
+            ],
+            playlists: vec![("Imported".into(), vec!["2".into(), "1".into()])],
+        };
+        let (added, updated, lists) = lib.merge_external(ext).unwrap();
+        assert_eq!((added, updated, lists), (1, 1, 1));
+        assert_eq!(lib.len(), 4);
+        assert_eq!(lib.tracks()[0].bpm, 125.5);
+        assert_eq!(lib.lists()[0].tracks.len(), 2);
+    }
+}
+
+/// Precomputed sort key of one track.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum SortKey {
+    /// Text: (is_empty, lower-case primary, lower-case secondary) – empty last.
+    Text(bool, String, String),
+    /// Number with a total order (f64 bits mapped to sortable u64).
+    Num(u64),
+}
+
+fn f64_key(v: f64) -> u64 {
+    let b = v.to_bits();
+    if b >> 63 == 1 {
+        !b
+    } else {
+        b | (1 << 63)
+    }
+}
+
+fn sort_key(t: &Track, sort: SortColumn) -> SortKey {
+    let text = |a: &str, b: &str| SortKey::Text(a.is_empty(), a.to_lowercase(), b.to_lowercase());
+    match sort {
+        SortColumn::Index => SortKey::Num(0),
+        SortColumn::Title => text(&t.title, ""),
+        SortColumn::Artist => text(&t.artist, &t.title),
+        SortColumn::Album => text(&t.album, ""),
+        SortColumn::Genre => text(&t.genre, ""),
+        SortColumn::Bpm => SortKey::Num(f64_key(t.bpm)),
+        SortColumn::Key => SortKey::Num(camelot_rank(&t.key) as u64),
+        SortColumn::Duration => SortKey::Num(f64_key(t.duration)),
+        SortColumn::Added => SortKey::Num(t.added),
+        SortColumn::Plays => SortKey::Num(t.play_count as u64),
+    }
+}

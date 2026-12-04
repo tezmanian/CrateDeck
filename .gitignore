@@ -1,0 +1,17 @@
+# Build output
+/target/
+
+# Screenshots from test runs (the README image is kept)
+/shots/*
+!/shots/now.png
+
+# AI models are downloaded at runtime into the user data folder – never commit them
+*.onnx
+*.onnx.part
+
+# Editor / OS clutter
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
