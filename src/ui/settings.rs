@@ -864,6 +864,13 @@ fn stems_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         &mut app.cfg.save_stems,
         tr("Getrennte Stems speichern (beim nächsten Laden sofort da)"),
     );
+    ui.checkbox(
+        &mut app.cfg.reset_stems_on_load,
+        tr("Stem-Regler beim Laden zurücksetzen"),
+    )
+    .on_hover_text(tr(
+        "Lautstärke 100 % und Filter aus für jeden neu geladenen Track",
+    ));
     ui.horizontal(|ui| {
         if ui
             .button(tr("Stems für die ganze Sammlung vorberechnen"))

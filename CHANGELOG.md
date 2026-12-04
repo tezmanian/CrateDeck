@@ -6,6 +6,20 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Stem channels:** volume 0–100 % per stem (drag, mouse wheel, double-click
+  100 %), mute remembers the previous volume, a one-knob filter per stem
+  (low-pass/high-pass like the channel filter), and acapella/instrumental/drums
+  pads that restore the previous state on a second press. Stem controls reset
+  for each new track (can be switched off).
+- **Effects on single stems:** an FX unit can be routed to chosen stems of a
+  deck (right-click its A/B button), e.g. echo only on the vocals; the echo
+  rings out after the stem is muted.
+- MIDI-learn targets for volume and filter of every stem, keyboard actions
+  “Stem … mute/on”, MCP `set_stems` with `filter` and filter values in
+  `get_status`.
+
 ## [0.4.0] - 2026-12-04
 
 First public release: CrateDeck can be downloaded as ready-made packages for

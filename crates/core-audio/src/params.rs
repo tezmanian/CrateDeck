@@ -65,6 +65,8 @@ pub struct DeckParams {
     pub vinyl_signal: AtomicF32,
     /// Stem volumes 0..1: vocals, drums, bass, melody (used once stems exist).
     pub stems: [AtomicF32; 4],
+    /// Stem filters −1 (low-pass) … 0 (off) … +1 (high-pass), same order.
+    pub stem_filter: [AtomicF32; 4],
 }
 
 impl Default for DeckParams {
@@ -89,6 +91,7 @@ impl Default for DeckParams {
             vinyl_speed: AtomicF32::new(0.0),
             vinyl_signal: AtomicF32::new(0.0),
             stems: std::array::from_fn(|_| AtomicF32::new(1.0)),
+            stem_filter: std::array::from_fn(|_| AtomicF32::new(0.0)),
         }
     }
 }
@@ -160,10 +163,14 @@ pub struct FxParams {
     pub beats: AtomicF32,
     /// Bit mask of decks routed through this unit (bit 0 = deck A).
     pub assign: AtomicU32Cell,
+    /// Stem routing: 4 bits per deck (bit `4·deck + stem`, stems in the
+    /// order vocals, drums, bass, melody). If a routed deck has stem bits set
+    /// and its stems are ready, only those stems go through the unit.
+    pub stem_mask: AtomicU32Cell,
 }
 
 impl FxParams {
-    fn new(unit: usize) -> Self {
+    pub(crate) fn new(unit: usize) -> Self {
         Self {
             enabled: Flag::new(false),
             kind: AtomicU32Cell::new(if unit == 0 { 1 } else { 2 }),
@@ -171,6 +178,7 @@ impl FxParams {
             param: AtomicF32::new(0.5),
             beats: AtomicF32::new(0.75),
             assign: AtomicU32Cell::new(1 << unit.min(NUM_DECKS - 1)),
+            stem_mask: AtomicU32Cell::new(0),
         }
     }
 }

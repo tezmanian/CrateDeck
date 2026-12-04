@@ -4,9 +4,10 @@
 use std::sync::Arc;
 
 use crate::dsp::{hermite, PitchShifter, Smoother, SweepFilter, ThreeBandEq};
-use crate::params::{DeckParams, DeckStatus};
+use crate::fx::{FxKind, FxState};
+use crate::params::{DeckParams, DeckStatus, FxParams};
 use crate::track::{StemBuffers, TrackBuffer};
-use crate::HOT_CUES;
+use crate::{HOT_CUES, NUM_FX_UNITS};
 
 /// Frames used to crossfade jumps (hot cues, loops, seeks) to avoid clicks.
 const JUMP_FADE: u32 = 96;
@@ -18,6 +19,10 @@ pub struct Deck {
     /// Separated stems of the loaded track.
     stems: Option<Arc<StemBuffers>>,
     stem_gain: [Smoother; 4],
+    /// One sweep filter per stem (vocals, drums, bass, melody).
+    stem_filter: [SweepFilter; 4],
+    /// Effect units applied to single stems (one state per FX unit).
+    stem_fx: Vec<FxState>,
     sr: f64,
     /// Play position in frames (fractional).
     pub pos: f64,
@@ -72,6 +77,8 @@ impl Deck {
             track: None,
             stems: None,
             stem_gain: [Smoother::new(1.0, 8.0, srf); 4],
+            stem_filter: std::array::from_fn(|_| SweepFilter::new(srf)),
+            stem_fx: (0..NUM_FX_UNITS).map(|_| FxState::new(srf)).collect(),
             sr: sr as f64,
             pos: 0.0,
             playing: false,
@@ -456,27 +463,17 @@ impl Deck {
         ]
     }
 
-    /// Read a frame, mixing the stems with gains (vocals, drums, bass,
-    /// melody). Melody is the residual so unity gains give the original.
+    /// Read the four stems of a frame (vocals, drums, bass, melody). Melody
+    /// is the residual `original − vocals − drums − bass`, so the four always
+    /// add up to the original.
     #[inline]
-    fn read_mix(
-        &self,
-        track: &TrackBuffer,
-        stems: Option<&StemBuffers>,
-        pos: f64,
-        g: [f32; 4],
-    ) -> [f32; 2] {
+    fn read_stems(&self, track: &TrackBuffer, st: &StemBuffers, pos: f64) -> [[f32; 2]; 4] {
         let o = self.read(track, pos);
-        let Some(st) = stems else { return o };
         let v = Self::read_stem(&st.vocals, pos);
         let d = Self::read_stem(&st.drums, pos);
         let b = Self::read_stem(&st.bass, pos);
-        let mut out = [0.0; 2];
-        for ch in 0..2 {
-            let other = o[ch] - v[ch] - d[ch] - b[ch];
-            out[ch] = v[ch] * g[0] + d[ch] * g[1] + b[ch] * g[2] + other * g[3];
-        }
-        out
+        let m = [o[0] - v[0] - d[0] - b[0], o[1] - v[1] - d[1] - b[1]];
+        [v, d, b, m]
     }
 
     /// Attach stems (only if they belong to the loaded track). Returns the
@@ -508,6 +505,8 @@ impl Deck {
         params: &DeckParams,
         rate: f64,
         hq_keylock: bool,
+        fx: &[FxParams],
+        deck_index: usize,
     ) {
         self.last_rate = rate;
         self.stem_peak = [0.0; 4];
@@ -563,6 +562,28 @@ impl Deck {
         let ratio = (1.0 / rate.max(0.05)) as f32;
         let stems = self.stems.clone();
         let stem_targets: [f32; 4] = std::array::from_fn(|i| params.stems[i].get());
+        let filter_targets: [f32; 4] = std::array::from_fn(|i| params.stem_filter[i].get());
+        // Effect units routed to single stems of this deck.
+        let fx_route: [StemFxRoute; NUM_FX_UNITS] = std::array::from_fn(|u| {
+            fx.get(u)
+                .map(|p| StemFxRoute::read(p, deck_index))
+                .unwrap_or_default()
+        });
+        let beat_sec = {
+            let bpm = self.effective_bpm();
+            if bpm > 1.0 {
+                (60.0 / bpm) as f32
+            } else {
+                0.5
+            }
+        };
+        let filters_active =
+            (0..4).any(|k| filter_targets[k].abs() > 1e-6 || !self.stem_filter[k].is_idle());
+        let fx_active = fx_route
+            .iter()
+            .zip(&self.stem_fx)
+            .any(|(r, s)| !s.idle(r.enabled && r.mask != 0));
+        let stem_busy = filters_active || fx_active;
         for f in out.iter_mut() {
             let run = self.run.next(if self.playing { 1.0 } else { 0.0 });
             // Smoothed stem gains (click-free muting).
@@ -587,23 +608,53 @@ impl Deck {
                 }
             }
             self.meter_tick = self.meter_tick.wrapping_add(1);
-            let use_stems = stems.is_some() && g.iter().any(|x| (x - 1.0).abs() > 1e-4);
-            let st = if use_stems { stems.as_deref() } else { None };
+            // The stem path is only used while something acts on single
+            // stems; otherwise the original is played untouched.
+            let st = stems
+                .as_deref()
+                .filter(|_| stem_busy || g.iter().any(|x| (x - 1.0).abs() > 1e-4));
             let mut s = [0.0f32; 2];
+            let mut parts = [[0.0f32; 2]; 4];
             if run > 0.0001 {
                 let p = self.ahead_pos(self.pos, ahead);
-                s = self.read_mix(&track, st, p, g);
+                match st {
+                    Some(sb) => {
+                        parts = self.read_stems(&track, sb, p);
+                        if self.fade_left > 0 {
+                            let t = self.fade_left as f32 / JUMP_FADE as f32;
+                            let fp = self.ahead_pos(self.fade_pos, ahead);
+                            let o = self.read_stems(&track, sb, fp);
+                            for (a, b) in parts.iter_mut().zip(o) {
+                                a[0] = a[0] * (1.0 - t) + b[0] * t;
+                                a[1] = a[1] * (1.0 - t) + b[1] * t;
+                            }
+                        }
+                        // Filter each stem (melody = residual, filtered after
+                        // it was computed), then volume and run ramp.
+                        for (k, x) in parts.iter_mut().enumerate() {
+                            self.stem_filter[k].process(x, filter_targets[k]);
+                            let w = g[k] * run;
+                            x[0] *= w;
+                            x[1] *= w;
+                        }
+                    }
+                    None => {
+                        s = self.read(&track, p);
+                        if self.fade_left > 0 {
+                            let t = self.fade_left as f32 / JUMP_FADE as f32;
+                            let fp = self.ahead_pos(self.fade_pos, ahead);
+                            let o = self.read(&track, fp);
+                            s[0] = s[0] * (1.0 - t) + o[0] * t;
+                            s[1] = s[1] * (1.0 - t) + o[1] * t;
+                        }
+                        s[0] *= run;
+                        s[1] *= run;
+                    }
+                }
                 if self.fade_left > 0 {
-                    let t = self.fade_left as f32 / JUMP_FADE as f32;
-                    let fp = self.ahead_pos(self.fade_pos, ahead);
-                    let o = self.read_mix(&track, st, fp, g);
-                    s[0] = s[0] * (1.0 - t) + o[0] * t;
-                    s[1] = s[1] * (1.0 - t) + o[1] * t;
                     self.fade_pos += rate;
                     self.fade_left -= 1;
                 }
-                s[0] *= run;
-                s[1] *= run;
                 self.pos += rate;
                 if self.loop_active && self.pos >= self.loop_out && self.loop_out > self.loop_in {
                     let len = self.loop_out - self.loop_in;
@@ -617,6 +668,45 @@ impl Deck {
                 }
                 if self.pos < 0.0 {
                     self.pos = 0.0;
+                }
+            }
+            if st.is_some() {
+                // Stems routed to an effect unit are summed per unit and go
+                // through the effect before the final mix. Their volume is
+                // applied before the effect, so an echo rings out after the
+                // stem is muted. A stem goes through the first unit it is
+                // assigned to.
+                let mut used = [false; 4];
+                for (u, fx) in self.stem_fx.iter_mut().enumerate() {
+                    let r = &fx_route[u];
+                    if fx.idle(r.enabled && r.mask != 0) {
+                        continue;
+                    }
+                    let mut x = [0.0f32; 2];
+                    for k in 0..4 {
+                        if r.mask & (1 << k) != 0 && !used[k] {
+                            used[k] = true;
+                            x[0] += parts[k][0];
+                            x[1] += parts[k][1];
+                        }
+                    }
+                    fx.process(
+                        &mut x,
+                        r.kind,
+                        r.enabled && r.mask != 0,
+                        r.wet,
+                        r.param,
+                        r.beats,
+                        beat_sec,
+                    );
+                    s[0] += x[0];
+                    s[1] += x[1];
+                }
+                for k in 0..4 {
+                    if !used[k] {
+                        s[0] += parts[k][0];
+                        s[1] += parts[k][1];
+                    }
                 }
             }
             // Simple keylock (fallback): per-sample delay-line shifter.
@@ -709,6 +799,11 @@ impl Deck {
 }
 
 #[cfg(test)]
+pub(crate) mod tests_support {
+    pub(crate) use super::tests::deck_with_stems as deck_with_stems_for_bench;
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -732,7 +827,194 @@ mod tests {
     fn run(d: &mut Deck, frames: usize) {
         let p = DeckParams::default();
         let mut buf = vec![[0.0f32; 2]; frames];
-        d.render(&mut buf, &p, 1.0, true);
+        d.render(&mut buf, &p, 1.0, true, &[], 0);
+    }
+
+    // ----- stems: volume, filter, effects -----------------------------------
+
+    const SR: u32 = 48_000;
+
+    fn sine(f: f32, i: usize) -> f32 {
+        (std::f32::consts::TAU * f * i as f32 / SR as f32).sin()
+    }
+
+    /// A deck with a track made of three stems (+ a residual "melody") and
+    /// the stems attached. Returns the deck.
+    pub(crate) fn deck_with_stems(secs: f64) -> Deck {
+        let n = (secs * SR as f64) as usize;
+        let q = |x: f32| (x * 32_767.0).round() as i16;
+        let mut v = Vec::with_capacity(2 * n);
+        let mut dr = Vec::with_capacity(2 * n);
+        let mut b = Vec::with_capacity(2 * n);
+        let mut mix = Vec::with_capacity(2 * n);
+        for i in 0..n {
+            let (sv, sd, sb, sm) = (
+                0.2 * sine(5_000.0, i),
+                0.2 * sine(1_200.0, i),
+                0.2 * sine(80.0, i),
+                0.1 * sine(440.0, i),
+            );
+            for _ in 0..2 {
+                v.push(q(sv));
+                dr.push(q(sd));
+                b.push(q(sb));
+                // The original is exactly the (quantised) stems + melody.
+                mix.push(
+                    q(sv) as f32 / 32_768.0
+                        + q(sd) as f32 / 32_768.0
+                        + q(sb) as f32 / 32_768.0
+                        + sm,
+                );
+            }
+        }
+        let mut d = Deck::new(SR);
+        d.load(
+            Arc::new(TrackBuffer::new(9, mix, SR)),
+            120.0,
+            0.0,
+            0.0,
+            [None; HOT_CUES],
+            0.0,
+            true,
+        );
+        let none = d.set_stems(Arc::new(StemBuffers {
+            track_id: 9,
+            vocals: v,
+            drums: dr,
+            bass: b,
+        }));
+        assert!(none.is_none());
+        d
+    }
+
+    fn render_with(d: &mut Deck, p: &DeckParams, fx: &[FxParams], frames: usize) -> Vec<[f32; 2]> {
+        let mut out = vec![[0.0f32; 2]; frames];
+        for chunk in out.chunks_mut(512) {
+            d.render(chunk, p, 1.0, false, fx, 0);
+        }
+        out
+    }
+
+    fn rms(x: &[[f32; 2]]) -> f32 {
+        (x.iter().map(|f| f[0] * f[0]).sum::<f32>() / x.len().max(1) as f32).sqrt()
+    }
+
+    #[test]
+    fn stem_filter_centre_is_transparent_and_lowpass_cuts() {
+        let mut f = SweepFilter::new(SR as f32);
+        for i in 0..20_000 {
+            let x = 0.3 * sine(5_000.0, i) + 0.2 * sine(97.0, i);
+            let mut fr = [x, -x];
+            f.process(&mut fr, 0.0);
+            assert!((fr[0] - x).abs() <= 1e-6 && (fr[1] + x).abs() <= 1e-6);
+        }
+        assert!(f.is_idle());
+        // Low-pass at −0.8 (≈ 190 Hz) on a 5 kHz sine: at least −30 dB.
+        let mut f = SweepFilter::new(SR as f32);
+        let mut out = Vec::new();
+        for i in 0..48_000 {
+            let mut fr = [sine(5_000.0, i); 2];
+            f.process(&mut fr, -0.8);
+            if i > 12_000 {
+                out.push(fr);
+            }
+        }
+        let r = rms(&out);
+        assert!(r < 0.707 * 0.032, "5 kHz only reduced to rms {r}");
+    }
+
+    #[test]
+    fn stem_filter_survives_fast_sweeps() {
+        let mut f = SweepFilter::new(SR as f32);
+        let mut seed = 12_345u32;
+        for i in 0..200_000 {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            // Jump the knob to a random position every 7 samples.
+            let t = if i % 7 == 0 {
+                (seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0
+            } else {
+                0.9
+            };
+            let mut fr = [sine(3_000.0, i) * 0.9, sine(60.0, i)];
+            f.process(&mut fr, t);
+            assert!(fr[0].is_finite() && fr[1].is_finite(), "NaN at {i}");
+        }
+    }
+
+    #[test]
+    fn stems_sum_to_the_original() {
+        let d = deck_with_stems(0.5);
+        let t = d.track.clone().unwrap();
+        let sb = d.stems.clone().unwrap();
+        for i in 0..20_000 {
+            let pos = i as f64 * 1.013;
+            let parts = d.read_stems(&t, &sb, pos);
+            let o = d.read(&t, pos);
+            for ch in 0..2 {
+                let s: f32 = parts.iter().map(|p| p[ch]).sum();
+                assert!((s - o[ch]).abs() < 1e-5, "{s} vs {}", o[ch]);
+            }
+        }
+    }
+
+    #[test]
+    fn untouched_stems_play_the_original() {
+        // Same track with and without stems: identical output when all stem
+        // volumes are 100 % and all stem filters are off.
+        let mut with = deck_with_stems(1.0);
+        let mut without = deck_with_stems(1.0);
+        let _ = without.take_stems();
+        let p = DeckParams::default();
+        let a = render_with(&mut with, &p, &[], 24_000);
+        let b = render_with(&mut without, &p, &[], 24_000);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn stem_volume_and_filter_act_on_one_stem() {
+        let p = DeckParams::default();
+        let mut d = deck_with_stems(2.0);
+        let full = rms(&render_with(&mut d, &p, &[], 24_000)[4_000..]);
+        // Vocals (5 kHz) muted → level drops.
+        let mut d = deck_with_stems(2.0);
+        p.stems[0].set(0.0);
+        let muted = rms(&render_with(&mut d, &p, &[], 24_000)[4_000..]);
+        p.stems[0].set(1.0);
+        assert!(muted < full * 0.9, "{muted} vs {full}");
+        // Low-pass only on the vocals removes the same energy.
+        let mut d = deck_with_stems(2.0);
+        p.stem_filter[0].set(-0.9);
+        let filtered = rms(&render_with(&mut d, &p, &[], 48_000)[24_000..]);
+        assert!((filtered - muted).abs() < 0.02, "{filtered} vs {muted}");
+        // Filter back to the centre: the deck returns to the original path.
+        p.stem_filter[0].set(0.0);
+        let _ = render_with(&mut d, &p, &[], 48_000);
+        assert!(d.stem_filter[0].is_idle());
+    }
+
+    #[test]
+    fn echo_on_a_stem_rings_out_after_muting() {
+        let p = DeckParams::default();
+        let fx: Vec<FxParams> = (0..NUM_FX_UNITS).map(FxParams::new).collect();
+        // Echo (kind 1) on deck A, vocals only.
+        fx[0].kind.set(1);
+        fx[0].enabled.set(true);
+        fx[0].assign.set(1);
+        fx[0].stem_mask.set(0b0001);
+        fx[0].wet.set(0.6);
+        fx[0].param.set(0.6);
+        let mut d = deck_with_stems(3.0);
+        // Only the vocals play.
+        for s in &p.stems[1..] {
+            s.set(0.0);
+        }
+        let _ = render_with(&mut d, &p, &fx, 48_000);
+        // Mute the vocals: the echo keeps sounding for a while.
+        p.stems[0].set(0.0);
+        let tail = render_with(&mut d, &p, &fx, 24_000);
+        let early = rms(&tail[2_000..6_000]);
+        assert!(early > 0.005, "echo stopped abruptly: rms {early}");
+        assert!(tail.iter().all(|f| f[0].is_finite() && f[1].is_finite()));
     }
 
     #[test]
@@ -864,7 +1146,7 @@ mod keylock_tests {
         let mut out = Vec::new();
         let mut buf = vec![[0.0f32; 2]; 480];
         for _ in 0..(secs * 100.0) as usize {
-            d.render(&mut buf, p, rate, hq);
+            d.render(&mut buf, p, rate, hq, &[], 0);
             out.extend(buf.iter().map(|f| f[0]));
         }
         out
@@ -903,5 +1185,92 @@ mod keylock_tests {
         // After the short fade-in the tone is there right away.
         let level = out[480..4_800].iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(level > 0.2, "level {level}");
+    }
+}
+
+/// Routing of one effect unit to single stems of a deck (read per block).
+#[derive(Debug, Clone, Copy)]
+struct StemFxRoute {
+    enabled: bool,
+    /// Stem bits (vocals, drums, bass, melody) of this deck.
+    mask: u32,
+    kind: FxKind,
+    wet: f32,
+    param: f32,
+    beats: f32,
+}
+
+impl Default for StemFxRoute {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mask: 0,
+            kind: FxKind::Filter,
+            wet: 0.0,
+            param: 0.0,
+            beats: 1.0,
+        }
+    }
+}
+
+impl StemFxRoute {
+    fn read(p: &FxParams, deck: usize) -> Self {
+        let routed = p.assign.get() & (1 << deck) != 0;
+        Self {
+            enabled: p.enabled.get(),
+            mask: if routed {
+                (p.stem_mask.get() >> (4 * deck)) & 0xF
+            } else {
+                0
+            },
+            kind: FxKind::from_u32(p.kind.get()),
+            wet: p.wet.get(),
+            param: p.param.get(),
+            beats: p.beats.get(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod stem_cost {
+    //! Rough CPU cost of the stem path:
+    //! `cargo test --release -p core-audio stem_cost -- --ignored --nocapture`
+    use super::tests_support::deck_with_stems_for_bench;
+    use super::*;
+
+    fn time(d: &mut Deck, p: &DeckParams, secs: usize) -> f64 {
+        let mut buf = vec![[0.0f32; 2]; 512];
+        let t0 = std::time::Instant::now();
+        for _ in 0..(secs * 48_000 / 512) {
+            d.render(&mut buf, p, 1.0, false, &[], 0);
+        }
+        t0.elapsed().as_secs_f64()
+    }
+
+    #[test]
+    #[ignore]
+    fn measure() {
+        let secs = 20;
+        let p = DeckParams::default();
+        let mut d = deck_with_stems_for_bench(secs as f64 + 1.0);
+        let plain = time(&mut d, &p, secs);
+        let mut d = deck_with_stems_for_bench(secs as f64 + 1.0);
+        p.stems[0].set(0.8);
+        let volume = time(&mut d, &p, secs);
+        let mut d = deck_with_stems_for_bench(secs as f64 + 1.0);
+        for (k, f) in p.stem_filter.iter().enumerate() {
+            f.set(if k % 2 == 0 { -0.5 } else { 0.5 });
+        }
+        let filters = time(&mut d, &p, secs);
+        let pct = |t: f64| t / secs as f64 * 100.0;
+        eprintln!(
+            "{secs} s audio, one deck: original {:.3} s ({:.2} % of one core), stem volume {:.3} s ({:.2} %), 4 stem filters {:.3} s ({:.2} %)",
+            plain,
+            pct(plain),
+            volume,
+            pct(volume),
+            filters,
+            pct(filters)
+        );
     }
 }

@@ -178,6 +178,20 @@ Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.des
   Sammlung in den Einstellungen. Ergebnisse liegen verlustfrei (FLAC) in
   `<Daten>/CrateDeck/Stems` und werden beim Laden sofort verwendet; ohne gespeicherte
   Stems trennt das Deck live (DSP, optional KI).
+* **Stem-Kanäle** (unter den Pads, je einer für V/D/B/M): der Buchstabe schaltet den
+  Stem stumm und merkt sich die Lautstärke; der Balken stellt die Lautstärke 0–100 % ein
+  (ziehen, Mausrad ±5 %, Doppelklick 100 %) – die farbige Füllung ist der eingestellte
+  Wert, der dünne weiße Balken der Pegel; der kleine Drehregler ist ein Filter pro Stem
+  wie der Kanalfilter (links Tiefpass, rechts Hochpass, Doppelklick aus). In schmalen
+  Fenstern zeigt ein Umschalter *VOL / FILTER* eines von beiden. Die Pads *ACAPELLA*,
+  *INSTR.* und *DRUMS* stellen beim zweiten Druck die vorherigen Werte wieder her. Neue
+  Tracks starten mit neutralen Stem-Reglern (Einstellung *Stem-Regler beim Laden
+  zurücksetzen*). MIDI-Learn: Lautstärke und Filter jedes Stems; Tastatur: „Stem …
+  stumm/an“; MCP: `set_stems` mit `filter`.
+* **Effekt nur auf einzelne Stems:** Rechtsklick auf die A/B-Taste einer FX-Einheit
+  und Stems ankreuzen, z. B. Echo nur auf den Vocals (die Taste zeigt dann `AV`). Der
+  Effekt bekommt den Stem vor der Summierung, ein Echo klingt nach dem Stummschalten aus.
+  Ohne fertige Stems wirkt der Effekt aufs ganze Deck.
 * Test mit echtem Modell: `cargo test --release ai_stems -- --ignored --nocapture`.
 
 ## MCP-Server (KI-Assistenten)

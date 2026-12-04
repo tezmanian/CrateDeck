@@ -54,6 +54,8 @@ pub struct AppConfig {
     pub auto_stems: bool,
     /// Keep separated stems on disk for next time.
     pub save_stems: bool,
+    /// Reset stem volumes and filters to neutral when a new track is loaded.
+    pub reset_stems_on_load: bool,
     /// Run the built-in MCP server (localhost only).
     pub mcp_enabled: bool,
     /// TCP port of the MCP server.
@@ -93,6 +95,7 @@ impl Default for AppConfig {
             stem_model: None,
             stem_model_live: false,
             save_stems: true,
+            reset_stems_on_load: true,
             timecode: Default::default(),
             mcp_port: crate::mcp::DEFAULT_PORT,
         }

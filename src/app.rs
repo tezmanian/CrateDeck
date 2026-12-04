@@ -55,6 +55,10 @@ pub struct DeckUi {
     pub tap: analysis::grid::TapTempo,
     /// Text of the BPM input field while it is open.
     pub bpm_edit: Option<String>,
+    /// Stem volumes before a preset pad (Acapella, Instr., Drums) was pressed.
+    pub stem_preset_undo: Option<[f32; 4]>,
+    /// Stem channels show the filter knobs instead of the volume bars.
+    pub stem_view_filter: bool,
 }
 
 /// Library browser state.
@@ -577,6 +581,16 @@ impl CrateDeckApp {
                     }
                     let info = *info;
                     self.send_load(deck, &info, None, false);
+                    // Stem channels back to neutral for the new track (setting).
+                    if self.cfg.reset_stems_on_load {
+                        let p = &self.engine.shared.decks[deck];
+                        for k in 0..4 {
+                            p.stems[k].set(1.0);
+                            p.stem_filter[k].set(0.0);
+                            self.ctl.state.stem_prev[deck][k].set(1.0);
+                        }
+                        self.decks[deck].stem_preset_undo = None;
+                    }
                     // Auto-Gain: known loudness right away, otherwise neutral until measured.
                     self.decks[deck].auto_gain = None;
                     if self.cfg.auto_gain {

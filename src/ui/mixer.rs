@@ -264,29 +264,86 @@ pub fn fx_row(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
                                 let mask = fx.assign.get();
+                                let stem_mask = fx.stem_mask.get();
                                 for d in 0..NUM_DECKS {
                                     let bit = 1u32 << d;
                                     let a = mask & bit != 0;
-                                    if widgets::dj_button(
+                                    // Stems of this deck routed to the unit (if any):
+                                    // shown as initials next to the deck letter.
+                                    let stems = (stem_mask >> (4 * d)) & 0xF;
+                                    let initials: String = (0..4)
+                                        .filter(|k| stems & (1 << k) != 0)
+                                        .map(|k| ["V", "D", "B", "M"][k])
+                                        .collect();
+                                    let label = format!("{}{}", deck_letter(d), initials);
+                                    let r = widgets::dj_button(
                                         ui,
-                                        &deck_letter(d).to_string(),
-                                        vec2(24.0, 18.0),
+                                        &label,
+                                        vec2(24.0 + 7.0 * initials.len() as f32, 18.0),
                                         ButtonStyle {
                                             color: theme::deck_color(d),
                                             active: a,
                                             text_size: 11.0,
                                         },
                                     )
-                                    .on_hover_text(tf!(
-                                        "FX {} auf Deck {}",
-                                        "FX {} on deck {}",
-                                        u + 1,
-                                        deck_letter(d)
-                                    ))
-                                    .clicked()
-                                    {
+                                    .on_hover_text(if stems != 0 {
+                                        tf!(
+                                            "FX {} nur auf Stems {} von Deck {} – Rechtsklick: Stems wählen",
+                                            "FX {} only on stems {} of deck {} – right-click: choose stems",
+                                            u + 1,
+                                            initials,
+                                            deck_letter(d)
+                                        )
+                                    } else {
+                                        tf!(
+                                            "FX {} auf Deck {} – Rechtsklick: nur einzelne Stems",
+                                            "FX {} on deck {} – right-click: single stems only",
+                                            u + 1,
+                                            deck_letter(d)
+                                        )
+                                    });
+                                    if r.clicked() {
                                         fx.assign.set(mask ^ bit);
                                     }
+                                    r.context_menu(|ui| {
+                                        ui.label(
+                                            RichText::new(tf!(
+                                                "FX {} – Stems von Deck {}",
+                                                "FX {} – stems of deck {}",
+                                                u + 1,
+                                                deck_letter(d)
+                                            ))
+                                            .strong(),
+                                        );
+                                        for k in 0..4 {
+                                            let b = 1u32 << (4 * d + k);
+                                            let mut on = fx.stem_mask.get() & b != 0;
+                                            if ui
+                                                .checkbox(&mut on, tr(super::deck::STEM_LONG[k]))
+                                                .changed()
+                                            {
+                                                let m = fx.stem_mask.get();
+                                                fx.stem_mask.set(if on { m | b } else { m & !b });
+                                                if on {
+                                                    // Picking a stem routes the deck.
+                                                    fx.assign.set(fx.assign.get() | bit);
+                                                }
+                                            }
+                                        }
+                                        ui.separator();
+                                        if ui.button(tr("Ganzes Deck")).clicked() {
+                                            let m = fx.stem_mask.get();
+                                            fx.stem_mask.set(m & !(0xF << (4 * d)));
+                                            ui.close_menu();
+                                        }
+                                        ui.label(
+                                            RichText::new(tr(
+                                                "Ohne fertige Stems wirkt der Effekt aufs ganze Deck.",
+                                            ))
+                                            .size(11.0)
+                                            .color(theme::TEXT_DIM),
+                                        );
+                                    });
                                 }
                             });
                         });

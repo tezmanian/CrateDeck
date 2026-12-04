@@ -43,6 +43,8 @@ pub enum DeckAction {
     BendUp,
     /// Temporary slow down (held).
     BendDown,
+    /// Stem 0..4 (vocals, drums, bass, melody) mute / on.
+    StemMute(u8),
     /// Beatgrid: the play position becomes a downbeat.
     GridDownbeat,
     /// Beatgrid: the nearest beat moves to the play position.
@@ -88,7 +90,7 @@ pub enum Action {
     FxToggle(usize),
 }
 
-const DECK_ACTIONS: [DeckAction; 34] = [
+const DECK_ACTIONS: [DeckAction; 38] = [
     DeckAction::Play,
     DeckAction::Cue,
     DeckAction::Sync,
@@ -113,6 +115,10 @@ const DECK_ACTIONS: [DeckAction; 34] = [
     DeckAction::Load,
     DeckAction::BendUp,
     DeckAction::BendDown,
+    DeckAction::StemMute(0),
+    DeckAction::StemMute(1),
+    DeckAction::StemMute(2),
+    DeckAction::StemMute(3),
     DeckAction::GridDownbeat,
     DeckAction::GridBeat,
     DeckAction::GridEarlier,
@@ -145,6 +151,9 @@ impl DeckAction {
             DeckAction::Load => "load".into(),
             DeckAction::BendUp => "bend_up".into(),
             DeckAction::BendDown => "bend_down".into(),
+            DeckAction::StemMute(k) => {
+                format!("stem_{}_mute", crate::control::STEM_IDS[k as usize % 4])
+            }
             DeckAction::GridDownbeat => "grid_downbeat".into(),
             DeckAction::GridBeat => "grid_beat".into(),
             DeckAction::GridEarlier => "grid_earlier".into(),
@@ -177,6 +186,11 @@ impl DeckAction {
             DeckAction::Load => tr("Track laden").into(),
             DeckAction::BendUp => tr("Pitch Bend +").into(),
             DeckAction::BendDown => tr("Pitch Bend −").into(),
+            DeckAction::StemMute(k) => tf!(
+                "Stem {} stumm/an",
+                "Stem {} mute/on",
+                tr(crate::ui::deck::STEM_LONG[k as usize % 4])
+            ),
             DeckAction::GridDownbeat => tr("Grid: Downbeat hier").into(),
             DeckAction::GridBeat => tr("Grid: Beat hier").into(),
             DeckAction::GridEarlier => tr("Grid: 1 ms früher").into(),

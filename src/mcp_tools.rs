@@ -82,12 +82,18 @@ pub fn definitions() -> Vec<Value> {
                    "param": {"type": "number", "minimum": 0, "maximum": 1},
                    "beats": {"type": "number", "minimum": 0.0625, "maximum": 8},
                    "decks": {"type": "array", "items": deck_prop()}}), &["unit"]),
-        tool("set_stems", "Stems", "Lautstärke der Stems eines Decks 0–1 (0 = stumm): vocals, drums, bass, melody. Acapella = nur vocals 1; Instrumental = vocals 0.",
+        tool("set_stems", "Stems", "Lautstärke der Stems eines Decks 0–1 (0 = stumm): vocals, drums, bass, melody. Acapella = nur vocals 1; Instrumental = vocals 0. Optional filter pro Stem −1 (Tiefpass) … 0 (aus) … +1 (Hochpass), z. B. {\"filter\": {\"vocals\": 0.5}}.",
             json!({"deck": deck_prop(),
                    "vocals": {"type": "number", "minimum": 0, "maximum": 1},
                    "drums": {"type": "number", "minimum": 0, "maximum": 1},
                    "bass": {"type": "number", "minimum": 0, "maximum": 1},
-                   "melody": {"type": "number", "minimum": 0, "maximum": 1}}), &["deck"]),
+                   "melody": {"type": "number", "minimum": 0, "maximum": 1},
+                   "filter": {"type": "object", "description": "Filter pro Stem −1 … +1 (0 = aus)",
+                              "properties": {
+                                  "vocals": {"type": "number", "minimum": -1, "maximum": 1},
+                                  "drums": {"type": "number", "minimum": -1, "maximum": 1},
+                                  "bass": {"type": "number", "minimum": -1, "maximum": 1},
+                                  "melody": {"type": "number", "minimum": -1, "maximum": 1}}}}), &["deck"]),
         tool("recording", "Aufnahme", "Aufnahme des Master-Mix starten, stoppen oder Status abfragen.",
             json!({"action": {"type": "string", "enum": ["start", "stop", "status"]}}), &["action"]),
         tool("suggest_next_tracks", "Passende Tracks vorschlagen",
@@ -170,7 +176,13 @@ fn status(app: &CrateDeckApp) -> Value {
                     "vocals": r2(p.stems[0].get() as f64),
                     "drums": r2(p.stems[1].get() as f64),
                     "bass": r2(p.stems[2].get() as f64),
-                    "melody": r2(p.stems[3].get() as f64)
+                    "melody": r2(p.stems[3].get() as f64),
+                    "filter": {
+                        "vocals": r2(p.stem_filter[0].get() as f64),
+                        "drums": r2(p.stem_filter[1].get() as f64),
+                        "bass": r2(p.stem_filter[2].get() as f64),
+                        "melody": r2(p.stem_filter[3].get() as f64)
+                    }
                 },
                 "beatgrid": app.decks[d].loaded.as_ref().map(|l| {
                     let t = app.library.get(l.id);
@@ -599,6 +611,14 @@ pub fn execute(
             for (i, k) in ["vocals", "drums", "bass", "melody"].iter().enumerate() {
                 if let Some(v) = num(args, k) {
                     p.stems[i].set(v.clamp(0.0, 1.0) as f32);
+                }
+            }
+            if let Some(f) = args.get("filter") {
+                for (i, k) in ["vocals", "drums", "bass", "melody"].iter().enumerate() {
+                    if let Some(v) = num(f, k) {
+                        let v = v.clamp(-1.0, 1.0) as f32;
+                        p.stem_filter[i].set(if v.abs() < 0.02 { 0.0 } else { v });
+                    }
                 }
             }
             Ok(json!({"ok": true}))

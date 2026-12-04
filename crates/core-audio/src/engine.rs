@@ -345,7 +345,7 @@ impl EngineCore {
             };
             let buf = &mut self.deck_buf[d][..n];
             let hq = sh.mixer.keylock_hq.get();
-            self.decks[d].render(buf, p, rate, hq);
+            self.decks[d].render(buf, p, rate, hq, &sh.fx[..], d);
         }
         // Effect units (pre-fader, per routed deck).
         for u in 0..NUM_FX_UNITS {
@@ -356,8 +356,12 @@ impl EngineCore {
             let param = fp.param.get();
             let beats = fp.beats.get();
             let mask = fp.assign.get();
+            let stem_mask = fp.stem_mask.get();
             for d in 0..NUM_DECKS {
-                let routed = mask & (1 << d) != 0;
+                // Routed to single stems (and stems ready): the deck handles
+                // it before the stem mix, not here.
+                let stems_only = (stem_mask >> (4 * d)) & 0xF != 0 && self.decks[d].has_stems();
+                let routed = mask & (1 << d) != 0 && !stems_only;
                 let st = &mut self.fx[u][d];
                 if st.idle(enabled && routed) {
                     continue;

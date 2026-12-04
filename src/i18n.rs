@@ -157,10 +157,17 @@ mod tests {
                 }
                 let src = std::fs::read_to_string(&p).unwrap();
                 let mut rest = src.as_str();
-                while let Some(i) = rest.find("tr(\"") {
+                while let Some(i) = rest.find("tr(") {
                     // Skip identifiers ending in "tr" (e.g. `attr("`).
                     let before = rest[..i].chars().last();
-                    let start = i + 4;
+                    // rustfmt may break the line after `tr(`.
+                    let after = &rest[i + 3..];
+                    let trimmed = after.trim_start();
+                    if !trimmed.starts_with('"') {
+                        rest = after;
+                        continue;
+                    }
+                    let start = i + 3 + (after.len() - trimmed.len()) + 1;
                     let body = &rest[start..];
                     let mut end = 0;
                     let mut esc = false;

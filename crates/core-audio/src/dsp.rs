@@ -371,6 +371,8 @@ pub struct SweepFilter {
     counter: u32,
     mode: SvfMode,
     wet: f32,
+    /// Knob position the coefficients were last computed for.
+    last: f32,
 }
 
 impl SweepFilter {
@@ -383,7 +385,13 @@ impl SweepFilter {
             counter: 0,
             mode: SvfMode::Low,
             wet: 0.0,
+            last: f32::NAN,
         }
+    }
+
+    /// Centred and settled: the filter currently passes the signal unchanged.
+    pub fn is_idle(&self) -> bool {
+        self.pos.value().abs() < 1e-4 && self.wet <= 0.0
     }
 
     /// Cutoff frequency for a knob position (−1..1).
@@ -402,7 +410,9 @@ impl SweepFilter {
     #[inline]
     pub fn process(&mut self, frame: &mut [f32; 2], target: f32) {
         let p = self.pos.next(target.clamp(-1.0, 1.0));
-        if self.counter == 0 {
+        // Coefficients only every 16 samples and only when the knob moved.
+        if self.counter == 0 && p != self.last {
+            self.last = p;
             let a = p.abs();
             self.mode = if p < 0.0 { SvfMode::Low } else { SvfMode::High };
             let q = 0.75 + 0.6 * a;

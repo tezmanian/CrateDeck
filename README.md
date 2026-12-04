@@ -179,6 +179,19 @@ Installation with a menu entry and icons (`share/applications/cratedeck.desktop`
   collection in the settings. Results are stored losslessly (FLAC) in
   `<data>/CrateDeck/Stems` and are used instantly when loading; without saved stems
   the deck separates live (DSP, optionally AI).
+* **Stem channels** (below the pads, one per stem V/D/B/M): the letter mutes the
+  stem and remembers its volume; the bar sets the volume 0–100 % (drag, mouse wheel
+  ±5 %, double-click 100 %) – the coloured fill is the set value, the thin white bar
+  the level; the small knob is a filter per stem like the channel filter (left
+  low-pass, right high-pass, double-click off). In narrow windows a *VOL / FILTER*
+  switch shows one of the two. The pads *ACAPELLA*, *INSTR.* and *DRUMS* restore the
+  previous volumes when pressed again. New tracks start with neutral stem controls
+  (setting *Reset stem controls when loading*). MIDI learn: volume and filter of every
+  stem; keyboard: “Stem … mute/on”; MCP: `set_stems` with `filter`.
+* **Effect on single stems:** right-click the A/B button of an FX unit and tick stems,
+  e.g. echo on the vocals only (the button then shows `AV`). The effect gets the stem
+  before the mix, so an echo rings out after the stem is muted. Without ready stems
+  the effect works on the whole deck.
 * Test with the real model: `cargo test --release ai_stems -- --ignored --nocapture`.
 
 ## MCP server (AI assistants)

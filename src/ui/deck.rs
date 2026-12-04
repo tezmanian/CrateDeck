@@ -60,7 +60,7 @@ impl PadMode {
 
 /// Stem names and colours (vocals, drums, bass, melody).
 const STEM_NAMES: [&str; 4] = ["V", "D", "B", "M"];
-const STEM_LONG: [&str; 4] = ["Vocals", "Drums", "Bass", "Melodie"];
+pub const STEM_LONG: [&str; 4] = ["Vocals", "Drums", "Bass", "Melodie"];
 /// Colour of a stem.
 pub fn stem_color(k: usize) -> Color32 {
     [
@@ -647,7 +647,7 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                                 .clicked()
                                 && ready
                             {
-                                p.stems[i].set(if gains[i] > 0.5 { 0.0 } else { 1.0 });
+                                app.ctl.toggle_stem(d, i);
                             }
                         } else {
                             let (label, preset): (&str, [f32; 4]) = match i {
@@ -660,7 +660,18 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             if pad(ui, vec2(pad_w, pad_h), label, theme::TEXT, active).clicked()
                                 && ready
                             {
-                                let target = if active { [1.0; 4] } else { preset };
+                                // Second press restores the volumes from before.
+                                let target = if i == 7 {
+                                    app.decks[d].stem_preset_undo = None;
+                                    [1.0; 4]
+                                } else if active {
+                                    app.decks[d].stem_preset_undo.take().unwrap_or([1.0; 4])
+                                } else {
+                                    if app.decks[d].stem_preset_undo.is_none() {
+                                        app.decks[d].stem_preset_undo = Some(gains);
+                                    }
+                                    preset
+                                };
                                 for (k, g) in target.iter().enumerate() {
                                     p.stems[k].set(*g);
                                 }
@@ -854,54 +865,158 @@ fn stem_channels(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize) {
                 ui.set_min_width(110.0);
                 ui.label(RichText::new(txt).size(11.0).color(col));
             });
-        let ch_w = ((w - 140.0) / 4.0 - 6.0).max(40.0);
+        // Wide enough for volume bar *and* filter knob per stem? Otherwise a
+        // VOL / FILTER switch shows one of them for all four stems.
+        let knob_w = 24.0;
+        let full_w = ((w - 140.0) / 4.0 - 6.0).max(40.0);
+        let both = full_w >= 84.0;
+        let mut avail = w - 140.0;
+        if !both {
+            let label = if app.decks[d].stem_view_filter {
+                "FILTER"
+            } else {
+                "VOL"
+            };
+            if widgets::dj_button(ui, label, vec2(42.0, 22.0), small(theme::TEXT, false))
+                .on_hover_text(tr("Umschalten: Lautstärke oder Filter der Stems"))
+                .clicked()
+            {
+                app.decks[d].stem_view_filter = !app.decks[d].stem_view_filter;
+            }
+            avail -= 48.0;
+        }
+        let ch_w = (avail / 4.0 - 6.0).max(40.0);
+        let show_vol = both || !app.decks[d].stem_view_filter;
+        let show_filter = both || app.decks[d].stem_view_filter;
         for k in 0..4 {
-            let on = p.stems[k].get() > 0.5;
+            let vol = p.stems[k].get();
+            let flt = p.stem_filter[k].get();
+            let on = vol > 0.001;
             let c = stem_color(k);
-            let (rect, resp) = ui.allocate_exact_size(vec2(ch_w, 22.0), Sense::click());
-            let painter = ui.painter();
-            painter.rect_filled(rect, 4.0, theme::BUTTON);
-            // Mute button part (left).
-            let btn = Rect::from_min_size(rect.min, vec2(22.0, rect.height()));
-            painter.rect_filled(btn, 4.0, if on && ready { c } else { theme::BUTTON_HOVER });
-            painter.text(
-                btn.center(),
-                Align2::CENTER_CENTER,
-                STEM_NAMES[k],
-                theme::semibold(12.0),
-                if on && ready {
-                    theme::BG
-                } else {
-                    c.gamma_multiply(0.7)
-                },
-            );
-            // Level meter (right).
-            let m = Rect::from_min_max(
-                pos2(btn.right() + 4.0, rect.center().y - 3.0),
-                pos2(rect.right() - 4.0, rect.center().y + 3.0),
-            );
-            painter.rect_filled(m, 2.0, theme::METER_BG);
-            let lvl = widgets::meter_fraction(app.decks[d].stem_meter[k]);
-            painter.rect_filled(
-                Rect::from_min_size(m.min, vec2(m.width() * lvl, m.height())),
-                2.0,
-                if on { c } else { c.gamma_multiply(0.3) },
-            );
-            if resp
-                .on_hover_text(format!(
-                    "{}: {}",
-                    tr(STEM_LONG[k]),
+            let name = tr(STEM_LONG[k]);
+            // Background of the whole channel, painted once its size is known.
+            let bg = ui.painter().add(egui::Shape::Noop);
+            let start = ui.cursor().min;
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                // Mute button: remembers the volume.
+                let (btn, mute) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+                let mute = mute.on_hover_text(format!(
+                    "{name}: {}",
                     if on {
                         tr("an (Klick: stumm)")
                     } else {
                         tr("stumm (Klick: an)")
                     }
-                ))
-                .clicked()
-                && ready
-            {
-                p.stems[k].set(if on { 0.0 } else { 1.0 });
-            }
+                ));
+                if mute.clicked() && ready {
+                    app.ctl.toggle_stem(d, k);
+                }
+                let painter = ui.painter();
+                painter.rect_filled(btn, 4.0, if on && ready { c } else { theme::BUTTON_HOVER });
+                painter.text(
+                    btn.center(),
+                    Align2::CENTER_CENTER,
+                    STEM_NAMES[k],
+                    theme::semibold(12.0),
+                    if on && ready {
+                        theme::BG
+                    } else {
+                        c.gamma_multiply(0.7)
+                    },
+                );
+                // Volume: the fill is the set value, the thin bar on top the level.
+                if show_vol {
+                    let bar_w =
+                        (ch_w - 22.0 - 6.0 - if show_filter { knob_w } else { 3.0 }).max(16.0);
+                    let (cell, r) =
+                        ui.allocate_exact_size(vec2(bar_w, 22.0), Sense::click_and_drag());
+                    let area = cell.shrink2(vec2(0.0, 4.0));
+                    let mut v = vol;
+                    if r.double_clicked() {
+                        v = 1.0;
+                    } else if r.dragged() || r.clicked() {
+                        if let Some(pt) = r.interact_pointer_pos() {
+                            v = ((pt.x - area.left()) / area.width()).clamp(0.0, 1.0);
+                        }
+                    }
+                    let painter = ui.painter();
+                    painter.rect_filled(area, 2.0, theme::METER_BG);
+                    painter.rect_filled(
+                        Rect::from_min_size(area.min, vec2(area.width() * vol, area.height())),
+                        2.0,
+                        c.gamma_multiply(if ready { 0.4 } else { 0.15 }),
+                    );
+                    let mx = area.left() + area.width() * vol;
+                    painter.line_segment(
+                        [pos2(mx, area.top()), pos2(mx, area.bottom())],
+                        Stroke::new(1.5_f32, c),
+                    );
+                    let lvl = widgets::meter_fraction(app.decks[d].stem_meter[k]);
+                    painter.rect_filled(
+                        Rect::from_min_size(
+                            pos2(area.left(), area.center().y - 1.5),
+                            vec2(area.width() * lvl, 3.0),
+                        ),
+                        1.0,
+                        if on { theme::TEXT } else { theme::TEXT_DIM },
+                    );
+                    let r = r.on_hover_text(tf!(
+                        "{name}: {:.0} % – ziehen, Mausrad ±5 %, Doppelklick 100 %",
+                        "{name}: {:.0} % – drag, mouse wheel ±5 %, double-click 100 %",
+                        vol * 100.0
+                    ));
+                    if r.hovered() {
+                        let scroll = ui.input(|i| i.raw_scroll_delta.y);
+                        if scroll != 0.0 {
+                            v = (v + 0.05 * scroll.signum()).clamp(0.0, 1.0);
+                        }
+                    }
+                    if (v - vol).abs() > 1e-6 && ready {
+                        p.stems[k].set((v * 100.0).round() / 100.0);
+                    }
+                }
+                // Filter knob: centre = off, left low-pass, right high-pass.
+                if show_filter {
+                    if !show_vol {
+                        ui.add_space(((ch_w - 22.0 - 3.0 - 22.0) * 0.5 - 3.0).max(0.0));
+                    }
+                    let mut kv = (flt + 1.0) * 0.5;
+                    let resp = widgets::knob(
+                        ui,
+                        &mut kv,
+                        0.5,
+                        "",
+                        true,
+                        if flt.abs() > 0.02 { c } else { theme::TEXT_DIM },
+                        16.0,
+                    );
+                    let label = if flt < -0.02 {
+                        tf!("Tiefpass {:.0} %", "low-pass {:.0} %", -flt * 100.0)
+                    } else if flt > 0.02 {
+                        tf!("Hochpass {:.0} %", "high-pass {:.0} %", flt * 100.0)
+                    } else {
+                        tr("aus").to_string()
+                    };
+                    let resp = resp.on_hover_text(tf!(
+                        "{name} Filter: {label} – Doppelklick: aus",
+                        "{name} filter: {label} – double-click: off"
+                    ));
+                    if resp.changed() && ready {
+                        let f = kv * 2.0 - 1.0;
+                        p.stem_filter[k].set(if f.abs() < 0.02 { 0.0 } else { f });
+                    }
+                }
+            });
+            let end_x = (ui.cursor().min.x - 6.0).max(start.x + ch_w);
+            ui.painter().set(
+                bg,
+                egui::Shape::rect_filled(
+                    Rect::from_min_max(start, pos2(end_x, start.y + 22.0)),
+                    4.0,
+                    theme::BUTTON,
+                ),
+            );
         }
     });
 }

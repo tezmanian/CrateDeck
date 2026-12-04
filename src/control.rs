@@ -29,6 +29,9 @@ pub const LOOP_SIZES: [f64; 11] = [
     32.0,
 ];
 
+/// Ids of the stems in MIDI targets and actions (vocals, drums, bass, melody).
+pub const STEM_IDS: [&str; 4] = ["vocals", "drums", "bass", "melody"];
+
 /// Pitch bend applied while a bend key/button is held.
 pub const BEND_AMOUNT: f32 = 0.04;
 
@@ -41,6 +44,8 @@ pub struct ControlState {
     pub jump_beats: [AtomicF64; NUM_DECKS],
     /// Jog wheel bend that decays back to zero (written by MIDI).
     pub jog_bend: [AtomicF32; NUM_DECKS],
+    /// Stem volume before muting, restored when the stem is switched on again.
+    pub stem_prev: [[AtomicF32; 4]; NUM_DECKS],
 }
 
 impl Default for ControlState {
@@ -49,6 +54,7 @@ impl Default for ControlState {
             loop_beats: std::array::from_fn(|_| AtomicF64::new(4.0)),
             jump_beats: std::array::from_fn(|_| AtomicF64::new(4.0)),
             jog_bend: Default::default(),
+            stem_prev: std::array::from_fn(|_| std::array::from_fn(|_| AtomicF32::new(1.0))),
         }
     }
 }
@@ -63,6 +69,23 @@ pub struct Ctl {
 }
 
 impl Ctl {
+    /// Mute a stem (remembering its volume) or switch it on again with the
+    /// remembered volume.
+    pub fn toggle_stem(&self, d: usize, k: usize) {
+        if d >= NUM_DECKS || k >= 4 {
+            return;
+        }
+        let g = &self.engine.shared.decks[d].stems[k];
+        let prev = &self.state.stem_prev[d][k];
+        if g.get() > 0.001 {
+            prev.set(g.get());
+            g.set(0.0);
+        } else {
+            let v = prev.get();
+            g.set(if v > 0.001 { v } else { 1.0 });
+        }
+    }
+
     /// Execute an action. Returns `false` if the GUI must handle it.
     pub fn perform(&self, action: Action, pressed: bool) -> bool {
         let sh = &self.engine.shared;
@@ -135,6 +158,7 @@ impl Ctl {
                             beats: self.state.jump_beats[d].get(),
                         });
                     }
+                    DeckAction::StemMute(k) => self.toggle_stem(d, k as usize),
                     DeckAction::JumpBack => {
                         self.engine.send(Command::BeatJump {
                             deck: d,
@@ -212,6 +236,18 @@ impl Ctl {
                     "eq_mid" => p.eq[1].set(eq_knob_to_gain(value)),
                     "eq_low" => p.eq[0].set(eq_knob_to_gain(value)),
                     "filter" => p.filter.set(value * 2.0 - 1.0),
+                    r if r.starts_with("stem_") => {
+                        let Some((k, what)) = STEM_IDS.iter().enumerate().find_map(|(k, id)| {
+                            r.strip_prefix(&format!("stem_{id}_")).map(|w| (k, w))
+                        }) else {
+                            return false;
+                        };
+                        match what {
+                            "volume" => p.stems[k].set(value.clamp(0.0, 1.0)),
+                            "filter" => p.stem_filter[k].set(value * 2.0 - 1.0),
+                            _ => return false,
+                        }
+                    }
                     "pitch" => {
                         if sh.deck_status[d].sync.get() {
                             self.engine.send(Command::SetSync { deck: d, on: false });
@@ -256,6 +292,23 @@ pub fn continuous_targets() -> Vec<(String, String)> {
             ("jog", tr("Jogwheel (relativ)")),
         ] {
             v.push((format!("deck{n}.{k}"), format!("Deck {l} – {label}")));
+        }
+        for (k, id) in STEM_IDS.iter().enumerate() {
+            let name = tr(crate::ui::deck::STEM_LONG[k]);
+            v.push((
+                format!("deck{n}.stem_{id}_volume"),
+                tf!(
+                    "Deck {l} – Stem {name} Lautstärke",
+                    "Deck {l} – stem {name} volume"
+                ),
+            ));
+            v.push((
+                format!("deck{n}.stem_{id}_filter"),
+                tf!(
+                    "Deck {l} – Stem {name} Filter",
+                    "Deck {l} – stem {name} filter"
+                ),
+            ));
         }
     }
     v.push(("mixer.crossfader".into(), tr("Crossfader").into()));

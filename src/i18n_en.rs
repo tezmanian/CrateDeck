@@ -325,4 +325,9 @@ pub const EN: &[(&str, &str)] = &[
     ("Zurück zum Ergebnis der automatischen Analyse", "Back to the result of the automatic analysis"),
     ("Grid sperren: Analyse und Import überschreiben es nicht", "Lock grid: analysis and import do not overwrite it"),
     ("Freie Software unter der GPL-3.0-or-later – ohne Gewährleistung.", "Free software under the GPL-3.0-or-later – without warranty."),
+    ("Umschalten: Lautstärke oder Filter der Stems", "Switch: stem volume or stem filter"),
+    ("Ganzes Deck", "Whole deck"),
+    ("Ohne fertige Stems wirkt der Effekt aufs ganze Deck.", "Without ready stems the effect works on the whole deck."),
+    ("Stem-Regler beim Laden zurücksetzen", "Reset stem controls when loading"),
+    ("Lautstärke 100 % und Filter aus für jeden neu geladenen Track", "Volume 100 % and filter off for every newly loaded track"),
 ];
