@@ -21,6 +21,7 @@
 mod i18n;
 mod ai_stems;
 mod app;
+mod automix;
 mod config;
 mod control;
 mod demo;

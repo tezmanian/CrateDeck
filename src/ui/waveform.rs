@@ -31,6 +31,8 @@ pub struct WaveState {
     pub loop_active: bool,
     /// Grid edit mode: grid drawn prominently, dragging moves the grid.
     pub grid_edit: bool,
+    /// Automix mix-in and mix-out (s), shown as markers.
+    pub mix: Option<(f64, f64)>,
 }
 
 /// What the user did on the detail waveform.
@@ -40,6 +42,8 @@ pub enum WaveInput {
     Seek(f64),
     /// Move the beatgrid by seconds (grid mode); `done` on release.
     ShiftGrid { seconds: f64, done: bool },
+    /// Set a mix point by hand (`out` = mix-out); `None` = automatic again.
+    MixPoint { out: bool, at: Option<f64> },
 }
 
 impl WaveState {
@@ -53,6 +57,7 @@ impl WaveState {
             loop_out: st.loop_out.get(),
             loop_active: st.loop_active.get(),
             grid_edit: false,
+            mix: None,
         }
     }
 }
@@ -311,6 +316,29 @@ pub fn detail(
             theme::BG,
         );
     }
+    // Automix mix points.
+    if let Some((mi, mo)) = st.mix {
+        for (at, label) in [(mi, "IN"), (mo, "OUT")] {
+            let x = cx + ((at - pos) * pps) as f32;
+            if x < rect.left() - 30.0 || x > rect.right() {
+                continue;
+            }
+            let c = super::automix_ui::AUTOMIX;
+            painter.line_segment(
+                [pos2(x, rect.top()), pos2(x, rect.bottom())],
+                Stroke::new(1.5_f32, c),
+            );
+            let tag = Rect::from_min_size(pos2(x, rect.bottom() - 12.0), vec2(26.0, 12.0));
+            painter.rect_filled(tag, 2.0, c);
+            painter.text(
+                tag.center(),
+                Align2::CENTER_CENTER,
+                label,
+                FontId::proportional(9.0),
+                theme::BG,
+            );
+        }
+    }
     // Playhead.
     painter.line_segment(
         [pos2(cx, rect.top()), pos2(cx, rect.bottom())],
@@ -330,6 +358,48 @@ pub fn detail(
         Stroke::new(1.0_f32, ch.border.to_color32()),
         StrokeKind::Inside,
     );
+    // Right-click: set the Automix mix points by hand.
+    let at_key = id.with("mix_at");
+    if resp.secondary_clicked() {
+        if let Some(p) = resp.interact_pointer_pos() {
+            let at = (pos + (p.x - cx) as f64 / pps).clamp(0.0, t.duration);
+            ui.data_mut(|d| d.insert_temp(at_key, at));
+        }
+    }
+    let mut mix_input = None;
+    resp.context_menu(|ui| {
+        let raw: f64 = ui.data(|d| d.get_temp(at_key)).unwrap_or(pos);
+        let at = crate::automix::snap_to_beat(raw, t.bpm, t.grid_offset);
+        ui.label(
+            egui::RichText::new(format!("Automix · {}", super::widgets::format_time(at)))
+                .size(11.0)
+                .color(theme::TEXT_DIM),
+        );
+        for (out, set, auto) in [
+            (
+                false,
+                tr("Mix-In hier setzen"),
+                tr("Mix-In wieder automatisch"),
+            ),
+            (
+                true,
+                tr("Mix-Out hier setzen"),
+                tr("Mix-Out wieder automatisch"),
+            ),
+        ] {
+            if ui.button(set).clicked() {
+                mix_input = Some(WaveInput::MixPoint { out, at: Some(at) });
+                ui.close_menu();
+            }
+            if ui.button(auto).clicked() {
+                mix_input = Some(WaveInput::MixPoint { out, at: None });
+                ui.close_menu();
+            }
+        }
+    });
+    if mix_input.is_some() {
+        return mix_input;
+    }
     // Interaction.
     if st.grid_edit && t.bpm > 0.0 {
         // Grid mode: dragging moves the grid with the mouse (Shift = fine).
@@ -442,6 +512,15 @@ pub fn overview(
             [pos2(cx, rect.top()), pos2(cx, rect.bottom())],
             Stroke::new(1.5_f32, theme::CUE),
         );
+        if let Some((mi, mo)) = st.mix {
+            for at in [mi, mo] {
+                let x = rect.left() + w * (at / t.duration).clamp(0.0, 1.0) as f32;
+                painter.line_segment(
+                    [pos2(x, rect.bottom() - 10.0), pos2(x, rect.bottom())],
+                    Stroke::new(3.0_f32, super::automix_ui::AUTOMIX),
+                );
+            }
+        }
         for (i, &h) in st.hot.iter().enumerate() {
             if h >= 0.0 {
                 let x = rect.left() + w * (h / t.duration) as f32;

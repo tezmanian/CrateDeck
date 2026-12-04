@@ -525,6 +525,7 @@ impl DeckView {
         let loaded = app.decks[d].loaded.clone();
         let mut wst = waveform::WaveState::from_status(st);
         wst.pos = app.decks[d].disp_pos;
+        wst.mix = app.mix_marks(d);
         let colors = app.hot_colors[d];
         if let Some(s) = waveform::overview(
             ui,
@@ -990,7 +991,7 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                 );
             }
             PadMode::Grid => {
-                let bw = (w - 6.0) / 3.0;
+                let bw = (w - 12.0) / 5.0;
                 let taps = app.decks[d].tap.count();
                 let tap_label = match app.decks[d].tap.bpm() {
                     Some(b) => format!("TAP {b:.1}"),
@@ -1027,6 +1028,38 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                 );
                 if r.clicked() {
                     app.grid_action_status(d, GridAction::Lock(None));
+                }
+                // Automix mix points at the play position (right-click: automatic).
+                for (out, label) in [(false, "MIX IN"), (true, "MIX OUT")] {
+                    let manual = app.decks[d]
+                        .loaded
+                        .as_ref()
+                        .and_then(|l| app.library.get(l.id))
+                        .is_some_and(|t| if out { t.mix_out_manual } else { t.mix_in_manual });
+                    let r = widgets::dj_button(
+                        ui,
+                        label,
+                        vec2(bw, 20.0),
+                        small(super::automix_ui::AUTOMIX, manual),
+                    )
+                    .on_hover_text(if out {
+                        tr("Mix-Out für Automix auf den nächsten Beat an der Abspielposition (Rechtsklick: wieder automatisch)")
+                    } else {
+                        tr("Mix-In für Automix auf den nächsten Beat an der Abspielposition (Rechtsklick: wieder automatisch)")
+                    });
+                    if r.clicked() {
+                        if let Some(l) = app.decks[d].loaded.as_ref() {
+                            let at = crate::automix::snap_to_beat(
+                                app.engine.shared.deck_status[d].position.get(),
+                                l.bpm,
+                                l.grid_offset,
+                            );
+                            app.set_mix_point(d, out, Some(at));
+                        }
+                    }
+                    if r.secondary_clicked() {
+                        app.set_mix_point(d, out, None);
+                    }
                 }
             }
             _ => {

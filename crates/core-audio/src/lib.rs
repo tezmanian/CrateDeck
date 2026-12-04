@@ -20,6 +20,7 @@
 //! to the engine as `Arc<TrackBuffer>`.
 
 pub mod atomic;
+pub mod automix;
 pub mod capture;
 pub mod commands;
 pub mod deck;

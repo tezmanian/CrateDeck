@@ -590,11 +590,24 @@ impl Deck {
             params.kill[2].get(),
         ];
         let eq_targets = [
-            if kills[0] { 0.0 } else { params.eq[0].get() },
-            if kills[1] { 0.0 } else { params.eq[1].get() },
-            if kills[2] { 0.0 } else { params.eq[2].get() },
+            if kills[0] {
+                0.0
+            } else {
+                params.eq[0].get() * params.auto_eq[0].get()
+            },
+            if kills[1] {
+                0.0
+            } else {
+                params.eq[1].get() * params.auto_eq[1].get()
+            },
+            if kills[2] {
+                0.0
+            } else {
+                params.eq[2].get() * params.auto_eq[2].get()
+            },
         ];
-        let filter = params.filter.get();
+        // Automix may add a high-pass on top of the user's filter.
+        let filter = (params.filter.get() + params.auto_hpf.get()).clamp(-1.0, 1.0);
         let stems = self.stems.clone();
         let stem_targets: [f32; 4] = std::array::from_fn(|i| params.stems[i].get());
         let filter_targets: [f32; 4] = std::array::from_fn(|i| params.stem_filter[i].get());

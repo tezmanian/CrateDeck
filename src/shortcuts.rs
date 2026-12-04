@@ -106,6 +106,12 @@ pub enum Action {
     SampleRecord,
     /// Controller side 0 (left: A/C) or 1 (right: B/D) switches decks.
     SideToggle(u8),
+    /// Automix start / pause / resume.
+    AutomixToggle,
+    /// Automix: transition now (from the next bar).
+    AutomixSkip,
+    /// Automix: choose the next track again.
+    AutomixReselect,
 }
 
 const DECK_ACTIONS: [DeckAction; 42] = [
@@ -277,6 +283,9 @@ impl Action {
             Action::SampleRecord,
             Action::SideToggle(0),
             Action::SideToggle(1),
+            Action::AutomixToggle,
+            Action::AutomixSkip,
+            Action::AutomixReselect,
         ]);
         v
     }
@@ -304,6 +313,9 @@ impl Action {
                     "side.right".into()
                 }
             }
+            Action::AutomixToggle => "automix.toggle".into(),
+            Action::AutomixSkip => "automix.skip".into(),
+            Action::AutomixReselect => "automix.reselect".into(),
         }
     }
 
@@ -325,6 +337,9 @@ impl Action {
             Action::SampleRecord => tr("Sample aufnehmen").into(),
             Action::SideToggle(0) => tr("Seite links: A/C umschalten").into(),
             Action::SideToggle(_) => tr("Seite rechts: B/D umschalten").into(),
+            Action::AutomixToggle => tr("Automix: Start/Pause").into(),
+            Action::AutomixSkip => tr("Automix: Übergang jetzt").into(),
+            Action::AutomixReselect => tr("Automix: nächsten Track neu wählen").into(),
         }
     }
 

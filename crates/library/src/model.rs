@@ -10,6 +10,9 @@ pub type TrackId = u64;
 /// Number of hot cues per track.
 pub const HOT_CUES: usize = 8;
 
+/// Default Automix transition length in beats.
+pub const DEFAULT_MIX_BEATS: u32 = 32;
+
 /// Default hot cue colours (RGB), one per pad.
 pub const HOT_CUE_COLORS: [u32; HOT_CUES] = [
     0xE5_3935, // red
@@ -88,6 +91,16 @@ pub struct Track {
     pub grid_locked: bool,
     /// Result of our own analysis (tempo, downbeat), kept for "reset".
     pub auto_grid: Option<(f64, f64)>,
+    /// First and last audible moment in seconds (from the analysis).
+    pub audible: Option<(f64, f64)>,
+    /// Mix-in for Automix in seconds (automatic or set by hand).
+    pub mix_in: Option<f64>,
+    /// Mix-out for Automix in seconds (automatic or set by hand).
+    pub mix_out: Option<f64>,
+    /// The mix-in was set by hand (the analysis never overwrites it).
+    pub mix_in_manual: bool,
+    /// The mix-out was set by hand (the analysis never overwrites it).
+    pub mix_out_manual: bool,
     /// Lower-cased search text (not stored).
     #[serde(skip)]
     pub search_text: String,
@@ -119,6 +132,35 @@ impl Track {
             self.title.clone()
         } else {
             format!("{} – {}", self.artist, self.title)
+        }
+    }
+
+    /// Mix-in and mix-out for a transition of `beats` beats. Points set
+    /// by hand win; the others come from the audible range and the current
+    /// beatgrid (so a corrected grid moves them along).
+    pub fn mix_points(&self, beats: u32) -> (f64, f64) {
+        let audible = self.audible.unwrap_or((0.0, self.duration.max(0.0)));
+        let auto = analysis::mixpoints::mix_points(self.bpm, self.grid_offset, audible, beats)
+            .unwrap_or((audible.0, (audible.1 - 30.0).max(audible.0)));
+        let i = match (self.mix_in_manual, self.mix_in) {
+            (true, Some(v)) => v,
+            _ => auto.0,
+        };
+        let o = match (self.mix_out_manual, self.mix_out) {
+            (true, Some(v)) => v,
+            _ => auto.1,
+        };
+        (i, o.max(i))
+    }
+
+    /// Store the automatic mix points for `beats` (manual ones stay).
+    pub fn refresh_mix_points(&mut self, beats: u32) {
+        let (i, o) = self.mix_points(beats);
+        if !self.mix_in_manual {
+            self.mix_in = Some(i);
+        }
+        if !self.mix_out_manual {
+            self.mix_out = Some(o);
         }
     }
 

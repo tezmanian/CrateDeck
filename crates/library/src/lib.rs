@@ -86,6 +86,8 @@ pub struct Library {
     /// Folders imported by the user (watched for new files).
     pub folders: Vec<PathBuf>,
     revision: u64,
+    /// Transition length (beats) used for the stored automatic mix points.
+    pub mix_beats: u32,
 }
 
 impl Library {
@@ -101,6 +103,7 @@ impl Library {
             next_id: 1,
             folders: Vec::new(),
             revision: 0,
+            mix_beats: DEFAULT_MIX_BEATS,
         }
     }
 
@@ -300,6 +303,7 @@ impl Library {
         grid_offset: f64,
         key: Option<String>,
     ) -> Result<()> {
+        let beats = self.mix_beats;
         self.update(id, |t| {
             if bpm > 0.0 {
                 t.auto_grid = Some((bpm, grid_offset));
@@ -314,16 +318,19 @@ impl Library {
                 t.key = k;
             }
             t.analyzed = true;
+            t.refresh_mix_points(beats);
         })
     }
 
     /// Store a hand-corrected beatgrid; it is locked automatically.
     pub fn set_manual_grid(&mut self, id: TrackId, bpm: f64, grid_offset: f64) -> Result<()> {
+        let beats = self.mix_beats;
         self.update(id, |t| {
             t.bpm = bpm;
             t.grid_offset = grid_offset;
             t.grid_source = GridSource::Manual;
             t.grid_locked = true;
+            t.refresh_mix_points(beats);
         })
     }
 
@@ -336,6 +343,7 @@ impl Library {
     /// `None` if the track was never analysed by us (then it needs analysis).
     pub fn reset_grid(&mut self, id: TrackId) -> Result<Option<(f64, f64)>> {
         let mut restored = None;
+        let beats = self.mix_beats;
         self.update(id, |t| {
             t.grid_source = GridSource::Auto;
             t.grid_locked = false;
@@ -344,8 +352,37 @@ impl Library {
                 t.grid_offset = off;
                 restored = Some((bpm, off));
             }
+            t.refresh_mix_points(beats);
         })?;
         Ok(restored)
+    }
+
+    /// Store the audible range from the analysis and refresh the automatic
+    /// mix points.
+    pub fn set_audible(&mut self, id: TrackId, audible: Option<(f64, f64)>) -> Result<()> {
+        let beats = self.mix_beats;
+        self.update(id, |t| {
+            if audible.is_some() {
+                t.audible = audible;
+            }
+            t.refresh_mix_points(beats);
+        })
+    }
+
+    /// Set a mix point by hand (`out` = mix-out, else mix-in). `None` returns
+    /// to the automatic point.
+    pub fn set_mix_point(&mut self, id: TrackId, out: bool, at: Option<f64>) -> Result<()> {
+        let beats = self.mix_beats;
+        self.update(id, |t| {
+            if out {
+                t.mix_out_manual = at.is_some();
+                t.mix_out = at;
+            } else {
+                t.mix_in_manual = at.is_some();
+                t.mix_in = at;
+            }
+            t.refresh_mix_points(beats);
+        })
     }
 
     /// Store cue point and hot cues of a track.
@@ -870,6 +907,41 @@ mod tests {
     }
 
     #[test]
+    fn manual_mix_points_win_and_grid_changes_move_automatic_ones() {
+        let mut lib = Library::in_memory();
+        let id = lib.add_file(Path::new("/music/mix.mp3")).unwrap_or(1);
+        let ids = lib
+            .add_scanned(vec![Track {
+                path: PathBuf::from("/music/mix2.mp3"),
+                title: "Mix".into(),
+                duration: 200.0,
+                ..Default::default()
+            }])
+            .unwrap();
+        let id = ids.first().copied().unwrap_or(id);
+        lib.set_analysis(id, 120.0, 0.0, Some("8A".into())).unwrap();
+        lib.set_audible(id, Some((4.1, 190.0))).unwrap();
+        let t = lib.get(id).unwrap();
+        assert_eq!(t.mix_in, Some(6.0), "first bar start after 4.1 s");
+        assert_eq!(t.mix_out, Some(174.0), "32 beats (16 s) end by 190 s");
+        // A corrected grid (locked) moves the automatic points along.
+        lib.set_manual_grid(id, 120.0, 0.5).unwrap();
+        assert_eq!(lib.get(id).unwrap().mix_in, Some(4.5));
+        // Manual points win and survive a new analysis.
+        lib.set_mix_point(id, false, Some(10.0)).unwrap();
+        lib.set_mix_point(id, true, Some(150.0)).unwrap();
+        lib.set_analysis(id, 121.0, 0.1, None).unwrap();
+        lib.set_audible(id, Some((0.0, 199.0))).unwrap();
+        let t = lib.get(id).unwrap();
+        assert_eq!(t.mix_points(32), (10.0, 150.0));
+        // Back to automatic.
+        lib.set_mix_point(id, false, None).unwrap();
+        let t = lib.get(id).unwrap();
+        assert!(!t.mix_in_manual);
+        assert_eq!(t.mix_in, Some(0.5));
+    }
+
+    #[test]
     fn old_database_without_grid_fields_loads() {
         let dir = std::env::temp_dir().join(format!("cratedeck_lib_old_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -892,6 +964,10 @@ mod tests {
         assert_eq!(t.grid_source, GridSource::Auto);
         assert!(!t.grid_locked);
         assert!(t.auto_grid.is_none());
+        // Automix fields (newer than this record) default and still work.
+        assert!(t.audible.is_none() && t.mix_in.is_none() && !t.mix_in_manual);
+        let (i, o) = t.mix_points(32);
+        assert!(i >= 0.0 && o > i && o < 300.0, "{i} {o}");
         drop(lib);
         let _ = std::fs::remove_dir_all(&dir);
     }

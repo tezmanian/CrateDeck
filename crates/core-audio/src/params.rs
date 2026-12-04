@@ -69,6 +69,12 @@ pub struct DeckParams {
     pub stem_filter: [AtomicF32; 4],
     /// Key shift in semitones (−12 … +12, 0 = original key).
     pub key_shift: AtomicF32,
+    /// Automix volume multiplier (1 = untouched; written by the engine).
+    pub auto_vol: AtomicF32,
+    /// Automix EQ multipliers low/mid/high (1 = untouched).
+    pub auto_eq: [AtomicF32; 3],
+    /// Automix high-pass added to the filter (0 = none).
+    pub auto_hpf: AtomicF32,
 }
 
 impl Default for DeckParams {
@@ -95,15 +101,49 @@ impl Default for DeckParams {
             stems: std::array::from_fn(|_| AtomicF32::new(1.0)),
             stem_filter: std::array::from_fn(|_| AtomicF32::new(0.0)),
             key_shift: AtomicF32::new(0.0),
+            auto_vol: AtomicF32::new(1.0),
+            auto_eq: std::array::from_fn(|_| AtomicF32::new(1.0)),
+            auto_hpf: AtomicF32::new(0.0),
         }
     }
 }
 
 impl DeckParams {
+    /// Automix multipliers back to neutral.
+    pub fn reset_auto(&self) {
+        self.auto_vol.set(1.0);
+        for e in &self.auto_eq {
+            e.set(1.0);
+        }
+        self.auto_hpf.set(0.0);
+    }
+
+    /// Are the Automix multipliers neutral?
+    pub fn auto_neutral(&self) -> bool {
+        self.auto_vol.get() == 1.0
+            && self.auto_eq.iter().all(|e| e.get() == 1.0)
+            && self.auto_hpf.get() == 0.0
+    }
+
     /// Tempo ratio from pitch fader and bend (1.0 = original tempo).
     pub fn tempo_ratio(&self) -> f64 {
         1.0 + self.pitch.get() as f64 * self.pitch_range.get() as f64 + self.bend.get() as f64
     }
+}
+
+/// Status of the running Automix transition (written by the engine).
+#[derive(Debug, Default)]
+pub struct AutomixStatus {
+    /// Id of the current plan (0 = none yet).
+    pub plan_id: AtomicU32Cell,
+    /// Phase, see [`crate::automix::phase`].
+    pub phase: AtomicU32Cell,
+    /// Progress of the transition 0..1.
+    pub progress: AtomicF32,
+    /// Outgoing deck of the current plan.
+    pub outgoing: AtomicU32Cell,
+    /// Incoming deck of the current plan.
+    pub incoming: AtomicU32Cell,
 }
 
 /// Master section parameters.
@@ -311,6 +351,8 @@ pub struct Shared {
     pub sampler: SamplerParams,
     /// Sampler status.
     pub sampler_status: SamplerStatus,
+    /// Automix transition status.
+    pub automix: AutomixStatus,
     /// Common time base for position timestamps (audio and GUI threads).
     pub epoch: std::time::Instant,
 }
@@ -325,6 +367,7 @@ impl Default for Shared {
             master: MasterStatus::default(),
             sampler: SamplerParams::default(),
             sampler_status: SamplerStatus::default(),
+            automix: AutomixStatus::default(),
             epoch: std::time::Instant::now(),
         }
     }

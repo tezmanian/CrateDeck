@@ -66,6 +66,8 @@ pub struct AppConfig {
     pub sampler_bar: bool,
     /// Number of decks shown and used: 2 or 4.
     pub deck_count: u8,
+    /// Automix settings.
+    pub automix: crate::automix::AutomixConfig,
     /// Extra sample folders (the default `<data>/samples` is always used).
     pub sample_folders: Vec<PathBuf>,
     /// Run the built-in MCP server (localhost only).
@@ -113,6 +115,7 @@ impl Default for AppConfig {
             sampler_bank: "Default".into(),
             sampler_bar: false,
             deck_count: 2,
+            automix: Default::default(),
             sample_folders: Vec::new(),
             timecode: Default::default(),
             mcp_port: crate::mcp::DEFAULT_PORT,

@@ -8,6 +8,39 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Automix:** plays a queue in time on two decks (A/B, or C/D with four
+  decks).
+  - **Filling the queue:** “Automix” in the library sidebar (drop tracks on
+    it), “Send playlist to Automix”, “Play next” on a track. You can reorder
+    the queue by dragging and remove tracks.
+  - **Each transition:** the next track is loaded 30 s early, set to its
+    mix-in and auto-gained. It starts sample-accurately on the bar of the
+    mix-out, synced to the running track. The transition runs beat-accurately
+    in the engine. Afterwards the tempo goes back to the original over a few
+    bars (or is kept).
+  - **Transition kinds:** EQ swap (bass swap in the middle, default),
+    crossfade (equal power) or high-pass filter, over 8/16/32/64 beats, with
+    optional echo-out.
+  - **Tempo too far apart:** more than ±8 % (adjustable) gives a short
+    crossfade without sync.
+  - **Keylock** stays on.
+  - **When you take over:** moving a fader, EQ, filter or the crossfader, or
+    pressing play/cue on an Automix deck, pauses Automix at once (“Automix
+    paused – take over?”).
+  - **End of the list:** stop, repeat the list, or add matching tracks
+    (±4 %, harmonic, not played in the last hour).
+  - **Display:** AUTOMIX badge in the header, transition bar over the
+    waveforms.
+  - **Controls:** keyboard/MIDI actions (start/pause, transition now, choose
+    next again). MCP tools `automix_status`, `automix_queue_add`,
+    `automix_start`, `automix_pause`, `automix_skip`.
+- **Mix points:** the analysis finds the first and last audible moment
+  (−40 dB below the track's mean level). Mix-in and mix-out lie on bar starts
+  of the beatgrid; corrected grids move them along. You can set them by hand
+  with the MIX IN / MIX OUT buttons (grid pad mode) or by right-clicking the
+  waveform. Manual points win over the analysis. Old libraries load
+  unchanged.
+
 - **Four decks:** *View → Number of decks: 2 / 4* (also in the settings,
   saved). With 4 decks each side gets an A/C or B/D switch above the deck (like
   a four-deck controller). You also get four half-height waveforms and a

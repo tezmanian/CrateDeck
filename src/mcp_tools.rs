@@ -137,6 +137,15 @@ pub fn definitions() -> Vec<Value> {
             json!({"slot": {"type": "integer", "minimum": 1, "maximum": 16}, "track_id": {"type": "integer"}}), &["slot", "track_id"]),
         tool("recording", "Aufnahme", "Aufnahme des Master-Mix starten, stoppen oder Status abfragen.",
             json!({"action": {"type": "string", "enum": ["start", "stop", "status"]}}), &["action"]),
+        tool("automix_status", "Automix-Status", "Zustand des Automix: läuft/pausiert/aus, aktueller und nächster Track, Sekunden bis zum nächsten Übergang, Fortschritt eines laufenden Übergangs, Warteschlange und Einstellungen.",
+            json!({}), &[]),
+        tool("automix_queue_add", "Tracks in die Automix-Liste", "Fügt Tracks aus der Bibliothek der Automix-Warteschlange hinzu: track_ids (IDs aus search_library) und/oder playlist_id (aus list_playlists). next: true = als Nächstes spielen. Beliebige Dateipfade sind nicht erlaubt.",
+            json!({"track_ids": {"type": "array", "items": {"type": "integer"}},
+                   "playlist_id": {"description": "ID aus list_playlists"},
+                   "next": {"type": "boolean", "default": false}}), &[]),
+        tool("automix_start", "Automix starten", "Startet oder setzt den Automix fort (mischt die Warteschlange im Takt auf zwei Decks).", json!({}), &[]),
+        tool("automix_pause", "Automix pausieren", "Pausiert den Automix; die Decks spielen weiter, der DJ übernimmt.", json!({}), &[]),
+        tool("automix_skip", "Automix: Übergang jetzt", "Mischt ab dem nächsten Takt in den nächsten Track.", json!({}), &[]),
         tool("suggest_next_tracks", "Passende Tracks vorschlagen",
             "Schlägt Tracks vor, die harmonisch (Camelot) und im Tempo zum laufenden (oder angegebenen) Deck passen. Bereits geladene Tracks sind ausgeschlossen.",
             json!({"deck": deck_prop(),
@@ -274,6 +283,7 @@ fn status(app: &CrateDeckApp) -> Value {
     let out = app.engine.output();
     json!({
         "deck_count": app.cfg.decks(),
+        "automix": format!("{:?}", app.automix.state).to_lowercase(),
         "decks": decks,
         "mixer": {
             "crossfader": r2(m.crossfader.get() as f64),
@@ -317,8 +327,43 @@ fn tracks_of(app: &CrateDeckApp, ids: &[TrackId], limit: usize) -> Value {
     json!({"total": ids.len(), "returned": list.len(), "tracks": list})
 }
 
+/// JSON for `automix_status`.
+fn automix_status(app: &CrateDeckApp) -> Value {
+    use crate::automix::RunState;
+    let a = &app.automix;
+    let st = &app.engine.shared.automix;
+    let track = |id: TrackId| app.library.get(id).map(track_json);
+    let current = a.current.and_then(|d| {
+        let id = app.decks[d].loaded.as_ref()?.id;
+        Some(json!({"deck": deck_letter(d).to_string(), "track": track(id)}))
+    });
+    let next = a.next_track().map(|(d, id)| {
+        json!({"deck": deck_letter(d).to_string(), "track": track(id), "armed": a.armed()})
+    });
+    let c = &app.cfg.automix;
+    json!({
+        "state": match a.state { RunState::Off => "off", RunState::Running => "running", RunState::Paused => "paused" },
+        "pause_reason": a.pause_reason,
+        "decks": crate::automix::Automix::pair(&app.cfg).map(|d| deck_letter(d).to_string()),
+        "current": current,
+        "next": next,
+        "seconds_to_transition": app.automix_remaining().map(|s| (s * 10.0).round() / 10.0),
+        "transition": app.automix_progress().map(|(o, i, p)| json!({"from": deck_letter(o).to_string(), "to": deck_letter(i).to_string(), "progress": r2(p as f64)})),
+        "engine_phase": st.phase.get(),
+        "queue": a.queue.iter().filter_map(|id| track(*id)).collect::<Vec<_>>(),
+        "settings": {
+            "transition": crate::automix::kind_label(c.transition()),
+            "beats": c.beats,
+            "tempo_return": c.tempo_return,
+            "tempo_limit_percent": c.tempo_limit,
+            "echo_out": c.echo_out,
+            "end_mode": format!("{:?}", c.end_mode).to_lowercase()
+        }
+    })
+}
+
 /// Score how well `cand` follows `key`/`bpm` (higher is better), or `None`.
-fn match_score(
+pub(crate) fn match_score(
     key: Option<analysis::MusicalKey>,
     bpm: f64,
     cand: &Track,
@@ -804,6 +849,52 @@ pub fn execute(
             let ctx = app.egui_ctx.clone();
             app.sampler_set_track(k, id, &ctx)?;
             Ok(json!({"ok": true, "message": "Wird im Hintergrund geladen"}))
+        }
+        "automix_status" => Ok(automix_status(app)),
+        "automix_queue_add" => {
+            let mut ids: Vec<TrackId> = Vec::new();
+            if let Some(list) = args.get("track_ids").and_then(Value::as_array) {
+                for v in list {
+                    let id = v
+                        .as_u64()
+                        .ok_or("track_ids: nur Zahlen (IDs aus search_library)")?;
+                    if app.library.get(id).is_none() {
+                        return Err(format!("Track {id} nicht in der Bibliothek"));
+                    }
+                    ids.push(id);
+                }
+            }
+            if let Some(pid) = args.get("playlist_id") {
+                let id = pid
+                    .as_u64()
+                    .or_else(|| pid.as_str().and_then(|s| s.parse().ok()))
+                    .ok_or("playlist_id ungültig")?;
+                if app.library.list(id).is_none() {
+                    return Err(format!("Playlist {id} nicht gefunden"));
+                }
+                ids.extend(app.library.source_ids(Source::List(id)));
+            }
+            if ids.is_empty() {
+                return Err("Angeben: track_ids und/oder playlist_id".into());
+            }
+            let next = args.get("next").and_then(Value::as_bool) == Some(true);
+            let n = app.automix_add(&ids, next);
+            Ok(json!({"ok": true, "added": n, "queue_length": app.automix.queue.len()}))
+        }
+        "automix_start" => {
+            app.automix_start();
+            if app.automix.state != crate::automix::RunState::Running {
+                return Err("Automix: die Liste ist leer".into());
+            }
+            Ok(automix_status(app))
+        }
+        "automix_pause" => {
+            app.automix_pause(Some("MCP".into()));
+            Ok(automix_status(app))
+        }
+        "automix_skip" => {
+            app.automix_skip()?;
+            Ok(json!({"ok": true, "message": "Übergang ab dem nächsten Takt"}))
         }
         "suggest_next_tracks" => {
             let reference = match args.get("deck") {

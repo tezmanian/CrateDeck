@@ -1,6 +1,7 @@
 //! All views. Layout (top to bottom): menu/status bar, both detail
 //! waveforms stacked, deck A | mixer | deck B, effect units, library.
 
+pub mod automix_ui;
 pub mod browser;
 pub mod components_tab;
 pub mod deck;
@@ -291,6 +292,8 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 app.engine.shared.mixer.quantize.set(q);
                 app.cfg.quantize = q;
             }
+            ui.add_space(6.0);
+            automix_ui::header(app, ui);
         });
     });
 }
@@ -305,6 +308,7 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
         let mut st = waveform::WaveState::from_status(&app.engine.shared.deck_status[d]);
         st.pos = app.decks[d].disp_pos;
         st.grid_edit = app.decks[d].pad_mode == deck::PadMode::Grid;
+        st.mix = app.mix_marks(d);
         let loading = app.decks[d].loading.clone();
         let colors = app.hot_colors[d];
         let seek = waveform::detail(
@@ -328,9 +332,11 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
             Some(waveform::WaveInput::ShiftGrid { seconds, done }) => {
                 app.grid_drag(d, seconds, done);
             }
+            Some(waveform::WaveInput::MixPoint { out, at }) => app.set_mix_point(d, out, at),
             None => {}
         }
         wave_info(app, ui, rect, d);
+        automix_ui::wave_progress(app, ui, rect, d);
         // Waveforms accept dropped tracks too.
         let resp = ui.interact(rect, ui.id().with(("wave_drop", d)), egui::Sense::hover());
         if let Some(id) = resp.dnd_release_payload::<library::TrackId>() {

@@ -241,6 +241,8 @@ pub struct CrateDeckApp {
     pub samples: crate::samples::SamplesUi,
     /// Sample recorder.
     pub capture: crate::sample_rec::CaptureUi,
+    /// Automix queue and state.
+    pub automix: crate::automix::Automix,
 }
 
 impl CrateDeckApp {
@@ -345,8 +347,11 @@ impl CrateDeckApp {
                 ..Default::default()
             },
             model_downloads: Default::default(),
+            automix: Default::default(),
         };
         app.apply_mixer_settings();
+        app.automix_apply_settings();
+        app.automix.queue = app.library.setting("automix_queue").unwrap_or_default();
         app.rebuild_keymap();
         if let Some(e) = app.engine.last_error.clone() {
             app.set_status(
@@ -718,6 +723,9 @@ impl CrateDeckApp {
                     ) {
                         tracing::warn!("Analyse konnte nicht gespeichert werden: {e}");
                     }
+                    if let Err(e) = self.library.set_audible(track, result.audible) {
+                        tracing::warn!("Mix-Punkte konnten nicht gespeichert werden: {e}");
+                    }
                     // The library decides: locked/imported/manual grids are kept.
                     let grid = self.library.get(track).map(|t| (t.bpm, t.grid_offset));
                     for d in 0..NUM_DECKS {
@@ -883,6 +891,17 @@ impl CrateDeckApp {
             }
             Action::SamplerPage => self.sampler.page = 1 - self.sampler.page.min(1),
             Action::SampleRecord => self.sample_rec_toggle(),
+            Action::AutomixToggle => self.automix_toggle(),
+            Action::AutomixSkip => {
+                if let Err(e) = self.automix_skip() {
+                    self.set_status(e, true);
+                }
+            }
+            Action::AutomixReselect => {
+                if let Err(e) = self.automix_reselect() {
+                    self.set_status(e, true);
+                }
+            }
             Action::FocusSearch => self.browser.focus_search = true,
             Action::ToggleRecord => self.toggle_recording(),
             _ => {}
@@ -1718,6 +1737,23 @@ impl CrateDeckApp {
             deck: 1,
             beats: 8.0,
         });
+        // CRATEDECK_SHOT_AUTOMIX=1: Automix running with a queue (UI checks).
+        if std::env::var("CRATEDECK_SHOT_AUTOMIX").is_ok() {
+            let loaded: Vec<TrackId> = (0..NUM_DECKS)
+                .filter_map(|d| self.decks[d].loaded.as_ref().map(|l| l.id))
+                .collect();
+            let ids: Vec<TrackId> = self
+                .library
+                .tracks()
+                .iter()
+                .map(|t| t.id)
+                .filter(|id| !loaded.contains(id))
+                .take(6)
+                .collect();
+            self.automix_add(&ids, false);
+            self.automix.show = true;
+            self.automix_start();
+        }
         let _ = ctx;
     }
 
@@ -1832,6 +1868,7 @@ impl eframe::App for CrateDeckApp {
         self.handle_keys(ctx);
         self.update_meters();
         self.sample_rec_poll();
+        self.automix_tick(ctx);
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.update_midi_leds();
         self.update_display_positions(dt);

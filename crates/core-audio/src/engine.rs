@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use rtrb::{Consumer, Producer};
 
+use crate::automix::{curves, fader_for_gain, phase, tempo_return_pitch, AutoPlan};
 use crate::commands::Command;
 use crate::deck::Deck;
 use crate::dsp::{channel_fader_gain, crossfader_gains, soft_limit, Smoother, SweepFilter};
@@ -25,6 +26,35 @@ use crate::{NUM_DECKS, NUM_FX_UNITS};
 
 /// Internal processing block size in frames.
 pub const MAX_BLOCK: usize = 512;
+
+/// A start waiting for a beat of another deck.
+#[derive(Debug, Clone, Copy)]
+struct Armed {
+    reference: usize,
+    beat: f64,
+    sync: bool,
+}
+
+/// FX unit settings saved during an echo-out.
+#[derive(Debug, Clone, Copy)]
+struct EchoSaved {
+    unit: usize,
+    kind: u32,
+    enabled: bool,
+    assign: u32,
+    stem_mask: u32,
+    wet: f32,
+}
+
+/// A running Automix plan.
+#[derive(Debug, Clone, Copy)]
+struct PlanRun {
+    plan: AutoPlan,
+    phase: u32,
+    return_from: f32,
+    return_start: f64,
+    echo: Option<EchoSaved>,
+}
 
 /// The engine state owned by the audio thread.
 pub struct EngineCore {
@@ -43,6 +73,12 @@ pub struct EngineCore {
     master_pref: Option<usize>,
     /// Counter for the start order of decks.
     start_seq: u64,
+    /// Starts waiting for a beat of another deck.
+    armed: [Option<Armed>; NUM_DECKS],
+    /// Running Automix transition.
+    plan: Option<PlanRun>,
+    /// Deck whose Automix values are reset after its stop fade (blocks left).
+    pending_reset: Option<(usize, u32)>,
     sampler: Sampler,
     sampler_buf: Vec<[f32; 2]>,
     capture: crate::capture::Capture,
@@ -84,6 +120,9 @@ impl EngineCore {
             leader: None,
             master_pref: None,
             start_seq: 0,
+            armed: [None; NUM_DECKS],
+            plan: None,
+            pending_reset: None,
             sampler: Sampler::new(sample_rate),
             capture: crate::capture::Capture::default(),
             sampler_buf: vec![[0.0; 2]; MAX_BLOCK],
@@ -266,6 +305,21 @@ impl EngineCore {
 
     fn handle(&mut self, cmd: Command) {
         let q = self.shared.mixer.quantize.get();
+        // Any transport action on a deck cancels its armed start.
+        match &cmd {
+            Command::Play(d)
+            | Command::Pause(d)
+            | Command::TogglePlay(d)
+            | Command::CueDown(d)
+            | Command::Eject(d)
+            | Command::HotCue { deck: d, .. }
+            | Command::Load { deck: d, .. } => {
+                if let Some(a) = self.armed.get_mut(*d) {
+                    *a = None;
+                }
+            }
+            _ => {}
+        }
         match cmd {
             Command::Load {
                 deck,
@@ -390,6 +444,51 @@ impl EngineCore {
                 let on = !self.decks[d].sync;
                 self.set_sync(d, on);
             }
+            Command::StartAtBeat {
+                deck,
+                reference,
+                beat,
+                sync,
+            } => {
+                if deck < NUM_DECKS && reference < NUM_DECKS && deck != reference {
+                    self.armed[deck] = Some(Armed {
+                        reference,
+                        beat,
+                        sync,
+                    });
+                }
+            }
+            Command::AutoPlan(plan) => {
+                if plan.outgoing < NUM_DECKS
+                    && plan.incoming < NUM_DECKS
+                    && plan.outgoing != plan.incoming
+                {
+                    self.cancel_plan();
+                    let ph = if self.decks[plan.incoming].playing {
+                        phase::TRANSITION
+                    } else {
+                        phase::WAITING
+                    };
+                    self.plan = Some(PlanRun {
+                        plan,
+                        phase: ph,
+                        return_from: 0.0,
+                        return_start: 0.0,
+                        echo: None,
+                    });
+                    let st = &self.shared.automix;
+                    st.plan_id.set(plan.id);
+                    st.outgoing.set(plan.outgoing as u32);
+                    st.incoming.set(plan.incoming as u32);
+                    st.progress.set(0.0);
+                    st.phase.set(ph);
+                    self.run_plan();
+                }
+            }
+            Command::AutoCancel => {
+                self.cancel_plan();
+                self.armed = [None; NUM_DECKS];
+            }
             _ => {}
         }
     }
@@ -488,18 +587,25 @@ impl EngineCore {
         let quant = mixer.quantize.get();
         self.sampler
             .render(&mut self.sampler_buf[..n], &sh.sampler, clock, quant);
+        // Automix: automation for this block, then armed starts (a deck
+        // that starts inside the block renders silence up to that frame).
+        self.run_plan();
+        let starts = self.armed_starts(n);
         // Decks → channel strips.
-        for d in 0..NUM_DECKS {
-            let p = &sh.decks[d];
-            // Vinyl control: the turntable alone sets the speed (no bend).
-            let rate = if p.vinyl.get() {
-                self.decks[d].tempo
-            } else {
-                self.decks[d].tempo + p.bend.get() as f64
-            };
-            let buf = &mut self.deck_buf[d][..n];
-            let hq = sh.mixer.keylock_hq.get();
-            self.decks[d].render(buf, p, rate, hq, &sh.fx[..], d);
+        for (d, start) in starts.iter().enumerate() {
+            match *start {
+                Some((k, late)) => {
+                    let k = k.min(n);
+                    if k > 0 {
+                        self.render_deck(&sh, d, 0, k);
+                    }
+                    self.trigger_start(d, late);
+                    if k < n {
+                        self.render_deck(&sh, d, k, n);
+                    }
+                }
+                None => self.render_deck(&sh, d, 0, n),
+            }
         }
         // Effect units (pre-fader, per routed deck).
         for u in 0..NUM_FX_UNITS {
@@ -562,7 +668,7 @@ impl EngineCore {
                 XfaderAssign::B => xb,
                 XfaderAssign::Thru => 1.0,
             };
-            let fader_target = channel_fader_gain(p.fader.get()) * xf;
+            let fader_target = channel_fader_gain(p.fader.get()) * xf * p.auto_vol.get();
             let pfl_target = if p.pfl.get() { 1.0 } else { 0.0 };
             let (mut pk_l, mut pk_r) = (0.0f32, 0.0f32);
             for i in 0..n {
@@ -671,6 +777,227 @@ impl EngineCore {
         sh.master.cue_peak.fetch_max(cp);
     }
 
+    /// Render frames `from..to` of deck `d` into its buffer.
+    fn render_deck(&mut self, sh: &Shared, d: usize, from: usize, to: usize) {
+        let p = &sh.decks[d];
+        // Vinyl control: the turntable alone sets the speed (no bend).
+        let rate = if p.vinyl.get() {
+            self.decks[d].tempo
+        } else {
+            self.decks[d].tempo + p.bend.get() as f64
+        };
+        let hq = sh.mixer.keylock_hq.get();
+        let buf = &mut self.deck_buf[d][from..to];
+        self.decks[d].render(buf, p, rate, hq, &sh.fx[..], d);
+    }
+
+    /// Armed starts that fall into the next `n` frames: (frame offset in
+    /// the block, output frames the reference is already past the beat).
+    fn armed_starts(&mut self, n: usize) -> [Option<(usize, f64)>; NUM_DECKS] {
+        let mut out = [None; NUM_DECKS];
+        for (d, slot) in out.iter_mut().enumerate() {
+            let Some(a) = self.armed[d] else { continue };
+            if self.decks[d].track.is_none() {
+                self.armed[d] = None;
+                continue;
+            }
+            let r = &self.decks[a.reference];
+            if !r.playing || r.track.is_none() {
+                continue;
+            }
+            let rate = r.tempo + self.shared.decks[a.reference].bend.get() as f64;
+            if rate <= 0.01 {
+                continue;
+            }
+            let frames_per_beat = r.beat_len() / rate;
+            let frames = (a.beat - r.beat_index()) * frames_per_beat;
+            if frames < n as f64 {
+                let k = frames.max(0.0).ceil();
+                *slot = Some((k as usize, k - frames));
+            }
+        }
+        out
+    }
+
+    /// Start an armed deck now. `late`: output frames the reference is
+    /// already past the beat (sub-sample correction, or a late start).
+    fn trigger_start(&mut self, d: usize, late: f64) {
+        let Some(a) = self.armed[d].take() else {
+            return;
+        };
+        if !self.decks[d].playing {
+            self.start_seq += 1;
+            self.decks[d].started = self.start_seq;
+        }
+        if a.sync && self.decks[d].bpm > 0.0 {
+            self.decks[d].sync = true;
+            if !self.leader.is_some_and(|l| l != d && self.master_ok(l)) {
+                self.leader = Some(a.reference);
+            }
+            self.follow(d, false);
+        }
+        let rate = self.decks[d].tempo + self.shared.decks[d].bend.get() as f64;
+        // Keep the phase: advance by what the reference already played
+        // (only within a beat; a much later start just starts).
+        if late > 0.0 && rate > 0.0 && late * rate < self.decks[d].beat_len() {
+            self.decks[d].pos += late * rate;
+        }
+        self.decks[d].play();
+        if let Some(run) = self.plan.as_mut() {
+            if run.plan.incoming == d && run.phase == phase::WAITING {
+                run.phase = phase::TRANSITION;
+                self.shared.automix.phase.set(phase::TRANSITION);
+            }
+        }
+    }
+
+    /// Evaluate the Automix plan for this block.
+    fn run_plan(&mut self) {
+        if let Some((d, left)) = self.pending_reset {
+            if left == 0 {
+                self.shared.decks[d].reset_auto();
+                self.pending_reset = None;
+            } else {
+                self.pending_reset = Some((d, left - 1));
+            }
+        }
+        let Some(mut run) = self.plan else {
+            return;
+        };
+        let sh = Arc::clone(&self.shared);
+        let pl = run.plan;
+        let (o, i) = (pl.outgoing, pl.incoming);
+        let (po, pi) = (&sh.decks[o], &sh.decks[i]);
+        let beat_i = self.decks[i].beat_index();
+        match run.phase {
+            phase::WAITING | phase::TRANSITION => {
+                let t = if run.phase == phase::TRANSITION && pl.beats > 0.0 {
+                    ((beat_i - pl.start_beat) / pl.beats).clamp(0.0, 1.0) as f32
+                } else {
+                    0.0
+                };
+                let m = curves(pl.kind, t);
+                po.auto_vol.set(m.out_vol);
+                po.auto_eq[0].set(m.out_low);
+                po.auto_eq[1].set(m.out_high);
+                po.auto_eq[2].set(m.out_high);
+                po.auto_hpf.set(m.out_hpf);
+                pi.auto_vol.set(m.in_vol);
+                pi.auto_eq[0].set(m.in_low);
+                pi.auto_eq[1].set(m.in_high);
+                pi.auto_eq[2].set(m.in_high);
+                pi.auto_hpf.set(0.0);
+                // Echo-out over the last quarter.
+                if let Some(u) = pl.echo_unit.filter(|&u| u < NUM_FX_UNITS) {
+                    if run.phase == phase::TRANSITION && t >= 0.75 && run.echo.is_none() {
+                        let f = &sh.fx[u];
+                        run.echo = Some(EchoSaved {
+                            unit: u,
+                            kind: f.kind.get(),
+                            enabled: f.enabled.get(),
+                            assign: f.assign.get(),
+                            stem_mask: f.stem_mask.get(),
+                            wet: f.wet.get(),
+                        });
+                        f.kind.set(FxKind::Echo as u32);
+                        f.assign.set(1 << o);
+                        f.stem_mask.set(f.stem_mask.get() & !(0xF << (4 * o)));
+                        f.wet.set(f.wet.get().max(0.5));
+                        f.enabled.set(true);
+                    }
+                }
+                sh.automix.progress.set(t);
+                if run.phase == phase::TRANSITION && t >= 1.0 {
+                    self.end_transition(&mut run, beat_i);
+                }
+            }
+            phase::TEMPO_RETURN => {
+                let done = beat_i - run.return_start;
+                pi.pitch.set(tempo_return_pitch(
+                    run.return_from,
+                    done,
+                    pl.tempo_return_beats,
+                ));
+                if done >= pl.tempo_return_beats {
+                    pi.pitch.set(0.0);
+                    run.phase = phase::DONE;
+                }
+            }
+            _ => {}
+        }
+        sh.automix.phase.set(run.phase);
+        self.plan = if run.phase == phase::DONE {
+            None
+        } else {
+            Some(run)
+        };
+    }
+
+    /// The transition reached its end: stop the old deck, hand over.
+    fn end_transition(&mut self, run: &mut PlanRun, beat_i: f64) {
+        let pl = run.plan;
+        let (o, i) = (pl.outgoing, pl.incoming);
+        self.decks[o].pause();
+        // The old deck's values are reset once its stop fade is over.
+        self.pending_reset = Some((o, 2));
+        self.shared.decks[i].reset_auto();
+        self.restore_echo(run);
+        if self.decks[i].sync && pl.sync {
+            self.decks[i].sync = false;
+            if self.leader.is_some_and(|l| l == o || l == i) {
+                self.leader = None;
+            }
+            // The tempo stays where it is (the pitch fader shows it).
+            self.mirror_pitch(i);
+        }
+        if pl.sync && pl.tempo_return_beats > 0.0 {
+            run.phase = phase::TEMPO_RETURN;
+            run.return_from = self.shared.decks[i].pitch.get();
+            run.return_start = beat_i;
+        } else {
+            run.phase = phase::DONE;
+        }
+    }
+
+    fn restore_echo(&self, run: &mut PlanRun) {
+        if let Some(e) = run.echo.take() {
+            let f = &self.shared.fx[e.unit];
+            f.kind.set(e.kind);
+            f.enabled.set(e.enabled);
+            f.assign.set(e.assign);
+            f.stem_mask.set(e.stem_mask);
+            f.wet.set(e.wet);
+        }
+    }
+
+    /// Stop the plan: playing decks keep their sound (the automation moves
+    /// into the faders and knobs), the others go back to neutral.
+    fn cancel_plan(&mut self) {
+        if let Some((d, _)) = self.pending_reset.take() {
+            self.shared.decks[d].reset_auto();
+        }
+        let Some(mut run) = self.plan.take() else {
+            return;
+        };
+        let sh = Arc::clone(&self.shared);
+        for d in [run.plan.outgoing, run.plan.incoming] {
+            let p = &sh.decks[d];
+            if self.decks[d].playing && !p.auto_neutral() {
+                let g = channel_fader_gain(p.fader.get()) * p.auto_vol.get();
+                p.fader.set(fader_for_gain(g));
+                for b in 0..3 {
+                    p.eq[b].set(p.eq[b].get() * p.auto_eq[b].get());
+                }
+                p.filter
+                    .set((p.filter.get() + p.auto_hpf.get()).clamp(-1.0, 1.0));
+            }
+            p.reset_auto();
+        }
+        self.restore_echo(&mut run);
+        sh.automix.phase.set(phase::IDLE);
+        sh.automix.progress.set(0.0);
+    }
+
     fn write_output(&mut self, out: &mut [f32], channels: usize, n: usize) {
         let mixer = &self.shared.mixer;
         let mc = mixer.master_channel.get() as usize;
@@ -750,6 +1077,138 @@ mod tests {
             play,
         })
         .unwrap();
+    }
+
+    /// Deck A plays at 120 BPM, deck B waits at its mix-in (beat 4).
+    fn automix_pair(in_bpm: f64) -> (EngineCore, Producer<Command>, Arc<Shared>) {
+        let (e, mut tx, sh) = setup();
+        load(&mut tx, 0, 1, 120.0, true);
+        load(&mut tx, 1, 2, in_bpm, false);
+        tx.push(Command::Seek {
+            deck: 1,
+            seconds: 4.0 * 60.0 / in_bpm,
+        })
+        .unwrap();
+        (e, tx, sh)
+    }
+
+    fn arm_transition(tx: &mut Producer<Command>, beats: f64, tempo_return_beats: f64) {
+        tx.push(Command::StartAtBeat {
+            deck: 1,
+            reference: 0,
+            beat: 8.0,
+            sync: true,
+        })
+        .unwrap();
+        tx.push(Command::AutoPlan(AutoPlan {
+            id: 7,
+            outgoing: 0,
+            incoming: 1,
+            start_beat: 4.0,
+            beats,
+            kind: crate::automix::TransitionKind::EqSwap,
+            sync: true,
+            tempo_return_beats,
+            echo_unit: None,
+        }))
+        .unwrap();
+    }
+
+    #[test]
+    fn automix_start_is_on_the_bar_and_the_old_deck_falls_silent() {
+        let (mut e, mut tx, sh) = automix_pair(120.0);
+        arm_transition(&mut tx, 8.0, 0.0);
+        // An odd buffer size, so the start falls inside a block.
+        let mut out = vec![0.0f32; 2 * 333];
+        let mut started = false;
+        for _ in 0..3000 {
+            e.process(&mut out, 2);
+            if e.decks[1].playing && !started {
+                started = true;
+                assert_eq!(sh.automix.phase.get(), phase::TRANSITION);
+                // Frames each deck is past its bar start: equal within 1 sample.
+                let past_ref = e.decks[0].pos - 8.0 * e.decks[0].beat_len();
+                let past_in = e.decks[1].pos - 4.0 * e.decks[1].beat_len();
+                assert!(
+                    (past_ref - past_in).abs() <= 1.0,
+                    "reference {past_ref} vs incoming {past_in}"
+                );
+                assert!((0.0..333.0).contains(&past_ref), "started in this callback");
+            }
+            if sh.automix.phase.get() == phase::DONE {
+                break;
+            }
+        }
+        assert!(started, "incoming deck never started");
+        assert_eq!(sh.automix.phase.get(), phase::DONE);
+        assert!(!e.decks[0].playing, "old deck stopped");
+        assert!(e.decks[1].playing && !e.decks[1].sync);
+        for _ in 0..10 {
+            e.process(&mut out, 2);
+        }
+        let old_peak = e.deck_buf[0][..333]
+            .iter()
+            .fold(0.0f32, |m, f| m.max(f[0].abs()).max(f[1].abs()));
+        assert!(old_peak < 1e-6, "old deck is silent ({old_peak})");
+        assert!(out.iter().any(|v| v.abs() > 0.05), "new deck is audible");
+        assert!(sh.decks[0].auto_neutral() && sh.decks[1].auto_neutral());
+    }
+
+    #[test]
+    fn automix_tempo_returns_to_the_original_after_the_set_bars() {
+        let (mut e, mut tx, sh) = automix_pair(126.0);
+        arm_transition(&mut tx, 8.0, 16.0);
+        let mut out = vec![0.0f32; 2 * 256];
+        let (mut ret_start, mut done_at) = (None, None);
+        for _ in 0..4000 {
+            e.process(&mut out, 2);
+            let ph = sh.automix.phase.get();
+            if ph == phase::TEMPO_RETURN && ret_start.is_none() {
+                ret_start = Some(e.decks[1].beat_index());
+                // While mixing it played at the tempo of deck A.
+                assert!((e.decks[1].effective_bpm() - 120.0).abs() < 0.05);
+            }
+            if ph == phase::DONE {
+                done_at = Some(e.decks[1].beat_index());
+                break;
+            }
+        }
+        let (a, b) = (ret_start.expect("tempo return"), done_at.expect("done"));
+        assert!((b - a - 16.0).abs() < 0.5, "returned after {} beats", b - a);
+        e.process(&mut out, 2);
+        assert!((e.decks[1].tempo - 1.0).abs() < 1e-6, "original tempo");
+        assert_eq!(sh.decks[1].pitch.get(), 0.0);
+    }
+
+    #[test]
+    fn automix_cancel_keeps_the_sound_and_transport_disarms() {
+        let (mut e, mut tx, sh) = automix_pair(120.0);
+        arm_transition(&mut tx, 16.0, 0.0);
+        let mut out = vec![0.0f32; 2 * 512];
+        while sh.automix.progress.get() < 0.3 {
+            e.process(&mut out, 2);
+        }
+        let heard =
+            |p: &crate::params::DeckParams| channel_fader_gain(p.fader.get()) * p.auto_vol.get();
+        let before = [heard(&sh.decks[0]), heard(&sh.decks[1])];
+        let low_before = sh.decks[1].eq[0].get() * sh.decks[1].auto_eq[0].get();
+        tx.push(Command::AutoCancel).unwrap();
+        e.process(&mut out, 2);
+        assert_eq!(sh.automix.phase.get(), phase::IDLE);
+        assert!(sh.decks[0].auto_neutral() && sh.decks[1].auto_neutral());
+        let after = [heard(&sh.decks[0]), heard(&sh.decks[1])];
+        for k in 0..2 {
+            assert!((before[k] - after[k]).abs() < 1e-4, "deck {k} level jumped");
+        }
+        assert!((sh.decks[1].eq[0].get() - low_before).abs() < 1e-6);
+        // A pause on an armed deck cancels its start.
+        let (mut e, mut tx, _sh) = automix_pair(120.0);
+        arm_transition(&mut tx, 8.0, 0.0);
+        tx.push(Command::Pause(1)).unwrap();
+        for _ in 0..400 {
+            e.process(&mut out, 2);
+        }
+        assert!(!e.decks[1].playing, "user pause wins over the armed start");
     }
 
     #[test]

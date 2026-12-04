@@ -34,6 +34,26 @@ pub enum Command {
     },
     /// Remove the track from a deck.
     Eject(usize),
+    /// Start `deck` exactly when the beat index of `reference` reaches
+    /// `beat` (sample-accurate, independent of the GUI). With `sync` the
+    /// deck follows the tempo of `reference` from then on. Cancelled by
+    /// play/pause/cue/load/eject on the deck.
+    StartAtBeat {
+        /// Deck to start.
+        deck: usize,
+        /// Deck whose beats count (playing).
+        reference: usize,
+        /// Beat index of `reference` (0 = its first downbeat).
+        beat: f64,
+        /// Follow the tempo of `reference`.
+        sync: bool,
+    },
+    /// Run an Automix transition (replaces a running one).
+    AutoPlan(crate::automix::AutoPlan),
+    /// Stop the Automix transition: playing decks keep their current sound
+    /// (the automation is moved into the faders/knobs), armed starts are
+    /// cancelled.
+    AutoCancel,
     /// Put a sample into a sampler slot (`None` empties it).
     SamplerLoad {
         /// Slot 0..16.

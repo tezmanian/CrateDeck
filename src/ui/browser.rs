@@ -25,6 +25,10 @@ pub fn browser(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             vec2(ui.available_width(), h),
             Layout::top_down(Align::Min),
             |ui| {
+                if app.automix.show {
+                    super::automix_ui::automix_view(app, ui);
+                    return;
+                }
                 if app.samples.show {
                     super::sampler_extra::samples_view(app, ui, ctx);
                     return;
@@ -55,6 +59,7 @@ fn source_entry(
     if resp.clicked() {
         app.browser.source = src;
         app.samples.show = false;
+        app.automix.show = false;
         if matches!(src, Source::History | Source::List(_)) {
             app.browser.sort = SortColumn::Index;
             app.browser.ascending = true;
@@ -95,7 +100,9 @@ fn sidebar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 .clicked()
             {
                 app.samples.show = true;
+                app.automix.show = false;
             }
+            super::automix_ui::sidebar_entry(app, ui);
             ui.add_space(6.0);
             for (kind, title, icon) in [
                 (ListKind::Playlist, "PLAYLISTS", "☰"),
@@ -162,6 +169,19 @@ fn sidebar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                         app.invalidate_view();
                     }
                     resp.context_menu(|ui| {
+                        if ui.button(tr("Playlist an Automix senden")).clicked() {
+                            let ids = app.library.source_ids(Source::List(id));
+                            let n = app.automix_add(&ids, false);
+                            app.set_status(
+                                tf!(
+                                    "{} Tracks aus „{name}“ in der Automix-Liste",
+                                    "{} tracks from “{name}” added to Automix",
+                                    n
+                                ),
+                                false,
+                            );
+                            ui.close_menu();
+                        }
                         if ui.button(tr("Stems für alle Tracks berechnen")).clicked() {
                             let tracks: Vec<library::Track> = app
                                 .library
@@ -655,6 +675,14 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                             ui.close_menu();
                         }
                     }
+                    if ui.button(tr("Als Nächstes spielen")).clicked() {
+                        action = Some(RowAction::Automix(id, true));
+                        ui.close_menu();
+                    }
+                    if ui.button(tr("Zur Automix-Liste hinzufügen")).clicked() {
+                        action = Some(RowAction::Automix(id, false));
+                        ui.close_menu();
+                    }
                     ui.menu_button(tr("Zu Playlist/Crate hinzufügen"), |ui| {
                         if lists.is_empty() {
                             ui.label(tr("Noch keine Listen"));
@@ -716,6 +744,17 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     .unwrap_or(0);
                 app.load_track(d, id, ctx);
             }
+            RowAction::Automix(id, next) => {
+                app.automix_add(&[id], next);
+                app.set_status(
+                    if next {
+                        tr("Kommt als Nächstes im Automix")
+                    } else {
+                        tr("Zur Automix-Liste hinzugefügt")
+                    },
+                    false,
+                );
+            }
             RowAction::AddTo(l, id) => {
                 let _ = app.library.add_to_list(l, &[id]);
                 app.invalidate_view();
@@ -775,6 +814,7 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
 }
 
 enum RowAction {
+    Automix(TrackId, bool),
     Select(TrackId),
     Load(usize, TrackId),
     LoadFree(TrackId),

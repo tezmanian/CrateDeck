@@ -54,7 +54,7 @@ Fehler melden und mitmachen: [CONTRIBUTING.md](CONTRIBUTING.md), Änderungen:
 | Phase | Inhalt | Status |
 |------|--------|--------|
 | 1 – MVP | 2 Decks, Drag & Drop aus der Bibliothek, Play/Pause, CDJ-Cue, Klick-Seek in den Waveforms, Pitch ±8/16/50 % mit Keylock, Mixer (Gain, 3-Band-EQ mit Kill, Kanalfader, Crossfader mit Kurve, Master, Peak-Meter), BPM + Beatgrid, SYNC (Tempo + Phase), scrollende 3-Band-Waveform + Übersicht, Bibliothek (Ordner-Import, Tabelle, Sortieren, Sofortsuche), Audiogeräte-Einstellungen | ✅ |
-| 2 – Performance | 8 farbige Hot Cues pro Deck (gespeichert), Auto-Loop 1/32–32, Loop In/Out, ½/2×, Beat Jump, Kopfhörer-PFL mit Cue/Master-Mix (separates Kanalpaar oder Split-Modus), Tonart in Camelot mit Harmonic-Mixing-Farben, Playlists, Crates, Verlauf | ✅ |
+| 2 – Performance | 8 farbige Hot Cues pro Deck (gespeichert), Auto-Loop 1/32–32, Loop In/Out, ½/2×, Beat Jump, Kopfhörer-PFL mit Cue/Master-Mix (separates Kanalpaar oder Split-Modus), Tonart in Camelot mit Harmonic-Mixing-Farben, Playlists, Crates, Verlauf, Automix (Übergänge im Takt mit automatischen Mix-Punkten) | ✅ |
 | 3 – Effekte & Controller | 2 FX-Einheiten (Filter, beat-synchrones Echo, Reverb, Flanger, Phaser, Bitcrusher), Sweep-Filter pro Kanal, MIDI-Learn + speicherbare Mappings (TOML), Aufnahme WAV/FLAC | ✅ |
 | 4 – Erweiterungen | Import Rekordbox-XML / Traktor-NML (inkl. Cues, Beatgrid, Playlists) | ✅ |
 | | Timecode-Vinyl (DVS), relativer Modus: 1 kHz / 2 kHz / 1,3 kHz Träger, 33/45 U/min, Scratchen, Rückwärts, Nadel-Lift-Erkennung (*Einstellungen → Timecode*, Taste VINYL pro Deck) | ✅ |
@@ -196,6 +196,32 @@ kind = "Note"
 channel = 0
 number = 64
 ```
+
+### Automix
+
+![Automix](shots/automix.png)
+
+Automix spielt eine Liste selbstständig und mischt im Takt. Das ist praktisch
+für Pausen, Hintergrundmusik, die Aufwärmphase oder wenn der DJ kurz weg muss.
+
+* **Liste füllen:** Tracks auf *Automix* in der Bibliotheks-Seitenleiste
+  ziehen, Rechtsklick auf eine Playlist → *Playlist an Automix senden* oder
+  Rechtsklick auf einen Track → *Als Nächstes spielen*. Die Reihenfolge lässt
+  sich per Ziehen ändern.
+* **Starten:** mit der Taste AUTOMIX in der Kopfzeile oder *START* in der
+  Liste. Jeder Track beginnt an seinem Mix-In auf einem Taktanfang. Am Mix-Out
+  des laufenden Tracks startet der nächste synchron auf dem Takt, und der
+  Übergang läuft beat-genau in der Audio-Engine. Danach kehrt das Tempo zum
+  Originaltempo des neuen Tracks zurück.
+* **Übergang:** EQ-Wechsel (Standard: In der Mitte geht der alte Bass raus und
+  der neue rein), Crossfade oder Filter; 8, 16, 32 oder 64 Beats; wahlweise
+  mit Echo-Out. Tracks, deren Tempo mehr als ±8 % auseinanderliegt, bekommen
+  einen kurzen Crossfade ohne Sync.
+* **Übernehmen:** Wer Fader, EQ, Filter, Crossfader oder Play/Cue eines
+  Automix-Decks bedient, pausiert Automix sofort. *Fortsetzen* macht weiter.
+* **Mix-Punkte:** Die Analyse findet sie und überspringt dabei Stille am Anfang
+  und Ende. Du kannst sie selbst setzen, mit *MIX IN* / *MIX OUT* im
+  GRID-Pad-Modus oder per Rechtsklick in die Waveform.
 
 ## Stem-Trennung (DSP und KI)
 

@@ -17,6 +17,7 @@ pub mod bpm;
 pub mod grid;
 pub mod key;
 pub mod loudness;
+pub mod mixpoints;
 pub mod stems;
 pub mod waveform;
 
@@ -40,6 +41,9 @@ pub struct AnalysisResult {
     /// Integrated loudness (EBU R128) in LUFS, if measured.
     #[serde(default)]
     pub loudness_lufs: Option<f64>,
+    /// First and last audible moment in seconds (silence skipped).
+    #[serde(default)]
+    pub audible: Option<(f64, f64)>,
 }
 
 /// Mix an interleaved stereo buffer down to mono.
@@ -62,6 +66,7 @@ pub fn analyze_mono(mono: &[f32], sample_rate: u32, opts: &BpmOptions) -> Analys
         key,
         duration_sec: mono.len() as f64 / sample_rate.max(1) as f64,
         loudness_lufs: None,
+        audible: mixpoints::audible_range(mono, sample_rate, mixpoints::AUDIBLE_DB),
     }
 }
 

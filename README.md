@@ -55,7 +55,7 @@ Report bugs and contribute: [CONTRIBUTING.md](CONTRIBUTING.md), changes:
 | Phase | Content | Status |
 |------|--------|--------|
 | 1 – MVP | 2 decks, drag & drop from the library, play/pause, CDJ-style cue, click-to-seek in the waveforms, pitch ±8/16/50 % with keylock, mixer (gain, 3-band EQ with kill, channel faders, crossfader with curve, master, peak meters), BPM + beatgrid, SYNC (tempo + phase), scrolling 3-band waveform + overview, library (folder import, table, sorting, instant search), audio device settings | ✅ |
-| 2 – Performance | 8 coloured hot cues per deck (saved), auto loop 1/32–32, loop in/out, ½/2×, beat jump, headphone PFL with cue/master mix (separate channel pair or split mode), keys in Camelot with harmonic-mixing colours, playlists, crates, history | ✅ |
+| 2 – Performance | 8 coloured hot cues per deck (saved), auto loop 1/32–32, loop in/out, ½/2×, beat jump, headphone PFL with cue/master mix (separate channel pair or split mode), keys in Camelot with harmonic-mixing colours, playlists, crates, history, Automix (beat-matched transitions with automatic mix points) | ✅ |
 | 3 – Effects & controllers | 2 FX units (filter, beat-synced echo, reverb, flanger, phaser, bitcrusher), sweep filter per channel, MIDI learn + saveable mappings (TOML), recording to WAV/FLAC | ✅ |
 | 4 – Extensions | Import of Rekordbox XML / Traktor NML (incl. cues, beatgrid, playlists) | ✅ |
 | | Timecode vinyl (DVS), relative mode: 1 kHz / 2 kHz / 1.3 kHz carrier, 33/45 rpm, scratching, reverse, needle-lift detection (*Settings → Timecode*, VINYL button per deck) | ✅ |
@@ -194,6 +194,31 @@ kind = "Note"
 channel = 0
 number = 64
 ```
+
+### Automix
+
+![Automix](shots/automix.png)
+
+Automix plays a list on its own and mixes in time. It is useful for breaks,
+background music, warm-up, or when the DJ has to step away.
+
+* **Fill the list:** drag tracks onto *Automix* in the library sidebar,
+  right-click a playlist → *Send playlist to Automix*, or right-click a track →
+  *Play next*. Drag rows to reorder them.
+* **Start:** the AUTOMIX button in the header or *START* in the list. Each
+  track starts at its mix-in, on a bar. At the mix-out of the running track
+  the next one starts on the bar, synced, and the transition runs beat by beat
+  in the audio engine. Afterwards the tempo returns to the new track's original
+  tempo.
+* **Transition:** EQ swap (default: the old bass goes out and the new bass
+  comes in in the middle), crossfade or filter; 8, 16, 32 or 64 beats;
+  optional echo-out. Tracks more than ±8 % apart in tempo get a short crossfade
+  without sync.
+* **Taking over:** touching a fader, EQ, filter, the crossfader or play/cue on
+  an Automix deck pauses Automix immediately. *Resume* continues.
+* **Mix points:** found by the analysis (silence at the start and end is
+  skipped). You can set them yourself with *MIX IN* / *MIX OUT* in the GRID pad
+  mode or by right-clicking the waveform.
 
 ## Stem separation (DSP and AI)
 
