@@ -4,6 +4,7 @@
 # Screenshots from test runs (the README image is kept)
 /shots/*
 !/shots/now.png
+!/shots/four-decks.png
 
 # AI models are downloaded at runtime into the user data folder – never commit them
 *.onnx
