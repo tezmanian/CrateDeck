@@ -1,0 +1,91 @@
+name: Bug report / Fehlerbericht
+description: Something does not work as expected. / Etwas funktioniert nicht wie erwartet.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! English or German is fine. / Danke für die Meldung! Deutsch oder Englisch.
+  - type: input
+    id: version
+    attributes:
+      label: CrateDeck version
+      description: "The ? button in the top bar (About) shows it, e.g. 0.4.0"
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version / distribution
+      placeholder: "e.g. Windows 11 24H2, macOS 15.2, Ubuntu 24.04"
+  - type: dropdown
+    id: driver
+    attributes:
+      label: Audio driver
+      description: "Settings → Audio → Driver"
+      options:
+        - WASAPI
+        - ASIO
+        - CoreAudio
+        - ALSA
+        - JACK
+        - PipeWire / PulseAudio (via ALSA)
+        - Don't know
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Audio interface and controller
+      placeholder: "e.g. built-in sound card, Focusrite Scarlett 2i2, Pioneer DDJ-400"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Load a track on deck A
+        2. Press SYNC
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Excerpt from cratedeck.log
+      description: |
+        The log file is here:
+        - Windows: `%APPDATA%\CrateDeck\cratedeck.log`
+        - macOS: `~/Library/Application Support/CrateDeck/cratedeck.log`
+        - Linux: `~/.local/share/CrateDeck/cratedeck.log`
+        Please paste the lines around the problem (audio dropouts appear as `WARN`).
+      render: text
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else (screenshots, files)

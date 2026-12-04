@@ -587,6 +587,9 @@ fn about_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
             });
             ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
             ui.label(tr(
+                "Freie Software unter der GPL-3.0-or-later – ohne Gewährleistung.",
+            ));
+            ui.label(tr(
                 "Plattformübergreifende DJ-Software in Rust (egui/wgpu, cpal, symphonia).",
             ));
             ui.separator();

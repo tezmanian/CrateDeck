@@ -1,0 +1,74 @@
+# cargo deny configuration – license check for the whole workspace.
+#
+#   cargo deny --workspace check licenses
+#
+# CrateDeck (the app) is GPL-3.0-or-later, so every dependency must carry a
+# license that may be combined with GPL-3.0. Only licenses known to be
+# compatible are allowed; anything else makes the check fail and has to be
+# looked at, never allowed silently.
+#
+# The library crates under crates/ are MIT OR Apache-2.0 and must not depend
+# on GPL code – checked separately with deny-libs.toml.
+
+[graph]
+# Check the dependencies of every target platform the releases are built for.
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+all-features = false
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "CC0-1.0",
+    # The app itself.
+    "GPL-3.0-or-later",
+]
+
+# ---------------------------------------------------------------------------
+# Reviewed findings. These licenses are not on the general allow list; each
+# one is allowed only for the crate named here, with the reason.
+# ---------------------------------------------------------------------------
+
+# Boost Software License 1.0 – FSF: free and GPL-compatible. Windows clipboard
+# support of egui (arboard → clipboard-win → error-code).
+[[licenses.exceptions]]
+crate = "clipboard-win"
+allow = ["BSL-1.0"]
+
+[[licenses.exceptions]]
+crate = "error-code"
+allow = ["BSL-1.0"]
+
+# Fonts embedded by egui (feature default_fonts: Ubuntu-Light, Hack, Noto
+# Emoji, emoji-icon-font). SIL OFL 1.1 explicitly allows bundling the fonts
+# with any software; the FSF considers the OFL a free license that is not
+# GPL-compatible as a *code* license – fonts used as data by a GPL program are
+# common practice (see THIRD_PARTY.md). Same situation for Inter and
+# JetBrains Mono in assets/fonts (not a crate, so not checked here).
+[[licenses.exceptions]]
+crate = "epaint_default_fonts"
+allow = ["OFL-1.1", "Ubuntu-font-1.0"]
+
+# Mozilla's root certificate list as data (CDLA-Permissive-2.0, a permissive
+# data license). Used by ureq for HTTPS: in the app for the model download from
+# Hugging Face, and at build time by ort-sys to fetch ONNX Runtime.
+[[licenses.exceptions]]
+crate = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
+
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]

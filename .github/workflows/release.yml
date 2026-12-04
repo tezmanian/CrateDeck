@@ -1,0 +1,198 @@
+name: Release
+
+# Push a tag like v0.4.0 (or a pre-release like v0.4.0-rc.1) to build all
+# packages and create a *draft* GitHub release with checksums.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  meta:
+    name: Version check
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Tag must match the version in Cargo.toml
+        shell: bash
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "cratedeck") | .version')
+          tag="${GITHUB_REF_NAME}"
+          case "$tag" in
+            "v$version") prerelease=false ;;
+            "v$version"-*) prerelease=true ;;   # e.g. v0.4.0-rc.1
+            *)
+              echo "::error::Tag '$tag' does not match version '$version' in Cargo.toml"
+              exit 1 ;;
+          esac
+          # Package names use the tag without the leading "v".
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "Version $version, tag $tag, pre-release $prerelease"
+
+  windows:
+    name: Windows x64
+    needs: meta
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "CrateDeck-${{ needs.meta.outputs.version }}-windows-x64"
+          New-Item -ItemType Directory -Force $name | Out-Null
+          Copy-Item target/release/cratedeck.exe $name/
+          Copy-Item README.md, README.en.md, LICENSE, CHANGELOG.md, THIRD_PARTY.md $name/
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path $name -DestinationPath "dist/$name.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/*
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: meta
+    runs-on: ${{ matrix.os }}
+    # The Intel build is best effort (older runner, ONNX Runtime download).
+    continue-on-error: ${{ matrix.arch == 'x64' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: arm64
+          - os: macos-13
+            arch: x64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build CrateDeck.app
+        run: sh packaging/macos/make-app.sh
+      - name: Package (dmg, unsigned)
+        run: |
+          name="CrateDeck-${{ needs.meta.outputs.version }}-macos-${{ matrix.arch }}"
+          mkdir -p "dmg/$name" dist
+          cp -R target/release/CrateDeck.app "dmg/$name/"
+          ln -s /Applications "dmg/$name/Applications"
+          cp README.md README.en.md LICENSE CHANGELOG.md THIRD_PARTY.md "dmg/$name/"
+          hdiutil create -volname "CrateDeck" -srcfolder "dmg/$name" -ov -format UDZO "dist/$name.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: dist/*
+
+  linux:
+    name: Linux x64
+    needs: meta
+    # Older Ubuntu = older glibc, so the binary runs on more distributions.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libdbus-1-dev \
+            file
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release --locked
+      - name: Package (tar.gz)
+        run: |
+          name="CrateDeck-${{ needs.meta.outputs.version }}-linux-x64"
+          mkdir -p "$name/icons" dist
+          cp target/release/cratedeck "$name/"
+          cp packaging/linux/cratedeck.desktop packaging/linux/install.sh "$name/"
+          chmod +x "$name/install.sh" "$name/cratedeck"
+          cp assets/branding/png/cratedeck-icon-*.png assets/branding/cratedeck-icon.svg "$name/icons/"
+          cp README.md README.en.md LICENSE CHANGELOG.md THIRD_PARTY.md "$name/"
+          tar -czf "dist/$name.tar.gz" "$name"
+      # AppImage: best effort, the tar.gz above is the main Linux package.
+      - name: AppImage (linuxdeploy)
+        continue-on-error: true
+        run: |
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage
+          cp assets/branding/png/cratedeck-icon-256.png cratedeck.png
+          ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run \
+            --appdir AppDir \
+            --executable target/release/cratedeck \
+            --desktop-file packaging/linux/cratedeck.desktop \
+            --icon-file cratedeck.png \
+            --output appimage
+          mv CrateDeck*.AppImage "dist/CrateDeck-${{ needs.meta.outputs.version }}-linux-x64.AppImage"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: dist/*
+
+  release:
+    name: Draft release
+    needs: [meta, windows, macos, linux]
+    # Also when the best-effort Intel macOS build failed.
+    if: ${{ always() && needs.meta.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist
+          ls -l
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Release notes from CHANGELOG.md
+        run: |
+          # The section of the version without a pre-release suffix (0.4.0 for 0.4.0-rc.1).
+          base="${{ needs.meta.outputs.version }}"
+          base="${base%%-*}"
+          # Plain string comparison (no regex: dots in versions).
+          awk -v head="## [$base]" '
+            index($0, head) == 1 { found = 1; next }
+            found && index($0, "## [") == 1 { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::CHANGELOG.md has no section for $base"
+            exit 1
+          fi
+          cat >> notes.md <<'EOF'
+
+          ---
+          **macOS:** the app is not signed yet. On first start right-click CrateDeck.app → *Open*,
+          or allow it under *System Settings → Privacy & Security*.
+          Checksums: `SHA256SUMS.txt`.
+          EOF
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          prerelease: ${{ needs.meta.outputs.prerelease == 'true' }}
+          name: CrateDeck ${{ needs.meta.outputs.version }}
+          tag_name: ${{ needs.meta.outputs.tag }}
+          body_path: notes.md
+          files: dist/*

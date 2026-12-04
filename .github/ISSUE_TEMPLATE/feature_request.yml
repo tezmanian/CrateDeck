@@ -1,0 +1,26 @@
+name: Feature request / Funktionswunsch
+description: Suggest an idea or improvement. / Eine Idee oder Verbesserung vorschlagen.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: Describe the situation while DJing or preparing – what is missing or cumbersome?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: How could CrateDeck help?
+      description: Your idea for a solution. Screenshots or examples from other software are welcome.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or workarounds you tried
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I would like to help implement or test this.

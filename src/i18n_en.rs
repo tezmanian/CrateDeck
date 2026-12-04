@@ -324,4 +324,5 @@ pub const EN: &[(&str, &str)] = &[
     ("Im Takt tippen – ab 4 Taps wird das Tempo übernommen", "Tap along – from 4 taps on the tempo is applied"),
     ("Zurück zum Ergebnis der automatischen Analyse", "Back to the result of the automatic analysis"),
     ("Grid sperren: Analyse und Import überschreiben es nicht", "Lock grid: analysis and import do not overwrite it"),
+    ("Freie Software unter der GPL-3.0-or-later – ohne Gewährleistung.", "Free software under the GPL-3.0-or-later – without warranty."),
 ];

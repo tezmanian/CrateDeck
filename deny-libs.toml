@@ -1,0 +1,30 @@
+# cargo deny configuration for the library crates under crates/ only:
+#
+#   cargo deny --config deny-libs.toml --workspace --exclude cratedeck check licenses
+#
+# analysis, core-audio, library, midi and stretch are MIT OR Apache-2.0 so
+# others can reuse them. They must not depend on GPL code (GPL dependencies,
+# e.g. Ableton Link later, belong to the app crate only), so no GPL license is
+# allowed here.
+
+[graph]
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
+all-features = false
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "MPL-2.0",
+    "Unicode-3.0",
+]

@@ -71,7 +71,7 @@ dependencies = [
 
 [[package]]
 name = "analysis"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ebur128",
  "realfft",
@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "core-audio"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "audio_thread_priority",
  "cpal",
@@ -835,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "cratedeck"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "analysis",
  "core-audio",
@@ -2215,7 +2215,7 @@ dependencies = [
 
 [[package]]
 name = "library"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "analysis",
  "lofty",
@@ -2393,7 +2393,7 @@ dependencies = [
 
 [[package]]
 name = "midi"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "midir",
  "serde",
@@ -4023,7 +4023,7 @@ checksum = "fe895eb47f22e2ddd4dabc02bce419d2e643c8e3b585c78158b349195bc24d82"
 
 [[package]]
 name = "stretch"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "cc",
 ]

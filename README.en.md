@@ -8,6 +8,11 @@
 
 <p align="center"><a href="README.md">Deutsch</a> · <b>English</b></p>
 
+<p align="center">
+  <a href="https://github.com/OWNER/cratedeck/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/OWNER/cratedeck/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>
+</p>
+
 # CrateDeck
 
 > Formerly “RustDeck”. On first start CrateDeck takes over the settings, the
@@ -22,6 +27,28 @@ MIDI learn, recording and a searchable music library. The interface is
 available in **German and English**.
 
 ![Layout](shots/now.png)
+
+## Download
+
+Ready-made packages are available under [Releases](https://github.com/OWNER/cratedeck/releases)
+(checksums in `SHA256SUMS.txt`):
+
+| System | File | Start |
+|---|---|---|
+| Windows 10/11 (x64) | `CrateDeck-<version>-windows-x64.zip` | unzip, run `cratedeck.exe` |
+| macOS (Apple Silicon) | `CrateDeck-<version>-macos-arm64.dmg` | open, drag `CrateDeck.app` to *Applications* |
+| macOS (Intel) | `CrateDeck-<version>-macos-x64.dmg` | as above (if included in the release) |
+| Linux (x64) | `CrateDeck-<version>-linux-x64.tar.gz` | unpack, run `./cratedeck` or `./install.sh` (menu entry + icons) |
+
+**macOS – first start:** the app is not signed yet. The first time, right-click
+`CrateDeck.app` → *Open* and confirm, or after the warning go to *System Settings →
+Privacy & Security* → *Open Anyway*.
+**Windows:** SmartScreen may warn about an unknown program → *More info* →
+*Run anyway*.
+**Linux:** needs ALSA (`libasound2`), X11 or Wayland and OpenGL/Vulkan.
+
+Report bugs and contribute: [CONTRIBUTING.md](CONTRIBUTING.md), changes:
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Features
 
@@ -230,3 +257,18 @@ on macOS, and `~/.local/share` or `~/.config` on Linux.
   (default −11 LUFS, ±12 dB) – adjustable under *Settings → Library*. The gain knob
   shows the values in its tooltip.
 * **realfft:** BPM and key analysis and the DSP stems use real-valued FFTs (half the work).
+
+## License
+
+CrateDeck is free software under the **GNU General Public License v3.0 or
+later** (`GPL-3.0-or-later`, see [LICENSE](LICENSE)).
+
+The library crates under `crates/` (`analysis`, `core-audio`, `library`,
+`midi`, `stretch`) are licensed under **MIT OR Apache-2.0**
+([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)) so other projects
+can reuse them; they do not depend on any GPL code. The licenses of all
+dependencies are checked by `cargo deny` (`deny.toml`, `deny-libs.toml`) in CI.
+
+Bundled third-party components (Signalsmith Stretch, ONNX Runtime, fonts) and
+the note on the AI models – they are **not** shipped but downloaded from Hugging
+Face on request – are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

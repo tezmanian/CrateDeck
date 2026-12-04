@@ -1,0 +1,70 @@
+# Changelog
+
+All notable changes to CrateDeck are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project follows [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.4.0] - 2026-12-04
+
+First public release: CrateDeck can be downloaded as ready-made packages for
+Windows, macOS and Linux, built from source, and bugs can be reported through
+the issue templates.
+
+### Added
+
+- **New main view:** mirrored decks with the pitch fader on the outside, one
+  header line per deck (title, key, BPM, remaining time), a 2×4 pad grid with
+  the modes Hot Cue, Loop, Stems, Jump and Grid, stems as mini channels with
+  level meters and mute, BPM/key/sync shown directly in the waveforms, and a
+  compact mixer.
+- **Library:** columns for the deck a track is loaded on and for its stem
+  status, keys that mix harmonically with deck A shown in green, and the
+  filters “Matches deck A” and “Only with stems”.
+- **Beatgrid correction:** fix BPM and beatgrid by hand – downbeat/beat here,
+  shift ±1/10 ms, BPM ±0.01/0.1 around the play position, ×2/÷2, tap tempo,
+  typed BPM, reset and lock. Corrected grids are saved and never overwritten
+  by the analysis or a Rekordbox/Traktor import. Also available as shortcuts,
+  MIDI-learn targets and MCP tool `set_beatgrid`.
+- **AI stems:** stem separation with Demucs v4 (HTDemucs / HTDemucs FT) through
+  ONNX Runtime. Models are downloaded from Hugging Face on request (not shipped)
+  and checked with SHA-256. Stems can be precomputed for tracks, playlists or
+  the whole collection and are stored losslessly; without a model the built-in
+  DSP separation is used.
+- **High-quality keylock** with Signalsmith Stretch (the light built-in pitch
+  shifter remains as a fallback).
+- **Auto-gain:** loudness measured per track (EBU R128); the gain is set to a
+  target loudness on load.
+- **MCP server** so AI assistants (e.g. Claude) can search the library, load
+  tracks and operate decks, mixer, effects and recording – local only.
+- **Languages:** the interface is available in German and English (follows the
+  system language, switchable under View → Language); README in both languages.
+- **Real-time priority** for the audio thread, and a “Components” tab that
+  shows which optional parts are active and what is used instead.
+- Release packages for Windows (zip), macOS (dmg, Apple Silicon) and Linux
+  (tar.gz with desktop entry and icons), each with SHA-256 checksums.
+
+### Changed
+
+- **Renamed from RustDeck to CrateDeck** with a new logo and app icon. Settings,
+  library, stem cache and AI models are taken over automatically from the old
+  `RustDeck` folder on first start (as a copy; the old folder is kept).
+- Fixed-width columns in the top bar and status bar, so changing numbers no
+  longer make the layout jump.
+- **License:** the app is now GPL-3.0-or-later; the library crates under
+  `crates/` stay MIT OR Apache-2.0.
+
+### Fixed
+
+- The zoom slider in the View menu no longer jumps while dragging.
+
+## [0.3.0] - 2026-12-04
+
+Internal development version (not released): two decks, mixer with 3-band EQ
+and filter, scrolling waveforms, BPM/beatgrid/key analysis, sync, hot cues,
+loops, effects, headphone cueing, MIDI learn, recording, timecode vinyl (DVS),
+DSP stem separation and Rekordbox/Traktor import.
+
+[Unreleased]: https://github.com/OWNER/cratedeck/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/OWNER/cratedeck/releases/tag/v0.4.0

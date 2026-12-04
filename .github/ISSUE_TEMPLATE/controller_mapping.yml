@@ -1,0 +1,43 @@
+name: Controller mapping
+description: Share a MIDI mapping for a DJ controller (TOML). / Ein Controller-Mapping beisteuern.
+labels: ["controller-mapping"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Create the mapping under *Settings → MIDI* (Learn), then *Save mapping* / *Export …*.
+        See CONTRIBUTING.md → "Contributing a controller mapping".
+  - type: input
+    id: device
+    attributes:
+      label: Controller (manufacturer and model)
+      description: Exactly as shown in Settings → MIDI → Controller.
+      placeholder: "e.g. Pioneer DDJ-400"
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      placeholder: "e.g. 1.20"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: CrateDeck version and operating system
+      placeholder: "0.4.0, Windows 11"
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Mapping file (TOML)
+      description: Attach the .toml file (drag and drop into this field) or paste its content.
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: What works, what doesn't
+      description: Transport, pads, jog wheels, EQ/filter, LEDs, shift layers …

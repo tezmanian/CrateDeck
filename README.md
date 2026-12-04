@@ -8,6 +8,11 @@
 
 <p align="center"><b>Deutsch</b> · <a href="README.en.md">English</a></p>
 
+<p align="center">
+  <a href="https://github.com/OWNER/cratedeck/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/OWNER/cratedeck/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Lizenz: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue"></a>
+</p>
+
 # CrateDeck
 
 > Früher „RustDeck“. Beim ersten Start übernimmt CrateDeck Einstellungen,
@@ -21,6 +26,28 @@ Beatgrid- und Tonart-Erkennung, Sync, Hot Cues, Loops, Effekte, Kopfhörer-Vorh�
 MIDI-Learn, Aufnahme und eine durchsuchbare Musikbibliothek.
 
 ![Layout](shots/now.png)
+
+## Herunterladen
+
+Fertige Pakete gibt es unter [Releases](https://github.com/OWNER/cratedeck/releases)
+(Prüfsummen in `SHA256SUMS.txt`):
+
+| System | Datei | Start |
+|---|---|---|
+| Windows 10/11 (x64) | `CrateDeck-<version>-windows-x64.zip` | entpacken, `cratedeck.exe` starten |
+| macOS (Apple Silicon) | `CrateDeck-<version>-macos-arm64.dmg` | öffnen, `CrateDeck.app` nach *Programme* ziehen |
+| macOS (Intel) | `CrateDeck-<version>-macos-x64.dmg` | wie oben (wenn im Release vorhanden) |
+| Linux (x64) | `CrateDeck-<version>-linux-x64.tar.gz` | entpacken, `./cratedeck` oder `./install.sh` (Startmenü + Icons) |
+
+**macOS – erster Start:** Die App ist noch nicht signiert. Beim ersten Mal
+`CrateDeck.app` mit Rechtsklick → *Öffnen* starten und bestätigen, oder nach der
+Warnung unter *Systemeinstellungen → Datenschutz & Sicherheit* → *Trotzdem öffnen*.
+**Windows:** SmartScreen kann vor unbekannten Programmen warnen → *Weitere
+Informationen* → *Trotzdem ausführen*.
+**Linux:** benötigt ALSA (`libasound2`), X11 oder Wayland und OpenGL/Vulkan.
+
+Fehler melden und mitmachen: [CONTRIBUTING.md](CONTRIBUTING.md), Änderungen:
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Funktionsumfang
 
@@ -224,3 +251,18 @@ Weitere Details stehen als Doku-Kommentare in den Modulen (`cargo doc --open`).
   ±12 dB) – einstellbar unter *Einstellungen → Bibliothek*. Der Gain-Regler zeigt die
   Werte im Tooltip.
 * **realfft:** BPM-, Tonart-Analyse und DSP-Stems nutzen reelle FFTs (halber Rechenaufwand).
+
+## Lizenz
+
+CrateDeck ist freie Software unter der **GNU General Public License v3.0 oder
+neuer** (`GPL-3.0-or-later`, siehe [LICENSE](LICENSE)).
+
+Die Bibliotheks-Crates unter `crates/` (`analysis`, `core-audio`, `library`,
+`midi`, `stretch`) stehen unter **MIT OR Apache-2.0** ([LICENSE-MIT](LICENSE-MIT),
+[LICENSE-APACHE](LICENSE-APACHE)), damit andere Projekte sie weiterverwenden
+können; sie hängen von keinem GPL-Code ab. Die Lizenzen aller Abhängigkeiten
+prüft `cargo deny` (`deny.toml`, `deny-libs.toml`) in der CI.
+
+Mitgelieferte Fremdkomponenten (Signalsmith Stretch, ONNX Runtime, Schriftarten)
+und der Hinweis zu den KI-Modellen – sie werden **nicht** mitgeliefert, sondern
+bei Bedarf von Hugging Face geladen – stehen in [THIRD_PARTY.md](THIRD_PARTY.md).
