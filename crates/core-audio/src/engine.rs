@@ -1211,6 +1211,211 @@ mod tests {
         assert!(!e.decks[1].playing, "user pause wins over the armed start");
     }
 
+    /// A click (2 ms, 1 kHz) on every beat at exactly `bpm`.
+    fn click_track(id: u64, bpm: f64, secs: f64) -> Arc<TrackBuffer> {
+        let sr = 48_000.0;
+        let n = (secs * sr) as usize;
+        let mut s = vec![0.0f32; n * 2];
+        let mut k = 0usize;
+        loop {
+            let t0 = (k as f64 * 60.0 / bpm * sr).round() as usize;
+            if t0 + 96 >= n {
+                break;
+            }
+            for i in 0..96 {
+                let v = (std::f32::consts::TAU * 1000.0 * i as f32 / 48_000.0).sin()
+                    * 0.8
+                    * (1.0 - i as f32 / 96.0);
+                s[2 * (t0 + i)] = v;
+                s[2 * (t0 + i) + 1] = v;
+            }
+            k += 1;
+        }
+        Arc::new(TrackBuffer::new(id, s, 48_000))
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    struct DriftCase {
+        /// B follows with SYNC (else: computed pitch fader value).
+        sync: bool,
+        keylock: bool,
+        hq: bool,
+        key_shift: f32,
+        /// A goes +4 % after 60 s (B follows: SYNC or new fader value).
+        tempo_change: bool,
+    }
+
+    /// Plays A (96 BPM clicks) and B (86 BPM clicks brought to 96) for
+    /// 3 minutes and returns the largest distance (ms) between A's clicks and
+    /// the nearest click of B over the last 10 seconds.
+    fn drift_ms(c: DriftCase) -> f64 {
+        let (mut e, mut tx, sh) = setup();
+        let secs = 240.0;
+        for (d, bpm) in [(0usize, 96.0), (1, 86.0)] {
+            tx.push(Command::Load {
+                deck: d,
+                track: click_track(d as u64 + 1, bpm, secs),
+                bpm,
+                grid_offset: 0.0,
+                cue_point: 0.0,
+                hot_cues: [None; HOT_CUES],
+                start_at: 0.0,
+                play: true,
+            })
+            .unwrap();
+            let p = &sh.decks[d];
+            p.keylock.set(c.keylock);
+            p.pitch_range.set(0.16);
+        }
+        sh.mixer.keylock_hq.set(c.hq);
+        sh.decks[1].key_shift.set(c.key_shift);
+        let fader_for = |a_tempo: f64| ((96.0 * a_tempo / 86.0 - 1.0) / 0.16) as f32;
+        if c.sync {
+            tx.push(Command::SetSync { deck: 1, on: true }).unwrap();
+        } else {
+            sh.decks[1].pitch.set(fader_for(1.0));
+        }
+        let block = 256usize;
+        let mut out = vec![0.0f32; 2 * block];
+        let total = (180.0 * 48_000.0) as usize;
+        let mut onsets: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+        let mut last = [-1e9f64; 2];
+        let mut frame = 0usize;
+        while frame < total {
+            if c.tempo_change && frame == (60 * 48_000 / block) * block {
+                // +4 % on A (pitch 0.25 at ±16 %).
+                sh.decks[0].pitch.set(0.25);
+                if !c.sync {
+                    sh.decks[1].pitch.set(fader_for(1.04));
+                }
+            }
+            e.process(&mut out, 2);
+            for d in 0..2 {
+                for (i, f) in e.deck_buf[d][..block].iter().enumerate() {
+                    let t = (frame + i) as f64 / 48_000.0;
+                    if f[0].abs() > 0.1 && t - last[d] > 0.2 {
+                        onsets[d].push(t);
+                        last[d] = t;
+                    }
+                }
+            }
+            frame += block;
+        }
+        let late: Vec<f64> = onsets[0].iter().copied().filter(|t| *t > 170.0).collect();
+        assert!(late.len() > 10, "{c:?}: A clicks {}", late.len());
+        let late_b = onsets[1].iter().filter(|t| **t > 170.0).count();
+        assert!(late_b + 1 >= late.len(), "{c:?}: B lost clicks ({late_b})");
+        late.iter()
+            .map(|a| {
+                onsets[1]
+                    .iter()
+                    .map(|b| (a - b).abs())
+                    .fold(f64::MAX, f64::min)
+                    * 1000.0
+            })
+            .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn synced_clicks_stay_together_for_three_minutes() {
+        let base = DriftCase {
+            sync: true,
+            keylock: false,
+            hq: true,
+            key_shift: 0.0,
+            tempo_change: false,
+        };
+        let cases = [
+            ("SYNC, keylock off", base),
+            (
+                "SYNC, keylock Signalsmith",
+                DriftCase {
+                    keylock: true,
+                    ..base
+                },
+            ),
+            (
+                "SYNC, keylock simple shifter",
+                DriftCase {
+                    keylock: true,
+                    hq: false,
+                    ..base
+                },
+            ),
+            (
+                "SYNC, Signalsmith + key shift +2",
+                DriftCase {
+                    keylock: true,
+                    key_shift: 2.0,
+                    ..base
+                },
+            ),
+            (
+                "SYNC, tempo change during playback",
+                DriftCase {
+                    tempo_change: true,
+                    ..base
+                },
+            ),
+            (
+                "SYNC, Signalsmith + tempo change",
+                DriftCase {
+                    keylock: true,
+                    tempo_change: true,
+                    ..base
+                },
+            ),
+            (
+                "fader, keylock off",
+                DriftCase {
+                    sync: false,
+                    ..base
+                },
+            ),
+            (
+                "fader, keylock Signalsmith",
+                DriftCase {
+                    sync: false,
+                    keylock: true,
+                    ..base
+                },
+            ),
+            (
+                "fader, simple shifter + key shift -3",
+                DriftCase {
+                    sync: false,
+                    keylock: true,
+                    hq: false,
+                    key_shift: -3.0,
+                    ..base
+                },
+            ),
+            (
+                "fader, tempo change during playback",
+                DriftCase {
+                    sync: false,
+                    tempo_change: true,
+                    ..base
+                },
+            ),
+        ];
+        // The cases are independent engines: run them in parallel.
+        let results: Vec<(&str, f64)> = std::thread::scope(|s| {
+            let handles: Vec<_> = cases
+                .iter()
+                .map(|(name, c)| (*name, s.spawn(move || drift_ms(*c))))
+                .collect();
+            handles
+                .into_iter()
+                .map(|(n, h)| (n, h.join().expect("drift case panicked")))
+                .collect()
+        });
+        for (name, ms) in results {
+            eprintln!("drift after 3 min, {name}: {ms:.3} ms");
+            assert!(ms < 5.0, "{name}: {ms:.2} ms");
+        }
+    }
+
     #[test]
     fn plays_and_meters() {
         let (mut e, mut tx, sh) = setup();

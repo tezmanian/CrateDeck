@@ -6,6 +6,36 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Grid toggle:** the *GRID* button on each waveform (and a keyboard/MIDI
+  action) shows or hides the beatgrid in all waveforms. The setting is saved
+  and on by default.
+- **Beatmatching by hand:**
+  - a phase bar per deck (ahead / behind the sync master);
+  - the BPM difference to the master next to the BPM;
+  - double-click the BPM to type a target BPM, with a hint to switch to
+    ±16 % / ±50 % if the pitch range is too small;
+  - ◀◀ / ▶▶ pitch-bend buttons.
+
+### Fixed
+
+- **The beatgrid was barely visible outside the GRID pad mode.** Bar lines
+  are now about 50 % opaque (1.5 px) and beats about 23 %. Visibility no
+  longer depends on the pad mode. Only GRID mode edits the grid and numbers
+  the beats.
+- **Synced waveforms did not run in parallel.** The waveforms are now drawn
+  in real time (pixels per track second = zoom ÷ playback rate). Synced decks
+  have equally wide beats, scroll at the same speed and their grids line up.
+  Markers, loops, mix points and mouse seeking use the same conversion. The
+  sound was always in sync. A 3-minute test now proves it: 86 BPM brought to
+  96 BPM stays within 3.1 ms, with every keylock mode and with tempo changes.
+- **Simple keylock (Signalsmith switched off) moved the beats** by up to
+  ±22 ms (measured 33 ms against the other deck): its delay kept sweeping
+  between 0 and 45 ms. It now uses grains with a constant latency, aligned by
+  correlation, and the deck reads ahead by that latency. Measured offset: at
+  most 3.1 ms.
+
 ## [0.5.0] - 2026-12-xx
 
 Since 0.4.0, CrateDeck has gained stem channels, key shifting, a sampler,

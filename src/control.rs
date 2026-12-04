@@ -235,6 +235,7 @@ impl Ctl {
             }
             Action::SamplerPage | Action::SampleRecord => false,
             Action::AutomixToggle | Action::AutomixSkip | Action::AutomixReselect => false,
+            Action::GridToggle => false,
             Action::LibUp | Action::LibDown | Action::FocusSearch | Action::ToggleRecord => false,
         }
     }

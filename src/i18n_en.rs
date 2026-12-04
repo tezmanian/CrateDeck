@@ -507,4 +507,12 @@ pub const EN: &[(&str, &str)] = &[
     ("Das Ausgabegerät ist nicht mehr erreichbar. Klicken, um es (oder das Standardgerät) neu zu öffnen.", "The output device is no longer reachable. Click to open it (or the default device) again."),
     ("OK", "OK"),
     ("Pfad kopieren", "Copy path"),
+    ("Beatgrid ein/aus", "Beatgrid on/off"),
+    ("Beatgrid in allen Waveforms ein/aus (im GRID-Modus immer sichtbar)", "Beatgrid in all waveforms on/off (always shown in GRID mode)"),
+    ("Doppelklick: Ziel-BPM eingeben (Pitch wird gesetzt)", "Double-click: type a target BPM (sets the pitch)"),
+    ("Klick: BPM des Tracks (Beatgrid) eingeben", "Click: type the track's BPM (beatgrid)"),
+    ("Pitch Bend: gedrückt halten = vorübergehend langsamer", "Pitch bend: hold to slow down for a moment"),
+    ("Pitch Bend: gedrückt halten = vorübergehend schneller", "Pitch bend: hold to speed up for a moment"),
+    ("Pitch-Bereich zu klein", "Pitch range too small"),
+    ("Ziel-BPM mit dem Pitch-Fader nicht erreichbar", "Target BPM cannot be reached with the pitch fader"),
 ];

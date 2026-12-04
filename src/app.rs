@@ -55,6 +55,10 @@ pub struct DeckUi {
     pub tap: analysis::grid::TapTempo,
     /// Text of the BPM input field while it is open.
     pub bpm_edit: Option<String>,
+    /// Text of the target-BPM input (double-click on the BPM).
+    pub tempo_edit: Option<String>,
+    /// Target BPM that needs a larger pitch range: (target, range).
+    pub range_prompt: Option<(f64, f32)>,
     /// Stem volumes before a preset pad (Acapella, Instr., Drums) was pressed.
     pub stem_preset_undo: Option<[f32; 4]>,
     /// Stem channels show the filter knobs instead of the volume bars.
@@ -609,6 +613,28 @@ impl CrateDeckApp {
         d.saved_cues = Some((cue, hot.map(|h| h.unwrap_or(-1.0))));
     }
 
+    /// Beatgrid in all waveforms on/off (saved).
+    pub fn toggle_grid(&mut self) {
+        self.cfg.show_grid = !self.cfg.show_grid;
+        if !self.demo_mode {
+            self.cfg.save();
+        }
+    }
+
+    /// Playback rate of deck `d` for drawing the waveforms in real time:
+    /// tempo (pitch fader or SYNC) plus pitch bend; also while paused, so
+    /// the zoom does not jump. Timecode decks use the record speed.
+    pub fn display_rate(&self, d: usize) -> f64 {
+        let sh = &self.engine.shared;
+        let p = &sh.decks[d];
+        let tempo = sh.deck_status[d].tempo.get();
+        if p.vinyl.get() {
+            tempo.abs()
+        } else {
+            (tempo + p.bend.get() as f64).abs()
+        }
+    }
+
     /// Open the audio output again (after the device was unplugged). Loaded
     /// tracks stay and keep their positions; playback does not restart by
     /// itself.
@@ -945,6 +971,7 @@ impl CrateDeckApp {
                     self.set_status(e, true);
                 }
             }
+            Action::GridToggle => self.toggle_grid(),
             Action::AutomixReselect => {
                 if let Err(e) = self.automix_reselect() {
                     self.set_status(e, true);
@@ -1808,6 +1835,11 @@ impl CrateDeckApp {
                 self.automix.show = true;
                 self.automix_start();
             }
+        }
+        // CRATEDECK_SHOT_SYNC=1: deck B plays along with SYNC (aligned grids).
+        if std::env::var("CRATEDECK_SHOT_SYNC").is_ok() {
+            self.engine.send(Command::ReloopExit(1));
+            self.engine.send(Command::Play(1));
         }
         // CRATEDECK_SHOT_AUTOMIX=1: Automix running with a queue (UI checks).
         if std::env::var("CRATEDECK_SHOT_AUTOMIX").is_ok() {

@@ -442,30 +442,94 @@ impl SweepFilter {
 /// Size of the pitch shifter delay line in frames (power of two).
 const PS_BUF: usize = 8192;
 
-/// Pitch shifter used for keylock.
+/// Simple pitch shifter for keylock (when the high-quality stretcher is off).
 ///
 /// The deck plays the track resampled at the tempo ratio (which also shifts
-/// the pitch); this shifter then transposes by the inverse ratio using two
-/// crossfaded read heads moving through a short delay line ("rotating tape
-/// head" principle). It is cheap, allocation-free and sounds clean for the
-/// ±8–16 % tempo range typical for DJ mixing.
+/// the pitch); this shifter transposes by the inverse ratio with overlapping
+/// grains (Hann windows, 50 % overlap). Each grain is resampled by `ratio`
+/// around its centre, and every grain centre has the **same delay**
+/// ([`PitchShifter::latency`]). So the beat timing stays fixed: a transient
+/// is off by at most `hop × |ratio − 1|` (≈ 2 ms at ±10 %), and the deck
+/// reads the track ahead by the latency to stay on the grid. (The former
+/// "rotating tape head" design swept its delay between 0 and 45 ms, which
+/// moved the beats of a synced deck by up to ±22 ms.)
 #[derive(Debug, Clone)]
 pub struct PitchShifter {
     buf: Vec<[f32; 2]>,
     write: usize,
-    phase: f32,
-    window: f32,
+    /// Frames written so far (grain clock).
+    n: u64,
+    hop: f32,
+    latency: f32,
+    /// Largest alignment shift of a grain (frames).
+    search: f32,
+    /// Alignment shift of the grains by parity (even, odd grain index).
+    offset: [f32; 2],
 }
 
 impl PitchShifter {
-    /// Create for a sample rate (window ≈ 45 ms).
+    /// Create for a sample rate (hop ≈ 20 ms, grains 40 ms, alignment
+    /// ±2.5 ms).
     pub fn new(sr: f32) -> Self {
+        let hop = (sr * 0.02).round().clamp(64.0, (PS_BUF / 8) as f32);
+        let search = (sr * 0.0025).round().clamp(8.0, hop * 0.25);
         Self {
             buf: vec![[0.0; 2]; PS_BUF],
             write: 0,
-            phase: 0.0,
-            window: (sr * 0.045).min((PS_BUF / 2) as f32),
+            n: 0,
+            hop,
+            // A grain reaches `hop × |ratio − 1|` (≤ hop) plus its alignment
+            // shift into the future of its centre, so the centre is delayed
+            // by a little more than that.
+            latency: hop + search + 2.0,
+            search,
+            offset: [0.0; 2],
         }
+    }
+
+    /// Alignment of a new grain (WSOLA): the shift within ±`search` whose
+    /// start matches the continuation of the running grain best, so the
+    /// crossfade does not cancel. Everything compared is already in the
+    /// delay line.
+    fn align(&self, ratio: f32, old: f32) -> f32 {
+        let h = self.hop;
+        let k = (h * 0.25) as usize;
+        let mut best = (0.0f32, f32::MIN);
+        let s = self.search as i32;
+        for step in 0..=2 * s {
+            // 0, -1, +1, -2, +2, … so ties keep the smallest shift.
+            let delta = if step % 2 == 0 {
+                -(step / 2)
+            } else {
+                step / 2 + 1
+            } as f32;
+            let (mut ab, mut bb) = (0.0f32, 1e-9f32);
+            for u in (0..k).step_by(2) {
+                let u = u as f32;
+                let a = self.read(self.latency - u * (ratio - 1.0) + old);
+                let b = self.read(self.latency - (u - h) * (ratio - 1.0) + delta);
+                ab += a[0] * b[0] + a[1] * b[1];
+                bb += b[0] * b[0] + b[1] * b[1];
+            }
+            let score = ab / bb.sqrt();
+            if score > best.1 + 1e-6 {
+                best = (delta, score);
+            }
+        }
+        best.0
+    }
+
+    /// Constant delay of the beat timing in frames.
+    pub fn latency(&self) -> f32 {
+        self.latency
+    }
+
+    /// Feed a frame without producing output (pre-roll).
+    #[inline]
+    pub fn push(&mut self, frame: [f32; 2]) {
+        self.buf[self.write] = frame;
+        self.write = (self.write + 1) & (PS_BUF - 1);
+        self.n += 1;
     }
 
     #[inline]
@@ -482,25 +546,39 @@ impl PitchShifter {
     /// Process one stereo frame; `ratio` is the pitch factor (0.5..2).
     #[inline]
     pub fn process(&mut self, frame: &mut [f32; 2], ratio: f32) {
-        self.buf[self.write] = *frame;
-        self.write = (self.write + 1) & (PS_BUF - 1);
-        // Delay changes by (1 - ratio) samples per sample.
-        self.phase += (1.0 - ratio) / self.window;
-        self.phase -= self.phase.floor();
-        let p1 = self.phase;
-        let p2 = (self.phase + 0.5) % 1.0;
-        let g1 = 0.5 - 0.5 * (TAU * p1).cos();
-        let g2 = 1.0 - g1;
-        let a = self.read(p1 * self.window);
-        let b = self.read(p2 * self.window);
-        frame[0] = a[0] * g1 + b[0] * g2;
-        frame[1] = a[1] * g1 + b[1] * g2;
+        self.push(*frame);
+        let ratio = ratio.clamp(0.5, 2.0);
+        let h = self.hop;
+        // Position of the current frame inside the hop; two grains overlap:
+        // one in its first half (u < h), one in its second half.
+        let idx = self.n - 1;
+        let grain = idx / h as u64;
+        let ph = (idx % h as u64) as f32;
+        if ph == 0.0 {
+            // A new grain starts: align it to the running one.
+            let old = self.offset[((grain + 1) & 1) as usize];
+            self.offset[(grain & 1) as usize] = self.align(ratio, old);
+        }
+        let mut o = [0.0f32; 2];
+        for j in 0..2u64 {
+            let u = ph + j as f32 * h; // 0..2h inside the grain
+            let w = 0.5 - 0.5 * (TAU * u / (2.0 * h)).cos();
+            // The grain centre (u = h) is delayed by `latency` plus its small
+            // alignment shift.
+            let off = self.offset[((grain + j) & 1) as usize];
+            let d = self.latency - (u - h) * (ratio - 1.0) + off;
+            let s = self.read(d);
+            o[0] += s[0] * w;
+            o[1] += s[1] * w;
+        }
+        *frame = o;
     }
 
     /// Clear the delay line.
     pub fn reset(&mut self) {
         self.buf.fill([0.0; 2]);
-        self.phase = 0.0;
+        self.n = 0;
+        self.offset = [0.0; 2];
     }
 }
 

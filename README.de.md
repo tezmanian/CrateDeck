@@ -166,13 +166,24 @@ Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.des
   *÷2 / ×2* korrigiert halbe/doppelte Erkennung. Darunter *TAP* (ab 4 Taps, nach 2 s
   Pause neu), *RESET* (zurück zur Analyse) und *LOCK*. Im GRID-Modus zeigt die große
   Waveform Taktstriche mit 1–4 und lässt sich mit der Maus ziehen, um das Raster zu
-  verschieben (Shift = fein). Klick auf die BPM im Deck-Kopf öffnet die Eingabe.
+  verschieben (Shift = fein). Im GRID-Modus öffnet ein Klick auf die BPM im
+  Deck-Kopf die Eingabe.
   Jede Korrektur wird sofort gespeichert und das Raster gesperrt (Schloss neben der
   BPM und in der Bibliothek; Rechtsklick → *Grid sperren/entsperren*). Die Analyse
   aktualisiert bei gesperrten, manuellen oder aus Rekordbox/Traktor importierten
   Rastern nur Tonart und Lautheit. Läuft SYNC, gleicht der Follower seine Phase nach
   der Änderung einmal neu an. Tastatur/MIDI: Aktionen „Grid: …“ und „Tap Tempo“
   (Standard: `Alt+T`/`Alt+Y` Tap, `Alt+Q`/`Alt+I` Downbeat hier); MCP: `set_beatgrid`.
+* **Beatgrid und Beatmatching:** Die Taste *GRID* an jeder Waveform blendet das
+  Raster in allen Waveforms ein oder aus (in jedem Pad-Modus; im GRID-Modus ist es
+  immer sichtbar). Die Waveforms laufen in Echtzeit: Decks im gleichen Tempo haben
+  gleich breite Beats, synchrone Raster liegen übereinander. Neben der BPM steht die
+  Abweichung zum Sync-Master (z. B. „+0.12“). Unter der Übersicht zeigt ein
+  Phasenbalken, ob der Beat vorne (rechts) oder hinten (links) liegt. Doppelklick
+  auf die BPM: Ziel-BPM eintippen; liegt sie außerhalb des Pitch-Bereichs, bietet
+  CrateDeck ±16 % / ±50 % an. ◀◀ / ▶▶ unter dem Pitch-Fader bremsen bzw.
+  beschleunigen, solange sie gedrückt sind. Shift-Ziehen stellt den Pitch-Fader
+  fein ein, MIDI-Pitch-Bend-Nachrichten haben 14 Bit Auflösung.
 * **Tastatur:** alle Hauptfunktionen, frei belegbar unter *Einstellungen → Tastatur*.
   Standard: Deck A `Q` Cue, `W` Play, `E` Sync, `1–8` Hot Cues; Deck B `I` Cue,
   `O` Play, `P` Sync, `Shift+1–8`; `Shift+←/→` lädt den gewählten Track,

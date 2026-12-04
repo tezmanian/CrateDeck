@@ -106,8 +106,8 @@ pub mod palette {
     // Gemeinsam für die neuen Stile
     pub const BG: Rgba = Rgba::rgb(0x12, 0x15, 0x19);
     pub const BORDER: Rgba = Rgba::rgb(0x23, 0x28, 0x31);
-    pub const GRID_BEAT: Rgba = Rgba(255, 255, 255, 18); // ~7 %
-    pub const GRID_BAR: Rgba = Rgba(255, 255, 255, 56); // ~22 %
+    pub const GRID_BEAT: Rgba = Rgba(255, 255, 255, 58); // ~23 %
+    pub const GRID_BAR: Rgba = Rgba(255, 255, 255, 128); // ~50 %
     pub const PLAYHEAD: Rgba = Rgba::rgb(0xFF, 0x3B, 0x4E);
     /// Overlay über bereits gespieltem Bereich (links vom Playhead).
     pub const PLAYED_DIM: Rgba = Rgba(0x12, 0x15, 0x19, 56); // ~22 %
@@ -305,6 +305,20 @@ pub fn style_picker(ui: &mut eframe::egui::Ui, style: &mut WaveformStyle) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_beatgrid_is_clearly_visible_in_every_style() {
+        for s in WaveformStyle::ALL {
+            let c = chrome(s);
+            // Bars at least ~45 %, beats at least ~20 % opacity.
+            assert!(c.grid_bar.3 >= 115, "{s:?}: bar alpha {}", c.grid_bar.3);
+            assert!(c.grid_beat.3 >= 51, "{s:?}: beat alpha {}", c.grid_beat.3);
+            assert!(c.grid_bar.3 > c.grid_beat.3, "{s:?}: bars stand out");
+            // Light lines on a dark background.
+            let lum = |r: Rgba| r.0 as u32 + r.1 as u32 + r.2 as u32;
+            assert!(lum(c.grid_bar) > lum(c.bg) + 300, "{s:?}: contrast");
+        }
+    }
 
     #[test]
     fn peak_keeps_transient() {

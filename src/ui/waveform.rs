@@ -33,6 +33,11 @@ pub struct WaveState {
     pub grid_edit: bool,
     /// Automix mix-in and mix-out (s), shown as markers.
     pub mix: Option<(f64, f64)>,
+    /// Playback rate of the deck (tempo incl. pitch, sync and bend): the
+    /// waveform is drawn in real time, see [`TimeAxis`].
+    pub rate: f64,
+    /// Grid toggle (the GRID pad mode shows the grid anyway).
+    pub show_grid: bool,
 }
 
 /// What the user did on the detail waveform.
@@ -58,8 +63,94 @@ impl WaveState {
             loop_active: st.loop_active.get(),
             grid_edit: false,
             mix: None,
+            rate: 1.0,
+            show_grid: true,
         }
     }
+}
+
+/// Lowest playback rate used for drawing (scratching, braking, standstill).
+pub const MIN_DISPLAY_RATE: f64 = 0.25;
+/// Highest playback rate used for drawing.
+pub const MAX_DISPLAY_RATE: f64 = 4.0;
+
+/// Track time ↔ x of the scrolling waveforms, in **real time**: the zoom is
+/// "real seconds per width", so a track second takes `1 / rate` of a real
+/// second. Decks playing at the same tempo (SYNC) get equally wide beats,
+/// scroll equally fast and their grids line up. The grid, every marker and
+/// every mouse conversion go through this.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TimeAxis {
+    /// x of the playhead.
+    pub cx: f32,
+    /// Play position (track seconds) at the playhead.
+    pub pos: f64,
+    /// Pixels per *track* second.
+    pub pps: f64,
+}
+
+impl TimeAxis {
+    /// Axis for a strip from `left` with `width`, showing `seconds_visible`
+    /// real seconds, at play position `pos` and playback `rate`.
+    pub fn new(left: f32, width: f32, seconds_visible: f32, pos: f64, rate: f64) -> Self {
+        let rate = if rate.is_finite() {
+            rate.abs().clamp(MIN_DISPLAY_RATE, MAX_DISPLAY_RATE)
+        } else {
+            1.0
+        };
+        Self {
+            cx: left + width * 0.5,
+            pos,
+            pps: width as f64 / seconds_visible.max(1.0) as f64 / rate,
+        }
+    }
+
+    /// x of track time `t`.
+    pub fn x(&self, t: f64) -> f32 {
+        self.cx + ((t - self.pos) * self.pps) as f32
+    }
+
+    /// Track time under `x`.
+    pub fn t(&self, x: f32) -> f64 {
+        self.pos + (x - self.cx) as f64 / self.pps
+    }
+
+    /// Track seconds of a horizontal distance.
+    pub fn dt(&self, dx: f32) -> f64 {
+        dx as f64 / self.pps
+    }
+}
+
+/// Beat lines between `x0` and `x1`: (x, beat index; index % 4 == 0 is a bar).
+pub fn grid_lines(
+    axis: &TimeAxis,
+    x0: f32,
+    x1: f32,
+    bpm: f64,
+    grid_offset: f64,
+    duration: f64,
+) -> Vec<(f32, i64)> {
+    if bpm <= 0.0 {
+        return Vec::new();
+    }
+    let beat = 60.0 / bpm;
+    let k0 = ((axis.t(x0) - grid_offset) / beat).floor() as i64;
+    let k1 = ((axis.t(x1) - grid_offset) / beat).ceil() as i64;
+    if k1 - k0 > 400 {
+        return Vec::new();
+    }
+    (k0..=k1)
+        .filter_map(|k| {
+            let bt = grid_offset + k as f64 * beat;
+            (bt >= 0.0 && bt <= duration).then(|| (axis.x(bt), k))
+        })
+        .collect()
+}
+
+/// Is the grid drawn? The toggle decides, whatever the pad mode; the GRID
+/// pad mode shows it anyway (for editing).
+pub fn grid_visible(toggle_on: bool, grid_mode: bool) -> bool {
+    toggle_on || grid_mode
 }
 
 /// Drawing parameters shared by all columns of one strip.
@@ -153,8 +244,9 @@ pub fn detail(
         return None;
     };
     let w = rect.width();
-    let pps = (w / seconds_visible.max(1.0)) as f64;
-    let cx = rect.left() + w * 0.5;
+    let axis = TimeAxis::new(rect.left(), w, seconds_visible, st.pos, st.rate);
+    let pps = axis.pps;
+    let cx = axis.cx;
     let cy = rect.center().y;
     let half = rect.height() * 0.5 - 3.0;
     let pos = st.pos;
@@ -162,8 +254,8 @@ pub fn detail(
     let gain = display_gain(wave.max_peak);
     // Loop region (behind the waveform).
     if st.loop_in >= 0.0 && st.loop_out > st.loop_in {
-        let x0 = cx + ((st.loop_in - pos) * pps) as f32;
-        let x1 = cx + ((st.loop_out - pos) * pps) as f32;
+        let x0 = axis.x(st.loop_in);
+        let x1 = axis.x(st.loop_out);
         let r = Rect::from_min_max(
             pos2(x0.max(rect.left()), rect.top()),
             pos2(x1.min(rect.right()), rect.bottom()),
@@ -214,21 +306,20 @@ pub fn detail(
         paint_column(&mut mesh, &cs, x, col_w, wave.range_max(i0, i1), 1.0);
     }
     painter.add(Shape::mesh(mesh));
-    // Beat grid.
-    if t.bpm > 0.0 {
+    // Beat grid: on/off with the grid toggle, always shown in grid mode.
+    if t.bpm > 0.0 && grid_visible(st.show_grid, st.grid_edit) {
         let beat = 60.0 / t.bpm;
-        let t_left = pos - (cx - rect.left()) as f64 / pps;
-        let t_right = pos + (rect.right() - cx) as f64 / pps;
-        let k0 = ((t_left - t.grid_offset) / beat).floor() as i64;
-        let k1 = ((t_right - t.grid_offset) / beat).ceil() as i64;
-        if k1 - k0 < 400 {
-            for k in k0..=k1 {
-                let bt = t.grid_offset + k as f64 * beat;
-                if bt < 0.0 || bt > t.duration {
-                    continue;
-                }
-                // Float position: lines are anti-aliased, so they glide sub-pixel too.
-                let x = cx + ((bt - pos) * pps) as f32;
+        {
+            let lines = grid_lines(
+                &axis,
+                rect.left(),
+                rect.right(),
+                t.bpm,
+                t.grid_offset,
+                t.duration,
+            );
+            // Float positions: lines are anti-aliased, so they glide sub-pixel too.
+            for (x, k) in lines {
                 let bar = k.rem_euclid(4) == 0;
                 if st.grid_edit {
                     // Grid mode: bars bold, beats clearly visible, numbers 1–4.
@@ -253,10 +344,14 @@ pub fn detail(
                     }
                     continue;
                 }
-                let c = if bar { ch.grid_bar } else { ch.grid_beat };
+                let (c, width) = if bar {
+                    (ch.grid_bar, 1.5_f32)
+                } else {
+                    (ch.grid_beat, 1.0)
+                };
                 painter.line_segment(
                     [pos2(x, rect.top()), pos2(x, rect.bottom())],
-                    Stroke::new(1.0_f32, c.to_color32()),
+                    Stroke::new(width, c.to_color32()),
                 );
             }
         }
@@ -270,7 +365,7 @@ pub fn detail(
         );
     }
     // Cue point.
-    let cue_x = cx + ((st.cue - pos) * pps) as f32;
+    let cue_x = axis.x(st.cue);
     if cue_x >= rect.left() && cue_x <= rect.right() {
         let s = 6.0;
         painter.add(Shape::convex_polygon(
@@ -297,7 +392,7 @@ pub fn detail(
         if h < 0.0 {
             continue;
         }
-        let x = cx + ((h - pos) * pps) as f32;
+        let x = axis.x(h);
         if x < rect.left() - 20.0 || x > rect.right() {
             continue;
         }
@@ -319,7 +414,7 @@ pub fn detail(
     // Automix mix points.
     if let Some((mi, mo)) = st.mix {
         for (at, label) in [(mi, "IN"), (mo, "OUT")] {
-            let x = cx + ((at - pos) * pps) as f32;
+            let x = axis.x(at);
             if x < rect.left() - 30.0 || x > rect.right() {
                 continue;
             }
@@ -362,7 +457,7 @@ pub fn detail(
     let at_key = id.with("mix_at");
     if resp.secondary_clicked() {
         if let Some(p) = resp.interact_pointer_pos() {
-            let at = (pos + (p.x - cx) as f64 / pps).clamp(0.0, t.duration);
+            let at = axis.t(p.x).clamp(0.0, t.duration);
             ui.data_mut(|d| d.insert_temp(at_key, at));
         }
     }
@@ -412,10 +507,10 @@ pub fn detail(
             });
         }
         if resp.dragged() {
-            let dx = resp.drag_delta().x as f64;
+            let dx = resp.drag_delta().x;
             if dx != 0.0 {
                 return Some(WaveInput::ShiftGrid {
-                    seconds: dx / pps * scale,
+                    seconds: axis.dt(dx) * scale,
                     done: false,
                 });
             }
@@ -423,15 +518,13 @@ pub fn detail(
         return None;
     }
     if resp.dragged() {
-        let dx = resp.drag_delta().x as f64;
+        let dx = resp.drag_delta().x;
         if dx != 0.0 {
-            return Some(WaveInput::Seek((pos - dx / pps).clamp(0.0, t.duration)));
+            return Some(WaveInput::Seek((pos - axis.dt(dx)).clamp(0.0, t.duration)));
         }
     } else if resp.clicked() {
         if let Some(p) = resp.interact_pointer_pos() {
-            return Some(WaveInput::Seek(
-                (pos + (p.x - cx) as f64 / pps).clamp(0.0, t.duration),
-            ));
+            return Some(WaveInput::Seek(axis.t(p.x).clamp(0.0, t.duration)));
         }
     }
     None
@@ -551,4 +644,78 @@ pub fn overview(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bar lines of a deck with `bpm` playing at `rate`, at the beat phase
+    /// `phase` (0..1 of a bar) – as seen in a 1600 px strip showing 8 s.
+    fn bars(bpm: f64, rate: f64, bar_phase: f64) -> Vec<f32> {
+        let bar = 4.0 * 60.0 / bpm;
+        let pos = 20.0 * bar + bar_phase * bar;
+        let axis = TimeAxis::new(0.0, 1600.0, 8.0, pos, rate);
+        grid_lines(&axis, 0.0, 1600.0, bpm, 0.0, 600.0)
+            .into_iter()
+            .filter(|(_, k)| k.rem_euclid(4) == 0)
+            .map(|(x, _)| x)
+            .collect()
+    }
+
+    #[test]
+    fn synced_decks_have_their_bar_lines_on_the_same_pixels() {
+        // A: 96 BPM at 0 %. B: 86 BPM brought to 96 by SYNC (+11.63 %),
+        // both at the same position inside the bar.
+        for phase in [0.0, 0.3, 0.77] {
+            let a = bars(96.0, 1.0, phase);
+            let b = bars(86.0, 96.0 / 86.0, phase);
+            assert_eq!(a.len(), b.len(), "same number of bars in view");
+            assert!(a.len() >= 2);
+            for (xa, xb) in a.iter().zip(&b) {
+                assert!((xa - xb).abs() <= 1.0, "phase {phase}: {xa} vs {xb}");
+            }
+        }
+        // Without real-time drawing they would drift apart (the bug).
+        let wrong = TimeAxis::new(0.0, 1600.0, 8.0, 0.0, 1.0).pps * 4.0 * 60.0 / 86.0;
+        let right = TimeAxis::new(0.0, 1600.0, 8.0, 0.0, 96.0 / 86.0).pps * 4.0 * 60.0 / 86.0;
+        assert!((wrong / right - 96.0 / 86.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn x_and_track_time_convert_both_ways() {
+        for rate in [0.01, 0.25, 0.92, 1.0, 1.1163, 2.0, -1.0, f64::NAN] {
+            let axis = TimeAxis::new(100.0, 1200.0, 8.0, 63.25, rate);
+            for x in [100.0f32, 250.5, 700.0, 1299.0] {
+                let t = axis.t(x);
+                assert!((axis.x(t) - x).abs() < 1e-3, "rate {rate}: x {x}");
+            }
+            // Click to seek lands under the mouse pointer.
+            assert!((axis.x(axis.t(333.0)) - 333.0).abs() < 1e-3);
+            assert_eq!(axis.x(63.25), axis.cx);
+            assert!((axis.dt(axis.x(64.25) - axis.cx) - 1.0).abs() < 1e-6);
+        }
+        // Very slow or stopped decks: the zoom is limited (no explosion).
+        let slow = TimeAxis::new(0.0, 1600.0, 8.0, 0.0, 0.0);
+        let normal = TimeAxis::new(0.0, 1600.0, 8.0, 0.0, 1.0);
+        assert!((slow.pps / normal.pps - 1.0 / MIN_DISPLAY_RATE).abs() < 1e-9);
+        // Backwards plays like forwards (no negative scale).
+        assert_eq!(
+            TimeAxis::new(0.0, 1600.0, 8.0, 0.0, -1.2).pps,
+            TimeAxis::new(0.0, 1600.0, 8.0, 0.0, 1.2).pps
+        );
+        // The zoom is real seconds per width: 8 s of real time at any tempo.
+        let fast = TimeAxis::new(0.0, 1600.0, 8.0, 0.0, 1.25);
+        assert!(((fast.t(1600.0) - fast.t(0.0)) / 1.25 - 8.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn grid_visibility_follows_the_toggle_in_every_pad_mode() {
+        use crate::ui::deck::PadMode;
+        for mode in PadMode::ALL {
+            let grid_mode = mode == PadMode::Grid;
+            assert!(grid_visible(true, grid_mode), "{mode:?}: on stays on");
+            assert_eq!(grid_visible(false, grid_mode), grid_mode, "{mode:?}");
+        }
+    }
 }

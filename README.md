@@ -171,12 +171,21 @@ Installation with a menu entry and icons (`share/applications/cratedeck.desktop`
   half/double detections. Below: *TAP* (from 4 taps, starts over after a 2 s pause),
   *RESET* (back to the analysis) and *LOCK*. In GRID mode the large waveform shows bar
   lines numbered 1–4 and can be dragged with the mouse to move the grid (Shift = fine).
-  Clicking the BPM in the deck header opens the input. Every correction is saved
+  In GRID mode, clicking the BPM in the deck header opens the input. Every correction is saved
   immediately and locks the grid (padlock next to the BPM and in the library;
   right-click → *Lock/unlock grid*). For locked, manual or Rekordbox/Traktor grids
   the analysis only updates key and loudness. With SYNC running, the follower
   re-aligns its phase once after the change. Keyboard/MIDI: actions “Grid: …” and
   “Tap tempo” (defaults `Alt+T`/`Alt+Y` tap, `Alt+Q`/`Alt+I` downbeat here); MCP: `set_beatgrid`.
+* **Beatgrid and beatmatching:** the *GRID* button on each waveform shows or
+  hides the beatgrid in all waveforms (any pad mode; GRID mode always shows it).
+  The waveforms are drawn in real time: decks at the same tempo have equally wide
+  beats, so synced grids line up. Next to the BPM is the difference to the sync
+  master (e.g. “+0.12”). Under the overview a phase bar shows whether the beat is
+  ahead (right) or behind (left). Double-click the BPM to type a target BPM; if it
+  is outside the pitch range, CrateDeck offers to switch to ±16 % / ±50 %. ◀◀ / ▶▶
+  under the pitch fader bend the tempo while held. Shift-drag moves the pitch
+  fader finely, and MIDI pitch-bend messages give 14-bit resolution.
 * **Keyboard:** all main functions, freely assignable under *Settings → Keyboard*.
   Defaults: deck A `Q` cue, `W` play, `E` sync, `1–8` hot cues; deck B `I` cue,
   `O` play, `P` sync, `Shift+1–8`; `Shift+←/→` loads the selected track,

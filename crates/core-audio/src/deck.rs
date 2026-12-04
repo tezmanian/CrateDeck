@@ -55,6 +55,8 @@ pub struct Deck {
     st_pre: Vec<f32>,
     st_latency: usize,
     st_active: bool,
+    /// The simple keylock shifter runs (its latency is read ahead).
+    ps_active: bool,
     st_fade: f32,
     /// Smoothed key-shift factor (2^(semitones/12)).
     key_factor: f32,
@@ -109,6 +111,7 @@ impl Deck {
             st_pre: vec![0.0; 2 * st_latency.max(1)],
             st_latency,
             st_active: false,
+            ps_active: false,
             st_fade: 0.0,
             key_factor: 1.0,
             direct_fade: 1.0,
@@ -231,6 +234,7 @@ impl Deck {
         self.fade_left = 0;
         self.run.reset(if play { 1.0 } else { 0.0 });
         self.shifter.reset();
+        self.ps_active = false;
         self.bump_cues();
         old
     }
@@ -528,6 +532,7 @@ impl Deck {
         if self.track.is_none() {
             out.iter_mut().for_each(|f| *f = [0.0; 2]);
             self.st_active = false;
+            self.ps_active = false;
             return;
         }
         // High-quality keylock (Signalsmith Stretch) works on blocks and has
@@ -547,11 +552,33 @@ impl Deck {
         // No key shift while scratching / playing slowly or backwards.
         let pitch_on = keylock_on || (shifting && rate > 0.5);
         let use_hq = hq_keylock && pitch_on && out.len() * 2 <= self.st_in.len();
+        // Simple keylock: runs whenever keylock/key shift is on (also at
+        // ratio 1, so its constant latency never switches on and off).
+        let simple = pitch_on && !use_hq && rate > 0.5;
         let ahead = if use_hq {
             self.st_latency as f64 * rate
+        } else if simple {
+            self.shifter.latency() as f64 * rate
         } else {
             0.0
         };
+        if simple && !self.ps_active {
+            // Pre-roll with the audio just before the read position, so the
+            // shifter has sound at once and stays on the beat.
+            self.shifter.reset();
+            if let Some(t) = self.track.as_deref() {
+                let n = (self.shifter.latency() * 2.0) as usize + 4;
+                let start = self.pos + ahead - n as f64 * rate;
+                for i in 0..n {
+                    let fr = self.read(t, start + i as f64 * rate);
+                    self.shifter.push(fr);
+                }
+            }
+        }
+        if !simple && self.ps_active {
+            self.direct_fade = 0.0;
+        }
+        self.ps_active = simple;
         if use_hq && !self.st_active {
             // (Re)start: pre-roll the stretcher with the audio just before the
             // read position so it outputs sound at once (no latency gap).
@@ -759,7 +786,7 @@ impl Deck {
             }
             // Simple keylock (fallback): per-sample delay-line shifter.
             // No keylock while scratching / playing backwards.
-            if pitch_on && !use_hq && rate > 0.5 && (transpose - 1.0).abs() > 1e-4 {
+            if simple {
                 self.shifter.process(&mut s, transpose);
             }
             if self.direct_fade < 1.0 {

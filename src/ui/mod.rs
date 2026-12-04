@@ -329,6 +329,8 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
         st.pos = app.decks[d].disp_pos;
         st.grid_edit = app.decks[d].pad_mode == deck::PadMode::Grid;
         st.mix = app.mix_marks(d);
+        st.rate = app.display_rate(d);
+        st.show_grid = app.cfg.show_grid;
         let loading = app.decks[d].loading.clone();
         let colors = app.hot_colors[d];
         let seek = waveform::detail(
@@ -356,6 +358,7 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
             None => {}
         }
         wave_info(app, ui, rect, d);
+        grid_toggle(app, ui, rect, d);
         automix_ui::wave_progress(app, ui, rect, d);
         // Waveforms accept dropped tracks too.
         let resp = ui.interact(rect, ui.id().with(("wave_drop", d)), egui::Sense::hover());
@@ -366,6 +369,46 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
         if d + 1 < count {
             ui.add_space(if count == 4 { 1.0 } else { 3.0 });
         }
+    }
+}
+
+/// Small "GRID" toggle at the top left of a waveform (all decks together).
+fn grid_toggle(app: &mut CrateDeckApp, ui: &mut egui::Ui, rect: egui::Rect, d: usize) {
+    let r = egui::Rect::from_min_size(rect.left_top() + vec2(26.0, 4.0), vec2(34.0, 14.0));
+    let resp = ui
+        .interact(r, ui.id().with(("grid_toggle", d)), egui::Sense::click())
+        .on_hover_text(tr(
+            "Beatgrid in allen Waveforms ein/aus (im GRID-Modus immer sichtbar)",
+        ));
+    let on = app.cfg.show_grid;
+    let p = ui.painter();
+    let c = if on { theme::TEXT } else { theme::TEXT_DIM };
+    p.rect_filled(
+        r,
+        2.0,
+        if on {
+            theme::PANEL_HI
+        } else if resp.hovered() {
+            theme::BUTTON_HOVER
+        } else {
+            theme::BG.gamma_multiply(0.7)
+        },
+    );
+    p.rect_stroke(
+        r,
+        2.0,
+        egui::Stroke::new(1.0_f32, if on { c } else { theme::BORDER }),
+        egui::StrokeKind::Inside,
+    );
+    p.text(
+        r.center(),
+        egui::Align2::CENTER_CENTER,
+        "GRID",
+        egui::FontId::proportional(9.5),
+        c,
+    );
+    if resp.clicked() {
+        app.toggle_grid();
     }
 }
 

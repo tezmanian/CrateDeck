@@ -112,6 +112,8 @@ pub enum Action {
     AutomixSkip,
     /// Automix: choose the next track again.
     AutomixReselect,
+    /// Beatgrid in the waveforms on/off.
+    GridToggle,
 }
 
 const DECK_ACTIONS: [DeckAction; 42] = [
@@ -286,6 +288,7 @@ impl Action {
             Action::AutomixToggle,
             Action::AutomixSkip,
             Action::AutomixReselect,
+            Action::GridToggle,
         ]);
         v
     }
@@ -316,6 +319,7 @@ impl Action {
             Action::AutomixToggle => "automix.toggle".into(),
             Action::AutomixSkip => "automix.skip".into(),
             Action::AutomixReselect => "automix.reselect".into(),
+            Action::GridToggle => "view.grid".into(),
         }
     }
 
@@ -340,6 +344,7 @@ impl Action {
             Action::AutomixToggle => tr("Automix: Start/Pause").into(),
             Action::AutomixSkip => tr("Automix: Übergang jetzt").into(),
             Action::AutomixReselect => tr("Automix: nächsten Track neu wählen").into(),
+            Action::GridToggle => tr("Beatgrid ein/aus").into(),
         }
     }
 

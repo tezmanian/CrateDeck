@@ -74,6 +74,9 @@ pub struct AppConfig {
     pub mcp_enabled: bool,
     /// TCP port of the MCP server.
     pub mcp_port: u16,
+    /// Show the beatgrid in the waveforms (all decks; the GRID pad mode
+    /// always shows it).
+    pub show_grid: bool,
     /// Look of the waveforms.
     pub waveform_style: crate::ui::wave_style::WaveformStyle,
     /// Show keys as Camelot (true) or classic notation (false).
@@ -101,6 +104,7 @@ impl Default for AppConfig {
             camelot: true,
             language: None,
             waveform_style: Default::default(),
+            show_grid: true,
             mcp_enabled: false,
             auto_stems: true,
             auto_gain: true,
@@ -266,6 +270,20 @@ mod deck_count_tests {
         let text = toml::to_string_pretty(&c).expect("saves (no none in TOML arrays)");
         let back: AppConfig = toml::from_str(&text).unwrap();
         assert_eq!(back.timecode.channels, [Some(0), None, Some(4), Some(6)]);
+    }
+
+    #[test]
+    fn the_grid_toggle_survives_a_restart() {
+        assert!(AppConfig::default().show_grid, "on by default");
+        let c = AppConfig {
+            show_grid: false,
+            ..Default::default()
+        };
+        let back: AppConfig = toml::from_str(&toml::to_string_pretty(&c).unwrap()).unwrap();
+        assert!(!back.show_grid);
+        // Settings from before the toggle: on.
+        let old: AppConfig = toml::from_str("ui_zoom = 1.0").unwrap();
+        assert!(old.show_grid);
     }
 
     #[test]

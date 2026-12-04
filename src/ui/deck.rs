@@ -44,7 +44,7 @@ pub enum PadMode {
 }
 
 impl PadMode {
-    const ALL: [PadMode; 7] = [
+    pub const ALL: [PadMode; 7] = [
         PadMode::HotCues,
         PadMode::Loop,
         PadMode::Stems,
@@ -403,7 +403,38 @@ impl DeckView {
                     } else if !esc && !r.lost_focus() {
                         app.decks[d].bpm_edit = Some(text);
                     }
+                } else if let Some(mut text) = app.decks[d].tempo_edit.take() {
+                    // Target BPM: the pitch is set so the deck plays at it.
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut text)
+                            .font(theme::semibold(17.0))
+                            .desired_width(70.0)
+                            .text_color(color)
+                            .id(egui::Id::new(("tempo_edit", d))),
+                    );
+                    r.request_focus();
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                    if enter {
+                        match analysis::grid::parse_bpm(&text) {
+                            Some(v) => match app.set_target_bpm(d, v) {
+                                Ok(()) => {}
+                                Err(Some(range)) => app.decks[d].range_prompt = Some((v, range)),
+                                Err(None) => app.set_status(
+                                    tr("Ziel-BPM mit dem Pitch-Fader nicht erreichbar"),
+                                    true,
+                                ),
+                            },
+                            None => app.set_status(
+                                tr("Ungültige BPM – bitte eine Zahl zwischen 20 und 400"),
+                                true,
+                            ),
+                        }
+                    } else if !esc && !r.lost_focus() {
+                        app.decks[d].tempo_edit = Some(text);
+                    }
                 } else {
+                    let grid_mode = app.decks[d].pad_mode == PadMode::Grid;
                     let r = ui
                         .add(
                             egui::Label::new(
@@ -421,8 +452,14 @@ impl DeckView {
                             )
                             .sense(Sense::click()),
                         )
-                        .on_hover_text(tr("Klick: BPM eingeben"));
-                    if r.clicked() {
+                        .on_hover_text(if grid_mode {
+                            tr("Klick: BPM des Tracks (Beatgrid) eingeben")
+                        } else {
+                            tr("Doppelklick: Ziel-BPM eingeben (Pitch wird gesetzt)")
+                        });
+                    if r.double_clicked() && !grid_mode && bpm > 0.0 {
+                        app.decks[d].tempo_edit = Some(format!("{bpm:.2}"));
+                    } else if r.clicked() && grid_mode {
                         if let Some(t) = &loaded {
                             app.decks[d].bpm_edit = Some(if t.bpm > 0.0 {
                                 format!("{:.2}", t.bpm)
@@ -432,6 +469,23 @@ impl DeckView {
                         }
                     }
                 }
+                // Difference to the sync master (manual beatmatching).
+                if let Some(diff) = app.bpm_to_reference(d).filter(|x| x.abs() < 50.0) {
+                    let r = app.beat_reference(d).unwrap_or(0);
+                    let on = diff.abs() < 0.005;
+                    ui.label(
+                        RichText::new(format!("{diff:+.2}"))
+                            .size(11.5)
+                            .monospace()
+                            .color(if on { theme::LOOP } else { theme::TEXT_DIM }),
+                    )
+                    .on_hover_text(tf!(
+                        "BPM-Abweichung zu Deck {}",
+                        "BPM difference to deck {}",
+                        deck_letter(r)
+                    ));
+                }
+                range_prompt(app, ui.ctx(), d);
                 if loaded.is_some() && app.grid_locked(d) {
                     let (r, _) = ui.allocate_exact_size(vec2(12.0, 20.0), Sense::hover());
                     paint_lock(ui.painter(), r.center(), theme::TEXT_DIM, true);
@@ -574,9 +628,96 @@ impl DeckView {
             }
             if st.leader.get() {
                 ui.label(RichText::new(tr("MASTER")).size(10.5).strong().color(color));
+            } else {
+                phase_meter(app, ui, d);
             }
         });
     }
+}
+
+/// "Range too small – switch to ±16 %?" after typing a target BPM.
+fn range_prompt(app: &mut CrateDeckApp, ctx: &egui::Context, d: usize) {
+    let Some((target, range)) = app.decks[d].range_prompt else {
+        return;
+    };
+    let mut close = false;
+    egui::Window::new(tr("Pitch-Bereich zu klein"))
+        .id(egui::Id::new(("range_prompt", d)))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .show(ctx, |ui| {
+            ui.label(tf!(
+                "Deck {}: {:.2} BPM liegen außerhalb des Pitch-Bereichs. Bereich zu klein – auf ±{:.0} % umschalten?",
+                "Deck {}: {:.2} BPM are outside the pitch range. Range too small – switch to ±{:.0} %?",
+                deck_letter(d),
+                target,
+                range * 100.0
+            ));
+            ui.horizontal(|ui| {
+                if ui
+                    .button(tf!(
+                        "Auf ±{:.0} % umschalten",
+                        "Switch to ±{:.0} %",
+                        range * 100.0
+                    ))
+                    .clicked()
+                {
+                    app.set_target_bpm_with_range(d, target, range);
+                    close = true;
+                }
+                if ui.button(tr("Abbrechen")).clicked() {
+                    close = true;
+                }
+            });
+        });
+    if close {
+        app.decks[d].range_prompt = None;
+    }
+}
+
+/// Phase of the deck against its reference (sync master): a small bar from
+/// the centre, right = ahead, left = behind (±½ beat at the ends).
+fn phase_meter(app: &CrateDeckApp, ui: &mut egui::Ui, d: usize) {
+    let Some((phase, r)) = app.phase_to_reference(d) else {
+        return;
+    };
+    let (rect, resp) = ui.allocate_exact_size(vec2(90.0, 8.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, 2.0, theme::TRACK);
+    let cx = rect.center().x;
+    let x = cx + (phase as f32 * 2.0).clamp(-1.0, 1.0) * rect.width() * 0.5;
+    let c = match phase.abs() {
+        a if a < 0.02 => theme::LOOP,
+        a if a < 0.1 => theme::CUE,
+        _ => theme::RED,
+    };
+    p.rect_filled(
+        Rect::from_min_max(
+            pos2(cx.min(x), rect.top()),
+            pos2(cx.max(x).max(cx.min(x) + 2.0), rect.bottom()),
+        ),
+        1.0,
+        c,
+    );
+    p.line_segment(
+        [pos2(cx, rect.top() - 1.0), pos2(cx, rect.bottom() + 1.0)],
+        Stroke::new(1.0_f32, theme::TEXT_DIM),
+    );
+    let ms = app.decks[d]
+        .loaded
+        .as_ref()
+        .map(|l| {
+            phase * 60_000.0 / (l.bpm * app.engine.shared.deck_status[d].tempo.get().max(0.01))
+        })
+        .unwrap_or(0.0);
+    resp.on_hover_text(tf!(
+        "Phase zu Deck {}: {:+.0} ms ({:+.2} Beat) – rechts = voraus",
+        "Phase to deck {}: {:+.0} ms ({:+.2} beat) – right = ahead",
+        deck_letter(r),
+        ms,
+        phase
+    ));
 }
 
 fn small(color: Color32, active: bool) -> ButtonStyle {
@@ -1350,7 +1491,7 @@ fn pitch_column(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
             ui.spacing_mut().item_spacing.x = 2.0;
             let down = widgets::dj_button(
                 ui,
-                "−",
+                "◀◀",
                 vec2((w - 4.0) / 2.0, 22.0),
                 ButtonStyle {
                     color: theme::TEXT,
@@ -1358,13 +1499,13 @@ fn pitch_column(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
                     text_size: 14.0,
                 },
             )
-            .on_hover_text(tr("Pitch Bend: kurz langsamer"));
+            .on_hover_text(tr("Pitch Bend: gedrückt halten = vorübergehend langsamer"));
             if let Some(pr) = momentary(&down, &mut app.decks[d].bend_mouse[0]) {
                 app.ctl.perform(Action::Deck(d, DeckAction::BendDown), pr);
             }
             let up = widgets::dj_button(
                 ui,
-                "+",
+                "▶▶",
                 vec2((w - 4.0) / 2.0, 22.0),
                 ButtonStyle {
                     color: theme::TEXT,
@@ -1372,7 +1513,7 @@ fn pitch_column(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
                     text_size: 14.0,
                 },
             )
-            .on_hover_text(tr("Pitch Bend: kurz schneller"));
+            .on_hover_text(tr("Pitch Bend: gedrückt halten = vorübergehend schneller"));
             if let Some(pr) = momentary(&up, &mut app.decks[d].bend_mouse[1]) {
                 app.ctl.perform(Action::Deck(d, DeckAction::BendUp), pr);
             }
