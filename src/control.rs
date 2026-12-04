@@ -46,6 +46,8 @@ pub struct ControlState {
     pub jog_bend: [AtomicF32; NUM_DECKS],
     /// Stem volume before muting, restored when the stem is switched on again.
     pub stem_prev: [[AtomicF32; 4]; NUM_DECKS],
+    /// The deck's key shift was set by KEY SYNC (pressing again resets it).
+    pub key_synced: [core_audio::atomic::Flag; NUM_DECKS],
 }
 
 impl Default for ControlState {
@@ -54,6 +56,7 @@ impl Default for ControlState {
             loop_beats: std::array::from_fn(|_| AtomicF64::new(4.0)),
             jump_beats: std::array::from_fn(|_| AtomicF64::new(4.0)),
             jog_bend: Default::default(),
+            key_synced: std::array::from_fn(|_| core_audio::atomic::Flag::new(false)),
             stem_prev: std::array::from_fn(|_| std::array::from_fn(|_| AtomicF32::new(1.0))),
         }
     }
@@ -159,6 +162,9 @@ impl Ctl {
                         });
                     }
                     DeckAction::StemMute(k) => self.toggle_stem(d, k as usize),
+                    DeckAction::KeyDown => self.key_step(d, -1),
+                    DeckAction::KeyUp => self.key_step(d, 1),
+                    DeckAction::KeyReset => self.set_key_shift(d, 0),
                     DeckAction::JumpBack => {
                         self.engine.send(Command::BeatJump {
                             deck: d,
@@ -166,6 +172,7 @@ impl Ctl {
                         });
                     }
                     DeckAction::Load
+                    | DeckAction::KeySync
                     | DeckAction::GridDownbeat
                     | DeckAction::GridBeat
                     | DeckAction::GridEarlier
@@ -236,6 +243,7 @@ impl Ctl {
                     "eq_mid" => p.eq[1].set(eq_knob_to_gain(value)),
                     "eq_low" => p.eq[0].set(eq_knob_to_gain(value)),
                     "filter" => p.filter.set(value * 2.0 - 1.0),
+                    "key_shift" => self.set_key_shift(d, (value * 12.0 - 6.0).round() as i32),
                     r if r.starts_with("stem_") => {
                         let Some((k, what)) = STEM_IDS.iter().enumerate().find_map(|(k, id)| {
                             r.strip_prefix(&format!("stem_{id}_")).map(|w| (k, w))
@@ -293,6 +301,13 @@ pub fn continuous_targets() -> Vec<(String, String)> {
         ] {
             v.push((format!("deck{n}.{k}"), format!("Deck {l} – {label}")));
         }
+        v.push((
+            format!("deck{n}.key_shift"),
+            tf!(
+                "Deck {l} – Key Shift (−6 … +6)",
+                "Deck {l} – key shift (−6 … +6)"
+            ),
+        ));
         for (k, id) in STEM_IDS.iter().enumerate() {
             let name = tr(crate::ui::deck::STEM_LONG[k]);
             v.push((

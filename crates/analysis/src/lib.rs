@@ -21,7 +21,7 @@ pub mod stems;
 pub mod waveform;
 
 pub use bpm::{detect_bpm, BpmOptions, BpmResult};
-pub use key::{detect_key, MusicalKey};
+pub use key::{detect_key, key_sync_shift, KeySyncTarget, MusicalKey, PlayedKey};
 pub use waveform::{WavePoint, WaveformData};
 
 use serde::{Deserialize, Serialize};

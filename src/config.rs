@@ -56,6 +56,10 @@ pub struct AppConfig {
     pub save_stems: bool,
     /// Reset stem volumes and filters to neutral when a new track is loaded.
     pub reset_stems_on_load: bool,
+    /// Reset the key shift to 0 when a new track is loaded.
+    pub reset_key_on_load: bool,
+    /// What KEY SYNC aims for (same key or harmonic).
+    pub key_sync_target: analysis::KeySyncTarget,
     /// Run the built-in MCP server (localhost only).
     pub mcp_enabled: bool,
     /// TCP port of the MCP server.
@@ -96,6 +100,8 @@ impl Default for AppConfig {
             stem_model_live: false,
             save_stems: true,
             reset_stems_on_load: true,
+            reset_key_on_load: true,
+            key_sync_target: analysis::KeySyncTarget::Harmonic,
             timecode: Default::default(),
             mcp_port: crate::mcp::DEFAULT_PORT,
         }

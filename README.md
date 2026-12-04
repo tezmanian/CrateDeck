@@ -188,6 +188,14 @@ Installation with a menu entry and icons (`share/applications/cratedeck.desktop`
   previous volumes when pressed again. New tracks start with neutral stem controls
   (setting *Reset stem controls when loading*). MIDI learn: volume and filter of every
   stem; keyboard: “Stem … mute/on”; MCP: `set_stems` with `filter`.
+* **Key Shift / Key Sync:** pad mode **KEY**: −3 … +3 semitones, *RESET* and *KEY
+  SYNC* (smallest shift to the key of the other deck – harmonic or same key, see
+  *Settings → Library → Decks*; press again to reset). Click the key chip in the deck
+  header for −/+/reset, or use the mouse wheel on it. The chip shows the analysed key
+  and the shift (`9A +1`); without keylock the tempo moves the key too, shown as
+  `9A → ≈2A` (“≈” = more than 25 cent off). Shifts of ±3 and more are yellow (audible
+  artefacts possible). All key hints (library, filters, MCP) use the played key. MIDI
+  learn/keyboard: Key −1/+1/Reset/Sync and a −6 … +6 control; MCP: `set_key`.
 * **Effect on single stems:** right-click the A/B button of an FX unit and tick stems,
   e.g. echo on the vocals only (the button then shows `AV`). The effect gets the stem
   before the mix, so an echo rings out after the stem is muted. Without ready stems

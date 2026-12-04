@@ -339,13 +339,10 @@ fn header_cell(app: &mut CrateDeckApp, ui: &mut egui::Ui, label: &str, col: Sort
     }
 }
 
-/// Key of the track on deck A (reference for the harmonic hints).
+/// Key deck A *plays* (with key shift and tempo) – reference for the
+/// harmonic hints and the "Matches deck A" filter.
 pub fn deck_a_key(app: &CrateDeckApp) -> Option<String> {
-    app.decks[0]
-        .loaded
-        .as_ref()
-        .map(|l| l.key.clone())
-        .filter(|k| !k.is_empty())
+    app.played_camelot(0)
 }
 
 /// Stem status chip for a library row.

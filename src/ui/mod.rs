@@ -700,22 +700,23 @@ fn fixed_label(ui: &mut egui::Ui, width: f32, text: RichText) -> egui::Response 
 
 /// Info chip on a detail waveform: BPM, key and sync state of the deck.
 fn wave_info(app: &CrateDeckApp, ui: &egui::Ui, rect: egui::Rect, d: usize) {
-    let Some(t) = app.decks[d].loaded.as_ref() else {
+    if app.decks[d].loaded.is_none() {
         return;
-    };
+    }
     let st = &app.engine.shared.deck_status[d];
     let bpm = st.bpm.get();
     let mut parts: Vec<(String, Color32)> = Vec::new();
     if bpm > 0.0 {
         parts.push((format!("{bpm:.2} BPM"), theme::TEXT));
     }
-    if !t.key.is_empty() {
-        let other = (0..NUM_DECKS)
-            .filter(|&o| o != d)
-            .find_map(|o| app.decks[o].loaded.as_ref().map(|l| l.key.clone()));
+    if let Some(pk) = app.played_key(d) {
+        // Played key (key shift + tempo) against the other deck's played key.
+        let other = app.other_played_camelot(d);
+        let played = pk.played.camelot_string();
+        let approx = if pk.approximate() { "≈" } else { "" };
         parts.push((
-            key_text(&t.key, app.cfg.camelot),
-            key_color(&t.key, other.as_deref()),
+            format!("{approx}{}", key_text(&played, app.cfg.camelot)),
+            key_color(&played, other.as_deref()),
         ));
     }
     if st.sync.get() {

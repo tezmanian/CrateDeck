@@ -67,6 +67,8 @@ pub struct DeckParams {
     pub stems: [AtomicF32; 4],
     /// Stem filters −1 (low-pass) … 0 (off) … +1 (high-pass), same order.
     pub stem_filter: [AtomicF32; 4],
+    /// Key shift in semitones (−12 … +12, 0 = original key).
+    pub key_shift: AtomicF32,
 }
 
 impl Default for DeckParams {
@@ -92,6 +94,7 @@ impl Default for DeckParams {
             vinyl_signal: AtomicF32::new(0.0),
             stems: std::array::from_fn(|_| AtomicF32::new(1.0)),
             stem_filter: std::array::from_fn(|_| AtomicF32::new(0.0)),
+            key_shift: AtomicF32::new(0.0),
         }
     }
 }

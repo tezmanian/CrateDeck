@@ -16,6 +16,17 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **Effects on single stems:** an FX unit can be routed to chosen stems of a
   deck (right-click its A/B button), e.g. echo only on the vocals; the echo
   rings out after the stem is muted.
+- **Key Shift and Key Sync:** move the key of a deck in semitones (−12 … +12)
+  independent of the tempo, via the new KEY pad mode (−3 … +3, reset, KEY SYNC),
+  the key chip in the deck header (click menu, mouse wheel) or MIDI/keyboard.
+  KEY SYNC picks the smallest shift that matches the other deck (harmonic or same
+  key, see settings); pressing again resets. Uses Signalsmith Stretch also without
+  keylock. Key shift resets for each new track (can be switched off).
+- **Played key everywhere:** deck header, waveform info, the “Matches deck A”
+  filter, the green key hints in the library and MCP use the key a deck actually
+  plays (analysed key + key shift + tempo without keylock); “≈” marks keys more
+  than 25 cent off. MCP: new tool `set_key`, `get_status` reports analysed and
+  played key and the key shift.
 - MIDI-learn targets for volume and filter of every stem, keyboard actions
   “Stem … mute/on”, MCP `set_stems` with `filter` and filter values in
   `get_status`.

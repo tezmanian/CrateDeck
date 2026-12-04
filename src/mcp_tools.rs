@@ -94,6 +94,11 @@ pub fn definitions() -> Vec<Value> {
                                   "drums": {"type": "number", "minimum": -1, "maximum": 1},
                                   "bass": {"type": "number", "minimum": -1, "maximum": 1},
                                   "melody": {"type": "number", "minimum": -1, "maximum": 1}}}}), &["deck"]),
+        tool("set_key", "Key Shift / Key Sync", "Tonart eines Decks in Halbtönen verschieben (shift −12 … 12, unabhängig vom Tempo), an das andere Deck anpassen (sync: true, kleinste Verschiebung; Ziel aus den Einstellungen: harmonisch oder gleiche Tonart) oder zurücksetzen (reset: true). Antwort enthält analysierte und gespielte Tonart.",
+            json!({"deck": deck_prop(),
+                   "shift": {"type": "integer", "minimum": -12, "maximum": 12},
+                   "sync": {"type": "boolean"},
+                   "reset": {"type": "boolean"}}), &["deck"]),
         tool("recording", "Aufnahme", "Aufnahme des Master-Mix starten, stoppen oder Status abfragen.",
             json!({"action": {"type": "string", "enum": ["start", "stop", "status"]}}), &["action"]),
         tool("suggest_next_tracks", "Passende Tracks vorschlagen",
@@ -148,6 +153,14 @@ fn status(app: &CrateDeckApp) -> Value {
             let loaded = app.decks[d].loaded.as_ref().map(|l| {
                 json!({"id": l.id, "title": l.title, "artist": l.artist, "key": l.key, "track_bpm": r2(l.bpm)})
             });
+            let pk = app.played_key(d);
+            let key = json!({
+                "analysed": pk.map(|k| k.analysed.camelot_string()),
+                "played": pk.map(|k| k.played.camelot_string()),
+                "played_name": pk.map(|k| k.played.long_name(false)),
+                "cents_off": pk.map(|k| k.cents.round()),
+                "key_shift": app.ctl.key_shift(d),
+            });
             let hot: Vec<Value> = (0..core_audio::HOT_CUES)
                 .filter_map(|i| {
                     let h = st.hot_cues[i].get();
@@ -170,6 +183,7 @@ fn status(app: &CrateDeckApp) -> Value {
                 "sync": st.sync.get(),
                 "tempo_master": st.leader.get(),
                 "keylock": p.keylock.get(),
+                "key": key,
                 "stems": {
                     "ready": st.stems_ready.get(),
                     "computing_percent": app.decks[d].stem_progress.map(|x| (x * 100.0).round()),
@@ -641,6 +655,29 @@ pub fn execute(
                 "file": info.current.or(info.last_file).map(|p| p.display().to_string())
             }))
         }
+        "set_key" => {
+            let d = arg_deck(args)?;
+            let flag = |k: &str| args.get(k).and_then(Value::as_bool) == Some(true);
+            let message = if flag("reset") {
+                app.ctl.set_key_shift(d, 0);
+                None
+            } else if flag("sync") {
+                // Always a fresh sync (not the "press again = reset" toggle).
+                app.ctl.state.key_synced[d].set(false);
+                Some(app.key_sync(d)?)
+            } else if let Some(s) = num(args, "shift") {
+                app.ctl
+                    .set_key_shift(d, s.round().clamp(-12.0, 12.0) as i32);
+                None
+            } else {
+                return Err("Angeben: shift, sync oder reset".into());
+            };
+            let pk = app.played_key(d);
+            Ok(json!({"ok": true, "message": message,
+                "key_shift": app.ctl.key_shift(d),
+                "analysed": pk.map(|k| k.analysed.camelot_string()),
+                "played": pk.map(|k| k.played.camelot_string())}))
+        }
         "suggest_next_tracks" => {
             let reference = match args.get("deck") {
                 Some(_) => Some(arg_deck(args)?),
@@ -650,7 +687,9 @@ pub fn execute(
             };
             let d = reference.ok_or("Kein Track geladen – zuerst einen Track laden")?;
             let l = app.decks[d].loaded.as_ref().ok_or("Deck ist leer")?;
-            let key = analysis::MusicalKey::parse(&l.key);
+            // The key the deck *plays* (key shift and tempo included).
+            let key = app.played_key(d).map(|k| k.played);
+            let played_key = key.map(|k| k.camelot_string()).unwrap_or_default();
             let bpm = sh.deck_status[d].bpm.get().max(l.bpm);
             let tol = num(args, "bpm_tolerance_percent")
                 .unwrap_or(6.0)
@@ -676,7 +715,7 @@ pub fn execute(
             scored.sort_by(|a, b| b.0.total_cmp(&a.0));
             let list: Vec<Value> = scored.into_iter().take(limit).map(|x| x.1).collect();
             Ok(
-                json!({"reference": {"deck": deck_letter(d).to_string(), "title": l.title, "key": l.key, "bpm": r2(bpm)}, "suggestions": list}),
+                json!({"reference": {"deck": deck_letter(d).to_string(), "title": l.title, "key": played_key, "analysed_key": l.key, "bpm": r2(bpm)}, "suggestions": list}),
             )
         }
         other => Err(format!("Unbekanntes Werkzeug: {other}")),

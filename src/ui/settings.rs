@@ -650,6 +650,23 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         }
     });
     ui.checkbox(&mut app.cfg.keylock_default, tr("Keylock standardmäßig an"));
+    ui.checkbox(
+        &mut app.cfg.reset_key_on_load,
+        tr("Key Shift beim Laden zurücksetzen"),
+    );
+    ui.horizontal(|ui| {
+        ui.label(tr("Key Sync passt an:"));
+        ui.radio_value(
+            &mut app.cfg.key_sync_target,
+            analysis::KeySyncTarget::Harmonic,
+            tr("harmonisch (gleich, Nachbar oder Paralleltonart)"),
+        );
+        ui.radio_value(
+            &mut app.cfg.key_sync_target,
+            analysis::KeySyncTarget::Same,
+            tr("gleiche Tonart"),
+        );
+    });
     if ui
         .checkbox(
             &mut app.cfg.keylock_hq,

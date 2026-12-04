@@ -142,6 +142,111 @@ impl MusicalKey {
     }
 }
 
+impl MusicalKey {
+    /// The key moved by whole semitones (mode unchanged; ±12 = same key).
+    pub fn transposed(&self, semitones: i32) -> MusicalKey {
+        MusicalKey::new(
+            (self.tonic as i32 + semitones).rem_euclid(12) as u8,
+            self.minor,
+        )
+    }
+
+    /// Long name such as "B-Moll" / "B minor".
+    pub fn long_name(&self, german: bool) -> String {
+        const DE: [&str; 12] = [
+            "C", "Des", "D", "Es", "E", "F", "Fis", "G", "As", "A", "B", "H",
+        ];
+        const EN: [&str; 12] = [
+            "C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B",
+        ];
+        let t = self.tonic as usize % 12;
+        match (german, self.minor) {
+            (true, true) => format!("{}-Moll", DE[t].to_lowercase()),
+            (true, false) => format!("{}-Dur", DE[t]),
+            (false, true) => format!("{} minor", EN[t]),
+            (false, false) => format!("{} major", EN[t]),
+        }
+    }
+}
+
+/// Semitones a playback rate moves the pitch when keylock is off
+/// (`12·log2(rate)`); 0 with keylock (the pitch is kept).
+pub fn tempo_semitones(rate: f64, keylock: bool) -> f32 {
+    if keylock || rate <= 0.0 {
+        0.0
+    } else {
+        (12.0 * rate.log2()) as f32
+    }
+}
+
+/// The key a deck actually plays.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayedKey {
+    /// Analysed key of the track.
+    pub analysed: MusicalKey,
+    /// Key heard: analysed + key shift + tempo part, rounded to a semitone.
+    pub played: MusicalKey,
+    /// Total shift in semitones before rounding.
+    pub semitones: f32,
+    /// Deviation from the rounded key in cents (−50 … 50).
+    pub cents: f32,
+}
+
+impl PlayedKey {
+    /// `played = analysed + key_shift + tempo part` (tempo part only
+    /// without keylock: 12·log2(rate)).
+    pub fn new(analysed: MusicalKey, key_shift: f32, rate: f64, keylock: bool) -> Self {
+        let total = key_shift + tempo_semitones(rate, keylock);
+        let rounded = total.round();
+        Self {
+            analysed,
+            played: analysed.transposed(rounded as i32),
+            semitones: total,
+            cents: (total - rounded) * 100.0,
+        }
+    }
+
+    /// More than ±25 cent away from the shown key (shown with "≈").
+    pub fn approximate(&self) -> bool {
+        self.cents.abs() > 25.0
+    }
+}
+
+/// What "Key Sync" aims for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum KeySyncTarget {
+    /// Exactly the reference key.
+    Same,
+    /// Any harmonically compatible key (same, ±1 on the wheel, relative).
+    #[default]
+    Harmonic,
+}
+
+/// Smallest key shift (−6 … +6 semitones, searched 0, −1, +1, −2, +2 …, so
+/// ties prefer going down) that makes the played key match `reference`.
+/// `tempo` is the tempo part of the deck in semitones (see
+/// [`tempo_semitones`]). `None` if no shift within ±6 works.
+pub fn key_sync_shift(
+    analysed: MusicalKey,
+    tempo: f32,
+    reference: MusicalKey,
+    target: KeySyncTarget,
+) -> Option<i32> {
+    let tempo_round = tempo.round() as i32;
+    (0..=6)
+        .flat_map(|n| if n == 0 { vec![0] } else { vec![-n, n] })
+        .find(|&s| {
+            let played = analysed.transposed(s + tempo_round);
+            match target {
+                KeySyncTarget::Same => played == reference,
+                KeySyncTarget::Harmonic => matches!(
+                    played.compatibility(&reference),
+                    Compatibility::Perfect | Compatibility::Compatible
+                ),
+            }
+        })
+}
+
 /// How well two keys mix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Compatibility {
@@ -376,5 +481,74 @@ mod tests {
     #[test]
     fn silence_has_no_key() {
         assert_eq!(detect_key(&vec![0.0; 50_000], 44_100), None);
+    }
+
+    fn k(s: &str) -> MusicalKey {
+        MusicalKey::parse(s).unwrap()
+    }
+
+    #[test]
+    fn transposed_moves_by_semitones() {
+        // 8B = C major, +1 = Db major = 3B.
+        assert_eq!(k("8B").transposed(1), k("3B"));
+        assert_eq!(k("8B").transposed(1).name(), "Db");
+        for key in ["8B", "8A", "11A", "1B"] {
+            assert_eq!(k(key).transposed(12), k(key));
+            assert_eq!(k(key).transposed(-12), k(key));
+        }
+        assert!(k("8A").transposed(5).minor, "minor stays minor");
+        assert!(!k("8B").transposed(-7).minor);
+        // One semitone up = 7 steps on the wheel.
+        assert_eq!(k("8A").transposed(1).camelot_string(), "3A");
+        assert_eq!(k("10A").long_name(true), "h-Moll");
+        assert_eq!(k("10A").long_name(false), "B minor");
+    }
+
+    #[test]
+    fn played_key_with_and_without_keylock() {
+        // Rate 1.06 ≈ +1.009 semitones without keylock.
+        let p = PlayedKey::new(k("8B"), 0.0, 1.06, false);
+        assert_eq!(p.played, k("3B"));
+        assert!(p.cents.abs() < 2.0 && !p.approximate());
+        // Keylock on: the tempo does not move the key.
+        let p = PlayedKey::new(k("8B"), 0.0, 1.06, true);
+        assert_eq!(p.played, k("8B"));
+        // Key shift adds on top; 3 % slower ≈ −0.53 semitones → "≈".
+        let p = PlayedKey::new(k("8A"), 2.0, 1.0, true);
+        assert_eq!(p.played, k("8A").transposed(2));
+        let p = PlayedKey::new(k("8A"), 0.0, 0.97, false);
+        assert!(p.approximate(), "{}", p.cents);
+    }
+
+    #[test]
+    fn key_sync_picks_the_smallest_shift() {
+        let same = KeySyncTarget::Same;
+        let harm = KeySyncTarget::Harmonic;
+        // Already the same key.
+        assert_eq!(key_sync_shift(k("8A"), 0.0, k("8A"), same), Some(0));
+        // Camelot neighbour is already harmonic → no shift.
+        assert_eq!(key_sync_shift(k("8A"), 0.0, k("9A"), harm), Some(0));
+        // Relative key (8A ↔ 8B) is harmonic too.
+        assert_eq!(key_sync_shift(k("8A"), 0.0, k("8B"), harm), Some(0));
+        // Same key: 8A → 9A is +7 or −5 semitones; the smaller one wins.
+        assert_eq!(key_sync_shift(k("8A"), 0.0, k("9A"), same), Some(-5));
+        // 8A → 3A is +1 semitone.
+        assert_eq!(key_sync_shift(k("8A"), 0.0, k("3A"), same), Some(1));
+        // Tie (tritone, ±6): down wins.
+        let a = MusicalKey::new(0, true);
+        let b = MusicalKey::new(6, true);
+        assert_eq!(key_sync_shift(a, 0.0, b, same), Some(-6));
+        // Harmonic: 8A vs 6A clashes; −1 → 1A? no: smallest compatible shift.
+        let s = key_sync_shift(k("8A"), 0.0, k("6A"), harm).unwrap();
+        assert!(s.abs() <= 2, "{s}");
+        let played = k("8A").transposed(s);
+        assert!(matches!(
+            played.compatibility(&k("6A")),
+            Compatibility::Perfect | Compatibility::Compatible
+        ));
+        // The tempo part counts: playing +1 semitone faster, 3A → 3A needs −1.
+        assert_eq!(key_sync_shift(k("3A"), 1.0, k("3A"), same), Some(-1));
+        // Different mode never matches "same" within ±6 → None.
+        assert_eq!(key_sync_shift(k("8A"), 0.0, k("8B"), same), None);
     }
 }

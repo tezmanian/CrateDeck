@@ -45,6 +45,14 @@ pub enum DeckAction {
     BendDown,
     /// Stem 0..4 (vocals, drums, bass, melody) mute / on.
     StemMute(u8),
+    /// Key shift −1 semitone.
+    KeyDown,
+    /// Key shift +1 semitone.
+    KeyUp,
+    /// Key shift back to 0.
+    KeyReset,
+    /// Match the key of the other deck.
+    KeySync,
     /// Beatgrid: the play position becomes a downbeat.
     GridDownbeat,
     /// Beatgrid: the nearest beat moves to the play position.
@@ -90,7 +98,7 @@ pub enum Action {
     FxToggle(usize),
 }
 
-const DECK_ACTIONS: [DeckAction; 38] = [
+const DECK_ACTIONS: [DeckAction; 42] = [
     DeckAction::Play,
     DeckAction::Cue,
     DeckAction::Sync,
@@ -119,6 +127,10 @@ const DECK_ACTIONS: [DeckAction; 38] = [
     DeckAction::StemMute(1),
     DeckAction::StemMute(2),
     DeckAction::StemMute(3),
+    DeckAction::KeyDown,
+    DeckAction::KeyUp,
+    DeckAction::KeyReset,
+    DeckAction::KeySync,
     DeckAction::GridDownbeat,
     DeckAction::GridBeat,
     DeckAction::GridEarlier,
@@ -154,6 +166,10 @@ impl DeckAction {
             DeckAction::StemMute(k) => {
                 format!("stem_{}_mute", crate::control::STEM_IDS[k as usize % 4])
             }
+            DeckAction::KeyDown => "key_down".into(),
+            DeckAction::KeyUp => "key_up".into(),
+            DeckAction::KeyReset => "key_reset".into(),
+            DeckAction::KeySync => "key_sync".into(),
             DeckAction::GridDownbeat => "grid_downbeat".into(),
             DeckAction::GridBeat => "grid_beat".into(),
             DeckAction::GridEarlier => "grid_earlier".into(),
@@ -186,6 +202,10 @@ impl DeckAction {
             DeckAction::Load => tr("Track laden").into(),
             DeckAction::BendUp => tr("Pitch Bend +").into(),
             DeckAction::BendDown => tr("Pitch Bend −").into(),
+            DeckAction::KeyDown => "Key Shift −1".into(),
+            DeckAction::KeyUp => "Key Shift +1".into(),
+            DeckAction::KeyReset => "Key Shift Reset".into(),
+            DeckAction::KeySync => "Key Sync".into(),
             DeckAction::StemMute(k) => tf!(
                 "Stem {} stumm/an",
                 "Stem {} mute/on",

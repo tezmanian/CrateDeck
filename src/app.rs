@@ -591,6 +591,9 @@ impl CrateDeckApp {
                         }
                         self.decks[deck].stem_preset_undo = None;
                     }
+                    if self.cfg.reset_key_on_load {
+                        self.ctl.set_key_shift(deck, 0);
+                    }
                     // Auto-Gain: known loudness right away, otherwise neutral until measured.
                     self.decks[deck].auto_gain = None;
                     if self.cfg.auto_gain {
@@ -803,6 +806,7 @@ impl CrateDeckApp {
                 self.browser.selected = Some(v[next]);
                 self.browser.scroll_to_selected = true;
             }
+            Action::Deck(d, DeckAction::KeySync) => self.key_sync_status(d),
             Action::Deck(d, a) => {
                 if let Some(g) = crate::grid_edit::GridAction::from_deck_action(a) {
                     self.grid_action_status(d, g);
@@ -1486,6 +1490,11 @@ impl CrateDeckApp {
             self.decks[deck].stem_source = Some("CrateDeck DSP, live".into());
             // CRATEDECK_SHOT_GRID=1 shows deck A in grid mode with a locked,
             // hand-corrected grid (UI checks).
+            // CRATEDECK_SHOT_KEY=1: deck A in key mode with a +1 key shift.
+            if deck == 0 && std::env::var("CRATEDECK_SHOT_KEY").is_ok() {
+                self.decks[0].pad_mode = crate::ui::deck::PadMode::Key;
+                self.ctl.set_key_shift(0, 1);
+            }
             if deck == 0 && std::env::var("CRATEDECK_SHOT_GRID").is_ok() {
                 self.decks[0].pad_mode = crate::ui::deck::PadMode::Grid;
                 let _ = self

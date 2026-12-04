@@ -54,6 +54,10 @@ pub struct Deck {
     st_latency: usize,
     st_active: bool,
     st_fade: f32,
+    /// Smoothed key-shift factor (2^(semitones/12)).
+    key_factor: f32,
+    /// Fade-in of the direct signal after the stretcher was switched off.
+    direct_fade: f32,
     /// Stem peak levels since the last publish (vocals, drums, bass, melody).
     stem_peak: [f32; 4],
     meter_tick: u32,
@@ -103,6 +107,8 @@ impl Deck {
             st_latency,
             st_active: false,
             st_fade: 0.0,
+            key_factor: 1.0,
+            direct_fade: 1.0,
             stem_peak: [0.0; 4],
             meter_tick: 0,
             gain: Smoother::new(1.0, 10.0, srf),
@@ -514,7 +520,19 @@ impl Deck {
         // a latency. To stay on the beat, the track is read ahead by that
         // latency (× rate), so the stretched output lines up with `pos`.
         let keylock_on = params.keylock.get() && rate > 0.5;
-        let use_hq = hq_keylock && keylock_on && out.len() * 2 <= self.st_in.len();
+        // Key shift: smoothed per block (≈ 20 ms) so changes don't click.
+        let shift_target = 2f32.powf(params.key_shift.get().clamp(-12.0, 12.0) / 12.0);
+        let k = 1.0 - (-(out.len() as f32) / (0.02 * self.sr as f32)).exp();
+        self.key_factor += (shift_target - self.key_factor) * k;
+        if (self.key_factor - shift_target).abs() < 1e-5 {
+            self.key_factor = shift_target;
+        }
+        let shifting = (self.key_factor - 1.0).abs() > 1e-5;
+        // Transposition: keylock undoes the speed change, key shift adds on top.
+        let transpose = if keylock_on { (1.0 / rate) as f32 } else { 1.0 } * self.key_factor;
+        // No key shift while scratching / playing slowly or backwards.
+        let pitch_on = keylock_on || (shifting && rate > 0.5);
+        let use_hq = hq_keylock && pitch_on && out.len() * 2 <= self.st_in.len();
         let ahead = if use_hq {
             self.st_latency as f64 * rate
         } else {
@@ -532,10 +550,15 @@ impl Deck {
                     self.st_pre[2 * i] = fr[0];
                     self.st_pre[2 * i + 1] = fr[1];
                 }
-                self.stretch.set_transpose((1.0 / rate) as f32);
+                self.stretch.set_transpose(transpose);
                 self.stretch.seek(&mut self.st_pre, rate);
             }
             self.st_fade = 0.0;
+        }
+        if !use_hq && self.st_active {
+            // Leaving the stretcher: fade the direct signal in (its output
+            // and the direct read are not sample-aligned).
+            self.direct_fade = 0.0;
         }
         self.st_active = use_hq;
         let Some(track) = self.track.clone() else {
@@ -546,7 +569,6 @@ impl Deck {
         // the matching decrement at the end of this function never frees the
         // buffer because `self.track` still holds a reference.
         let frames = track.frames() as f64;
-        let keylock = params.keylock.get();
         let gain_target = params.gain.get();
         let kills = [
             params.kill[0].get(),
@@ -559,7 +581,6 @@ impl Deck {
             if kills[2] { 0.0 } else { params.eq[2].get() },
         ];
         let filter = params.filter.get();
-        let ratio = (1.0 / rate.max(0.05)) as f32;
         let stems = self.stems.clone();
         let stem_targets: [f32; 4] = std::array::from_fn(|i| params.stems[i].get());
         let filter_targets: [f32; 4] = std::array::from_fn(|i| params.stem_filter[i].get());
@@ -711,8 +732,13 @@ impl Deck {
             }
             // Simple keylock (fallback): per-sample delay-line shifter.
             // No keylock while scratching / playing backwards.
-            if keylock && !use_hq && rate > 0.5 && (ratio - 1.0).abs() > 1e-4 {
-                self.shifter.process(&mut s, ratio);
+            if pitch_on && !use_hq && rate > 0.5 && (transpose - 1.0).abs() > 1e-4 {
+                self.shifter.process(&mut s, transpose);
+            }
+            if self.direct_fade < 1.0 {
+                self.direct_fade = (self.direct_fade + 1.0 / 256.0).min(1.0);
+                s[0] *= self.direct_fade;
+                s[1] *= self.direct_fade;
             }
             *f = s;
         }
@@ -723,7 +749,7 @@ impl Deck {
                 self.st_in[2 * i] = f[0];
                 self.st_in[2 * i + 1] = f[1];
             }
-            self.stretch.set_transpose(ratio);
+            self.stretch.set_transpose(transpose);
             let (inp, outp) = (&mut self.st_in[..2 * n], &mut self.st_out[..2 * n]);
             self.stretch.process(inp, outp);
             // Short fade-in after (re)starting the stretcher.
@@ -1153,6 +1179,51 @@ mod keylock_tests {
     }
 
     #[test]
+    fn key_shift_up_one_semitone_without_keylock() {
+        let p = DeckParams::default();
+        p.key_shift.set(1.0);
+        for hq in [true, false] {
+            let mut d = deck();
+            let out = render(&mut d, &p, 1.0, hq, 1.5);
+            // 440 Hz · 2^(1/12) ≈ 466.16 Hz (1 % tolerance).
+            let f = zero_cross_freq(&out[19_200..72_000], 48_000.0);
+            assert!((f - 466.16).abs() < 4.66, "hq {hq}: pitch {f} Hz");
+            // Tempo unchanged: 1.5 s of output moved the playhead 1.5 s.
+            assert!((d.pos - 72_000.0).abs() < 1.0, "pos {}", d.pos);
+        }
+    }
+
+    #[test]
+    fn keylock_without_shift_keeps_440_at_rate_1_05() {
+        let p = DeckParams::default();
+        p.keylock.set(true);
+        let mut d = deck();
+        let out = render(&mut d, &p, 1.05, true, 1.5);
+        let f = zero_cross_freq(&out[19_200..72_000], 48_000.0);
+        assert!((f - 440.0).abs() < 4.4, "pitch {f} Hz");
+    }
+
+    #[test]
+    fn key_shift_changes_are_click_free() {
+        // Toggle the shift on and off; consecutive samples never jump.
+        let p = DeckParams::default();
+        let mut d = deck();
+        let mut out = render(&mut d, &p, 1.0, true, 0.3);
+        p.key_shift.set(2.0);
+        out.extend(render(&mut d, &p, 1.0, true, 0.6));
+        p.key_shift.set(0.0);
+        out.extend(render(&mut d, &p, 1.0, true, 0.6));
+        let max_step = out
+            .windows(2)
+            .take(80_000)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0f32, f32::max);
+        // A 440 Hz sine at 0.3 changes by at most ≈ 0.018 per sample.
+        assert!(max_step < 0.08, "jump of {max_step}");
+        assert!(out.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
     fn hq_keylock_keeps_pitch_and_timing() {
         let p = DeckParams::default();
         p.keylock.set(true);
@@ -1271,6 +1342,47 @@ mod stem_cost {
             pct(volume),
             filters,
             pct(filters)
+        );
+    }
+}
+
+#[cfg(test)]
+mod key_shift_cost {
+    //! Rough CPU cost of key shift (Signalsmith path without keylock):
+    //! `cargo test --release -p core-audio key_shift_cost -- --ignored --nocapture`
+    use super::tests_support::deck_with_stems_for_bench;
+    use super::*;
+
+    fn time(d: &mut Deck, p: &DeckParams, hq: bool, secs: usize) -> f64 {
+        let mut buf = vec![[0.0f32; 2]; 512];
+        let t0 = std::time::Instant::now();
+        for _ in 0..(secs * 48_000 / 512) {
+            d.render(&mut buf, p, 1.0, hq, &[], 0);
+        }
+        t0.elapsed().as_secs_f64()
+    }
+
+    #[test]
+    #[ignore]
+    fn measure() {
+        let secs = 20;
+        let p = DeckParams::default();
+        let mut d = deck_with_stems_for_bench(secs as f64 + 1.0);
+        let _ = d.take_stems();
+        let plain = time(&mut d, &p, true, secs);
+        p.key_shift.set(1.0);
+        let mut d = deck_with_stems_for_bench(secs as f64 + 1.0);
+        let _ = d.take_stems();
+        let hq = time(&mut d, &p, true, secs);
+        let mut d = deck_with_stems_for_bench(secs as f64 + 1.0);
+        let _ = d.take_stems();
+        let simple = time(&mut d, &p, false, secs);
+        let pct = |t: f64| t / secs as f64 * 100.0;
+        eprintln!(
+            "{secs} s audio, one deck: no shift {:.2} %, key shift HQ (Signalsmith) {:.2} %, key shift simple shifter {:.2} % of one core",
+            pct(plain),
+            pct(hq),
+            pct(simple)
         );
     }
 }

@@ -188,6 +188,15 @@ Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.des
   Tracks starten mit neutralen Stem-Reglern (Einstellung *Stem-Regler beim Laden
   zurücksetzen*). MIDI-Learn: Lautstärke und Filter jedes Stems; Tastatur: „Stem …
   stumm/an“; MCP: `set_stems` mit `filter`.
+* **Key Shift / Key Sync:** Pad-Modus **KEY**: −3 … +3 Halbtöne, *RESET* und *KEY
+  SYNC* (kleinste Verschiebung zur Tonart des anderen Decks – harmonisch oder gleiche
+  Tonart, siehe *Einstellungen → Bibliothek → Decks*; nochmal drücken setzt zurück).
+  Klick auf den Tonart-Chip im Deck-Kopf öffnet −/+/Reset, das Mausrad darauf
+  verschiebt um ±1. Der Chip zeigt analysierte Tonart und Verschiebung (`9A +1`); ohne
+  Keylock verschiebt auch das Tempo die Tonart, angezeigt als `9A → ≈2A` („≈“ = mehr
+  als 25 Cent daneben). Ab ±3 Halbtönen gelb (hörbare Artefakte möglich). Alle
+  Tonart-Hinweise (Bibliothek, Filter, MCP) nutzen die gespielte Tonart. MIDI-Learn/
+  Tastatur: Key −1/+1/Reset/Sync und ein Regler −6 … +6; MCP: `set_key`.
 * **Effekt nur auf einzelne Stems:** Rechtsklick auf die A/B-Taste einer FX-Einheit
   und Stems ankreuzen, z. B. Echo nur auf den Vocals (die Taste zeigt dann `AV`). Der
   Effekt bekommt den Stem vor der Summierung, ein Echo klingt nach dem Stummschalten aus.

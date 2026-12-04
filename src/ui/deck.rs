@@ -14,7 +14,7 @@ use eframe::egui::{
     StrokeKind,
 };
 
-use core_audio::{Command, NUM_DECKS};
+use core_audio::Command;
 
 use super::widgets::{self, ButtonStyle, Icon};
 use super::{theme, waveform};
@@ -37,15 +37,18 @@ pub enum PadMode {
     BeatJump,
     /// Manual beatgrid / BPM correction.
     Grid,
+    /// Key shift −3 … +3 and Key Sync.
+    Key,
 }
 
 impl PadMode {
-    const ALL: [PadMode; 5] = [
+    const ALL: [PadMode; 6] = [
         PadMode::HotCues,
         PadMode::Loop,
         PadMode::Stems,
         PadMode::BeatJump,
         PadMode::Grid,
+        PadMode::Key,
     ];
     fn label(self) -> &'static str {
         match self {
@@ -54,6 +57,7 @@ impl PadMode {
             PadMode::Stems => "STEMS",
             PadMode::BeatJump => "JUMP",
             PadMode::Grid => "GRID",
+            PadMode::Key => "KEY",
         }
     }
 }
@@ -210,9 +214,8 @@ impl DeckView {
         let st = &sh.deck_status[d];
         let color = theme::deck_color(d);
         let loaded = app.decks[d].loaded.clone();
-        let other_key = (0..NUM_DECKS)
-            .filter(|&o| o != d)
-            .find_map(|o| app.decks[o].loaded.as_ref().map(|l| l.key.clone()));
+        // Played key of the other deck (key shift and tempo included).
+        let other_key = app.other_played_camelot(d);
         ui.horizontal(|ui| {
             let (badge, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
             ui.painter().rect_filled(badge, 4.0, color);
@@ -349,27 +352,79 @@ impl DeckView {
                     ui.interact(r, egui::Id::new(("grid_lock_icon", d)), Sense::hover())
                         .on_hover_text(tr("Grid gesperrt"));
                 }
-                if let Some(t) = &loaded {
-                    if !t.key.is_empty() {
-                        let kc = super::key_color(&t.key, other_key.as_deref());
-                        egui::Frame::new()
-                            .fill(kc.gamma_multiply(0.18))
-                            .stroke(Stroke::new(1.0_f32, kc))
-                            .corner_radius(3)
-                            .inner_margin(egui::Margin::symmetric(5, 0))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(super::key_text(&t.key, app.cfg.camelot))
-                                        .size(12.0)
-                                        .strong()
-                                        .color(kc),
-                                )
-                            })
-                            .response
-                            .on_hover_text(tr(
-                                "Tonart – grün: harmonisch passend zum anderen Deck",
-                            ));
+                if let Some(pk) = app.played_key(d) {
+                    // Chip: analysed key + shift ("9A +1"), coloured by the
+                    // *played* key against the other deck's played key.
+                    let shift = app.ctl.key_shift(d);
+                    let played = pk.played.camelot_string();
+                    let kc = super::key_color(&played, other_key.as_deref());
+                    let txt = crate::key_shift::chip_text(&pk, shift, app.cfg.camelot);
+                    let text_col = if shift.abs() >= crate::key_shift::KEY_SHIFT_WARN {
+                        theme::CUE
+                    } else {
+                        kc
+                    };
+                    let r = egui::Frame::new()
+                        .fill(kc.gamma_multiply(0.18))
+                        .stroke(Stroke::new(1.0_f32, kc))
+                        .corner_radius(3)
+                        .inner_margin(egui::Margin::symmetric(5, 0))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(txt).size(12.0).strong().color(text_col))
+                        })
+                        .response
+                        .interact(Sense::click());
+                    let r = r.on_hover_text(format!(
+                        "{}\n{}",
+                        crate::key_shift::played_tooltip(&pk),
+                        tr("Klick: Key Shift · Mausrad: ±1 Halbton · grün: passt zum anderen Deck")
+                    ));
+                    if r.hovered() {
+                        let s = ui.input(|i| i.raw_scroll_delta.y);
+                        if s != 0.0 {
+                            app.ctl.key_step(d, if s > 0.0 { 1 } else { -1 });
+                        }
                     }
+                    let popup = egui::Id::new(("key_popup", d));
+                    if r.clicked() {
+                        ui.memory_mut(|m| m.toggle_popup(popup));
+                    }
+                    egui::popup_below_widget(
+                        ui,
+                        popup,
+                        &r,
+                        egui::PopupCloseBehavior::CloseOnClickOutside,
+                        |ui| {
+                            ui.set_min_width(150.0);
+                            ui.label(RichText::new("Key Shift").strong());
+                            ui.horizontal(|ui| {
+                                if ui.button("−").clicked() {
+                                    app.ctl.key_step(d, -1);
+                                }
+                                ui.label(
+                                    RichText::new(format!("{:+}", app.ctl.key_shift(d)))
+                                        .monospace()
+                                        .size(14.0),
+                                );
+                                if ui.button("+").clicked() {
+                                    app.ctl.key_step(d, 1);
+                                }
+                                if ui.button(tr("Reset")).clicked() {
+                                    app.ctl.set_key_shift(d, 0);
+                                }
+                            });
+                            if ui.button("KEY SYNC").clicked() {
+                                app.key_sync_status(d);
+                            }
+                            if let Some(pk) = app.played_key(d) {
+                                ui.label(
+                                    RichText::new(crate::key_shift::played_tooltip(&pk))
+                                        .size(11.0)
+                                        .color(theme::TEXT_DIM),
+                                );
+                            }
+                        },
+                    );
                 }
             });
         });
@@ -699,6 +754,42 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             app.engine.send(Command::BeatJump { deck: d, beats: b });
                         }
                     }
+                    PadMode::Key => {
+                        // −3 −2 −1 RESET / +1 +2 +3 KEY SYNC; the pad of the
+                        // current shift lights up.
+                        let shift = app.ctl.key_shift(d);
+                        let has_key = app.played_key(d).is_some();
+                        let (label, val): (String, Option<i32>) = match i {
+                            0..=2 => (format!("−{}", 3 - i), Some(i as i32 - 3)),
+                            3 => ("RESET".into(), Some(0)),
+                            4..=6 => (format!("+{}", i - 3), Some(i as i32 - 3)),
+                            _ => ("KEY SYNC".into(), None),
+                        };
+                        let synced = app.ctl.state.key_synced[d].get() && shift != 0;
+                        let (color, active) = match val {
+                            Some(0) => (theme::TEXT, shift == 0),
+                            Some(v) if v.abs() >= crate::key_shift::KEY_SHIFT_WARN => {
+                                (theme::CUE, shift == v)
+                            }
+                            Some(v) => (theme::LOOP, shift == v),
+                            None => (theme::DECK_A, synced),
+                        };
+                        let hint = match val {
+                            None => tr("Tonart an das andere Deck anpassen (nochmal: zurück auf 0)"),
+                            Some(0) => tr("Key Shift auf 0"),
+                            Some(_) => tr("Tonart in Halbtönen verschieben"),
+                        };
+                        if pad(ui, vec2(pad_w, pad_h), &label, color, active)
+                            .on_hover_text(hint)
+                            .clicked()
+                            && has_key
+                        {
+                            match val {
+                                Some(v) => app.ctl.set_key_shift(d, v),
+                                None => app.key_sync_status(d),
+                            }
+                        }
+                    }
                     PadMode::Grid => {
                         // Shift = coarse steps (10 ms / 0.1 BPM).
                         let coarse = ui.input(|inp| inp.modifiers.shift);
@@ -771,6 +862,20 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                         ctl.perform(Action::Deck(d, a), true);
                     }
                 }
+            }
+            PadMode::Key => {
+                let text = match app.played_key(d) {
+                    Some(pk) => crate::key_shift::played_tooltip(&pk),
+                    None => tr("Keine Tonart – Track noch nicht analysiert").to_string(),
+                };
+                let (r, _) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
+                ui.painter().text(
+                    r.left_center(),
+                    Align2::LEFT_CENTER,
+                    text,
+                    FontId::proportional(11.0),
+                    theme::TEXT_DIM,
+                );
             }
             PadMode::Grid => {
                 let bw = (w - 6.0) / 3.0;
