@@ -159,6 +159,32 @@ pub enum WorkerMsg {
         /// Length in beats from the name or tempo analysis.
         beats_guess: Option<f32>,
     },
+    /// A recorded sample (or a deck loop) was written to a file.
+    SampleRecorded {
+        /// Target slot.
+        slot: usize,
+        /// Length in beats.
+        beats: Option<f32>,
+        /// File or error.
+        result: Result<PathBuf, String>,
+    },
+    /// Peaks of a file for the slot editor.
+    EditorWave {
+        /// Slot.
+        slot: usize,
+        /// Column peaks.
+        peaks: Arc<Vec<f32>>,
+        /// Decoded file (interleaved stereo) for "Normalise".
+        samples: Arc<Vec<f32>>,
+        /// Its sample rate.
+        sample_rate: u32,
+    },
+    /// A sample is decoded for the headphone preview.
+    PreviewReady(Arc<core_audio::sampler::SampleBuffer>, PathBuf),
+    /// The sample folders were scanned.
+    SamplesScanned(Vec<(PathBuf, crate::samples::SampleMeta)>),
+    /// Something changed in a sample folder.
+    SamplesChanged,
     /// A sampler slot could not be loaded.
     SampleFailed {
         /// Slot.

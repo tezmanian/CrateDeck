@@ -64,6 +64,8 @@ pub struct AppConfig {
     pub sampler_bank: String,
     /// Show the sampler bar above the library.
     pub sampler_bar: bool,
+    /// Extra sample folders (the default `<data>/samples` is always used).
+    pub sample_folders: Vec<PathBuf>,
     /// Run the built-in MCP server (localhost only).
     pub mcp_enabled: bool,
     /// TCP port of the MCP server.
@@ -108,6 +110,7 @@ impl Default for AppConfig {
             key_sync_target: analysis::KeySyncTarget::Harmonic,
             sampler_bank: "Default".into(),
             sampler_bar: false,
+            sample_folders: Vec::new(),
             timecode: Default::default(),
             mcp_port: crate::mcp::DEFAULT_PORT,
         }

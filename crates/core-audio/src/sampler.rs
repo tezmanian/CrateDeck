@@ -114,6 +114,8 @@ pub struct Sampler {
     sr: f64,
     slots: Vec<Slot>,
     voices: Vec<Voice>,
+    preview: Option<Arc<SampleBuffer>>,
+    preview_pos: usize,
     /// Mixed output of one slot (scratch, one block).
     scratch: Vec<[f32; 2]>,
 }
@@ -140,7 +142,36 @@ impl Sampler {
                 })
                 .collect(),
             scratch: vec![[0.0; 2]; MAX_BLOCK],
+            preview: None,
+            preview_pos: 0,
         }
+    }
+
+    /// Start (or with `None` stop) the headphone preview. Returns the old
+    /// buffer to be freed elsewhere.
+    pub fn set_preview(&mut self, buf: Option<Arc<SampleBuffer>>) -> Option<Arc<SampleBuffer>> {
+        self.preview_pos = 0;
+        std::mem::replace(&mut self.preview, buf)
+    }
+
+    /// Add the preview to `out` (the cue bus). Returns a finished buffer to
+    /// be freed elsewhere.
+    pub fn render_preview(&mut self, out: &mut [[f32; 2]]) -> Option<Arc<SampleBuffer>> {
+        let b = self.preview.as_ref()?;
+        let n = b.frames();
+        for o in out.iter_mut() {
+            if self.preview_pos >= n {
+                break;
+            }
+            let f = b.frame(self.preview_pos);
+            o[0] += f[0];
+            o[1] += f[1];
+            self.preview_pos += 1;
+        }
+        if self.preview_pos >= n {
+            return self.preview.take();
+        }
+        None
     }
 
     /// Put a sample in a slot (`None` empties it). Returns the old buffer,
@@ -409,6 +440,7 @@ impl Sampler {
 
     /// Publish slot states for the GUI.
     pub fn publish(&self, st: &SamplerStatus) {
+        st.preview_playing.set(self.preview.is_some());
         for (s, out) in self.slots.iter().zip(&st.slots) {
             out.loaded.set(s.buffer.is_some());
             out.playing.set(s.playing);

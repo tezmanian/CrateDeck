@@ -57,7 +57,7 @@ pub fn cached_separator(track: &Track) -> Option<String> {
     read_meta(track).map(|m| m.separator)
 }
 
-fn write_flac(path: &Path, samples: &[i16], sample_rate: u32) -> Result<(), String> {
+pub(crate) fn write_flac(path: &Path, samples: &[i16], sample_rate: u32) -> Result<(), String> {
     let data: Vec<i32> = samples.iter().map(|&s| s as i32).collect();
     let src = flacenc::source::MemSource::from_samples(&data, 2, 16, sample_rate as usize);
     let cfg = flacenc::config::Encoder::default()

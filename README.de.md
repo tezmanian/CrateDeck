@@ -218,6 +218,23 @@ Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.des
   MIDI/Tastatur: „Sampler 1–16“ (Note an = auslösen, Note aus = Gate loslassen), alle
   stoppen, Seite umschalten, Lautstärke und Filter; MCP: `sampler_status`,
   `sampler_trigger`, `sampler_stop`, `sampler_load` (nur Bibliotheks-Tracks).
+* **Sampler-Banken, Samples, Aufnahme:** *Banken verwalten …* (Bank-Menü oder
+  *Einstellungen → Sampler*) listet alle Banken mit belegten Slots: Neu, Umbenennen,
+  Duplizieren, Löschen (nur die Bank-Datei, nie Audiodateien; eine Bank bleibt immer),
+  Export als ZIP mit Kopien der Audiodateien und Import (Audio landet im Sample-Ordner).
+  Ein Pad auf ein anderes ziehen tauscht beide, mit Strg/Cmd wird kopiert; Rechtsklick
+  → *In Bank kopieren …*, *Bearbeiten …* (Start/Ende in der Waveform, Fade-in/-out,
+  Verstärkung und *Normalisieren*, Beats – die Datei bleibt unverändert) und *Datei
+  suchen …* für verschobene Dateien (korrigiert alle Banken). In der Seitenleiste der
+  Bibliothek gibt es **Samples**: alle Audiodateien der Sample-Ordner (Standard
+  `<Daten>/CrateDeck/samples`, weitere unter *Einstellungen → Sampler*, werden
+  überwacht) mit Dauer, Beats/BPM, Kategorie und Verwendung in Banken; ▶ hört im
+  Kopfhörer vor, eine Zeile lässt sich auf ein Pad ziehen. **REC** in der Sampler-Zeile
+  nimmt ein Sample auf (Rechtsklick: Quelle Master / Deck A/B / Audio-Eingang – nicht
+  während Timecode ihn nutzt –, Länge 1–16 Beats im Master-Tempo oder frei, Ziel-Slot);
+  mit QUANT beginnt sie auf dem nächsten Beat und endet exakt nach den Beats. Aufnahmen
+  werden als FLAC gespeichert, z. B. `Rec 2026-12-04 15-42 126bpm 8beats.flac`, und
+  liegen als Sync-Loop auf dem Slot.
 * **Effekt nur auf einzelne Stems:** Rechtsklick auf die A/B-Taste einer FX-Einheit
   und Stems ankreuzen, z. B. Echo nur auf den Vocals (die Taste zeigt dann `AV`). Der
   Effekt bekommt den Stem vor der Summierung, ein Echo klingt nach dem Stummschalten aus.

@@ -230,6 +230,10 @@ pub struct CrateDeckApp {
     pub egui_ctx: egui::Context,
     /// Sampler bank and pad state.
     pub sampler: crate::sampler::SamplerUi,
+    /// Sample folders and list.
+    pub samples: crate::samples::SamplesUi,
+    /// Sample recorder.
+    pub capture: crate::sample_rec::CaptureUi,
 }
 
 impl CrateDeckApp {
@@ -326,6 +330,11 @@ impl CrateDeckApp {
             stem_batch,
             egui_ctx: cc.egui_ctx.clone(),
             sampler: crate::sampler::SamplerUi::new(crate::sampler::Bank::default()),
+            samples: Default::default(),
+            capture: crate::sample_rec::CaptureUi {
+                beats: 4.0,
+                ..Default::default()
+            },
             model_downloads: Default::default(),
         };
         app.apply_mixer_settings();
@@ -361,6 +370,8 @@ impl CrateDeckApp {
                 app.sampler = crate::sampler::SamplerUi::new(bank);
                 app.sampler_reload_all(&cc.egui_ctx);
             }
+            app.samples.index = crate::samples::SampleIndex::load();
+            app.samples_restart();
         }
         app
     }
@@ -784,6 +795,30 @@ impl CrateDeckApp {
                 WorkerMsg::SampleFailed { slot, gen, error } => {
                     self.sampler_loaded(slot, gen, Err(error))
                 }
+                WorkerMsg::SamplesScanned(found) => self.samples_scanned(found),
+                WorkerMsg::SamplesChanged => self.samples_rescan(),
+                WorkerMsg::PreviewReady(buf, path) => {
+                    if self.samples.preview.as_deref() == Some(path.as_path()) {
+                        self.engine.send(Command::SamplerPreview(Some(buf)));
+                    }
+                }
+                WorkerMsg::EditorWave {
+                    slot,
+                    peaks,
+                    samples,
+                    sample_rate,
+                } => {
+                    if let Some(ed) = self.sampler.editor.as_mut().filter(|e| e.slot == slot) {
+                        ed.duration = samples.len() as f64 / 2.0 / sample_rate.max(1) as f64;
+                        ed.wave = Some(peaks);
+                        ed.samples = Some((samples, sample_rate));
+                    }
+                }
+                WorkerMsg::SampleRecorded {
+                    slot,
+                    beats,
+                    result,
+                } => self.sample_recorded(slot, beats, result),
                 WorkerMsg::NewFiles(files) => {
                     let new: Vec<PathBuf> = files
                         .into_iter()
@@ -834,6 +869,7 @@ impl CrateDeckApp {
                 }
             }
             Action::SamplerPage => self.sampler.page = 1 - self.sampler.page.min(1),
+            Action::SampleRecord => self.sample_rec_toggle(),
             Action::FocusSearch => self.browser.focus_search = true,
             Action::ToggleRecord => self.toggle_recording(),
             _ => {}
@@ -1399,6 +1435,54 @@ impl CrateDeckApp {
             self.engine.send(Command::SamplerTrigger(2));
             self.decks[1].pad_mode = crate::ui::deck::PadMode::Sampler;
             self.cfg.sampler_bar = true;
+            let mode = std::env::var("CRATEDECK_SHOT_SAMPLER").unwrap_or_default();
+            if mode == "2" {
+                // Bank manager + sample list with example rows.
+                self.sampler.banks_open = true;
+                self.samples.show = true;
+                let rows = [
+                    ("Air Horn", 1.8, Some(2.0), Some(128.0), "Horn", 3),
+                    ("Drum Loop 4 beats", 1.9, Some(4.0), Some(126.0), "Loop", 1),
+                    ("Vocal Hey", 0.6, None, None, "Vocal", 0),
+                    (
+                        "Rec 2026-12-04 15-42 126bpm 8beats",
+                        3.8,
+                        Some(8.0),
+                        Some(126.0),
+                        "Loop",
+                        1,
+                    ),
+                ];
+                self.samples.list = rows
+                    .iter()
+                    .map(|(n, d, b, bpm, c, u)| crate::samples::SampleInfo {
+                        path: PathBuf::from(format!("{n}.wav")),
+                        name: n.to_string(),
+                        meta: crate::samples::SampleMeta {
+                            category: c.to_string(),
+                            duration: *d,
+                            beats: *b,
+                            bpm: *bpm,
+                            size: 0,
+                        },
+                        used_in: *u,
+                    })
+                    .collect();
+            } else if mode == "3" {
+                // Slot editor with a synthetic waveform.
+                let peaks: Vec<f32> = (0..800)
+                    .map(|i| ((i as f32 * 0.09).sin().abs() * (1.0 - i as f32 / 900.0)).max(0.05))
+                    .collect();
+                self.sampler.bank.slots[2].start_sec = Some(0.25);
+                self.sampler.bank.slots[2].end_sec = Some(2.4);
+                self.sampler.bank.slots[2].fade_out_ms = 40.0;
+                self.sampler.editor = Some(crate::sampler::EditorState {
+                    slot: 2,
+                    wave: Some(Arc::new(peaks)),
+                    duration: 3.0,
+                    samples: None,
+                });
+            }
         }
         // CRATEDECK_SHOT_SETTINGS=<tab> opens the settings window (UI checks).
         if let Some(tab) = std::env::var("CRATEDECK_SHOT_SETTINGS")
@@ -1681,7 +1765,7 @@ fn save_png(path: &std::path::Path, img: &egui::ColorImage) -> Result<(), String
 }
 
 /// `YYYY-MM-DD HH-MM-SS` in UTC without pulling in a date crate.
-fn chrono_like_stamp() -> String {
+pub(crate) fn chrono_like_stamp() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -1719,6 +1803,7 @@ impl eframe::App for CrateDeckApp {
         self.handle_dropped_files(ctx);
         self.handle_keys(ctx);
         self.update_meters();
+        self.sample_rec_poll();
         self.update_display_positions(dt);
         self.persist_cues_and_history(dt);
         self.refresh_view();

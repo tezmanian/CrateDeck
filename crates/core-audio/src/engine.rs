@@ -41,6 +41,7 @@ pub struct EngineCore {
     leader: Option<usize>,
     sampler: Sampler,
     sampler_buf: Vec<[f32; 2]>,
+    capture: crate::capture::Capture,
     sampler_vol: Smoother,
     sampler_pfl: Smoother,
     sampler_filter: SweepFilter,
@@ -78,6 +79,7 @@ impl EngineCore {
                 .collect(),
             leader: None,
             sampler: Sampler::new(sample_rate),
+            capture: crate::capture::Capture::default(),
             sampler_buf: vec![[0.0; 2]; MAX_BLOCK],
             sampler_vol: Smoother::new(0.8, 8.0, srf),
             sampler_pfl: Smoother::new(0.0, 8.0, srf),
@@ -88,6 +90,11 @@ impl EngineCore {
             cue_mix: Smoother::new(0.0, 10.0, srf),
             cue_vol: Smoother::new(0.8, 10.0, srf),
         }
+    }
+
+    /// Attach the ring buffer for sample recordings (outside the audio thread).
+    pub fn set_capture(&mut self, tx: Producer<f32>) {
+        self.capture.set_output(tx);
     }
 
     /// Sample rate the engine runs at.
@@ -254,6 +261,16 @@ impl EngineCore {
             }
             Command::SamplerStop(k) => self.sampler.stop(k),
             Command::SamplerStopAll => self.sampler.stop_all(),
+            Command::SamplerPreview(buf) => {
+                if let Some(old) = self.sampler.set_preview(buf) {
+                    self.discard_any(Garbage::Sample(old));
+                }
+            }
+            Command::SampleCaptureStart { source, beats } => {
+                self.capture.start(source, beats, q);
+                self.shared.sampler_status.rec_overflow.set(false);
+            }
+            Command::SampleCaptureStop => self.capture.stop(&self.shared.sampler_status),
             Command::SetBeatgrid {
                 deck,
                 track_id,
@@ -547,6 +564,23 @@ impl EngineCore {
         }
         sh.master.peak[0].fetch_max(ml);
         sh.master.peak[1].fetch_max(mr);
+        // Sample recording: master (after the master volume) or a deck
+        // (after EQ and FX, before fader and crossfader).
+        {
+            let src = self.capture.source();
+            let block = if src >= crate::capture::source::DECK0
+                && ((src - crate::capture::source::DECK0) as usize) < NUM_DECKS
+            {
+                &self.deck_buf[(src - crate::capture::source::DECK0) as usize][..n]
+            } else {
+                &self.master_buf[..n]
+            };
+            self.capture.process(block, clock, &sh.sampler_status);
+        }
+        // Sample preview: headphones only (sampler PFL path).
+        if let Some(done) = self.sampler.render_preview(&mut self.cue_buf[..n]) {
+            self.discard_any(Garbage::Sample(done));
+        }
         // Headphone bus: blend cue and master.
         let cm = mixer.cue_mix.get();
         let cv = mixer.cue_volume.get();

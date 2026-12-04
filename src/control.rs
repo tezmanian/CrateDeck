@@ -220,7 +220,7 @@ impl Ctl {
                 }
                 true
             }
-            Action::SamplerPage => false,
+            Action::SamplerPage | Action::SampleRecord => false,
             Action::LibUp | Action::LibDown | Action::FocusSearch | Action::ToggleRecord => false,
         }
     }

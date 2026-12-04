@@ -13,16 +13,19 @@ use crate::config;
 use crate::control::continuous_targets;
 use crate::shortcuts::{default_shortcuts, Action};
 
-const TABS: [&str; 8] = [
+const TABS: [&str; 9] = [
     "Audio",
     "Timecode",
     "MIDI",
     "Tastatur",
     "Bibliothek",
     "Aufnahme",
+    "Sampler",
     "MCP",
     "Komponenten",
 ];
+/// Index of the sampler tab.
+pub const SAMPLER_TAB: usize = 6;
 const BUFFER_SIZES: [u32; 7] = [64, 128, 256, 512, 1024, 2048, 4096];
 
 /// Show the settings window if open.
@@ -55,7 +58,8 @@ pub fn settings_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
                 3 => keys_tab(app, ui),
                 4 => library_tab(app, ui, ctx),
                 5 => record_tab(app, ui),
-                6 => mcp_tab(app, ui, ctx),
+                6 => super::sampler_extra::sampler_settings(app, ui),
+                7 => mcp_tab(app, ui, ctx),
                 _ => super::components_tab::components_tab(app, ui),
             });
         });

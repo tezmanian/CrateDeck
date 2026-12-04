@@ -85,6 +85,12 @@ pub struct SlotDef {
     pub volume: f32,
     /// Pad colour 0xRRGGBB.
     pub color: u32,
+    /// Fade-in at the start in milliseconds (slot editor).
+    pub fade_in_ms: f32,
+    /// Fade-out at the end in milliseconds.
+    pub fade_out_ms: f32,
+    /// Gain in dB applied when loading (the file is not changed).
+    pub gain_db: f32,
 }
 
 impl Default for SlotDef {
@@ -99,6 +105,9 @@ impl Default for SlotDef {
             beats: 4.0,
             volume: 1.0,
             color: 0x26_A69A,
+            fade_in_ms: 0.0,
+            fade_out_ms: 0.0,
+            gain_db: 0.0,
         }
     }
 }
@@ -160,6 +169,20 @@ impl Bank {
             b.name = name.to_string();
         }
         Ok(b)
+    }
+
+    /// Swap two slots.
+    pub fn swap_slots(&mut self, a: usize, b: usize) {
+        if a < self.slots.len() && b < self.slots.len() {
+            self.slots.swap(a, b);
+        }
+    }
+
+    /// Copy slot `from` onto slot `to`.
+    pub fn copy_slot(&mut self, from: usize, to: usize) {
+        if from < self.slots.len() && to < self.slots.len() {
+            self.slots[to] = self.slots[from].clone();
+        }
     }
 
     /// Names of all banks in `dir`, sorted.
@@ -266,6 +289,13 @@ fn load_sample(def: &SlotDef, sr: u32) -> Result<(SampleBuffer, Option<f32>), St
         let i1 = ((b * sr as f64) as usize).clamp(i0, frames);
         samples = samples[i0 * 2..i1 * 2].to_vec();
     }
+    shape(
+        &mut samples,
+        sr,
+        def.gain_db,
+        def.fade_in_ms,
+        def.fade_out_ms,
+    );
     let secs = samples.len() as f64 / 2.0 / sr as f64;
     if secs > MAX_SAMPLE_SECONDS {
         return Err(tf!(
@@ -313,6 +343,14 @@ pub struct SamplerUi {
     pub fresh: Vec<bool>,
     /// New bank name being typed.
     pub new_bank: Option<String>,
+    /// The bank manager window is open.
+    pub banks_open: bool,
+    /// Bank being renamed (old name, text).
+    pub rename_bank: Option<(String, String)>,
+    /// Bank waiting for delete confirmation.
+    pub confirm_delete: Option<String>,
+    /// Slot editor.
+    pub editor: Option<EditorState>,
     /// Screen areas of the pads drawn in the last frame (file drops).
     pub pad_rects: Vec<(usize, eframe::egui::Rect)>,
 }
@@ -329,6 +367,10 @@ impl SamplerUi {
             held: vec![false; SAMPLER_SLOTS],
             fresh: vec![false; SAMPLER_SLOTS],
             new_bank: None,
+            banks_open: false,
+            rename_bank: None,
+            confirm_delete: None,
+            editor: None,
             pad_rects: Vec::new(),
         }
     }
@@ -577,6 +619,9 @@ mod tests {
             beats: 4.0,
             volume: 0.9,
             color: 0x43_A047,
+            fade_in_ms: 5.0,
+            fade_out_ms: 50.0,
+            gain_db: -3.0,
         };
         b.save_in(&dir).unwrap();
         let back = Bank::load_from(&dir, "Hochzeit").unwrap();
@@ -609,6 +654,23 @@ mod tests {
     }
 
     #[test]
+    fn swap_and_copy_slots() {
+        let mut b = Bank::default();
+        b.slots[0].name = "Horn".into();
+        b.slots[3].name = "Clap".into();
+        b.swap_slots(0, 3);
+        assert_eq!(
+            (b.slots[0].name.as_str(), b.slots[3].name.as_str()),
+            ("Clap", "Horn")
+        );
+        b.copy_slot(3, 7);
+        assert_eq!(b.slots[7].name, "Horn");
+        assert_eq!(b.slots[3].name, "Horn");
+        b.swap_slots(0, 99); // out of range: ignored
+        assert_eq!(b.slots[0].name, "Clap");
+    }
+
+    #[test]
     fn beats_from_names_and_tempo() {
         assert_eq!(beats_from_name("Drum Loop 4 beats"), Some(4.0));
         assert_eq!(beats_from_name("perc_2bar_126"), Some(8.0));
@@ -618,5 +680,188 @@ mod tests {
         // 2 s at 120 BPM = 4 beats.
         assert_eq!(beats_from_tempo(2.0, 120.0), Some(4.0));
         assert_eq!(beats_from_tempo(1.37, 120.0), None);
+    }
+}
+
+/// Gain and linear fades applied to a decoded sample (in memory only).
+pub fn shape(samples: &mut [f32], sr: u32, gain_db: f32, fade_in_ms: f32, fade_out_ms: f32) {
+    let frames = samples.len() / 2;
+    let g = 10f32.powf(gain_db / 20.0);
+    let fi = ((fade_in_ms.max(0.0) / 1000.0 * sr as f32) as usize).min(frames);
+    let fo = ((fade_out_ms.max(0.0) / 1000.0 * sr as f32) as usize).min(frames);
+    for i in 0..frames {
+        let mut w = g;
+        if i < fi {
+            w *= i as f32 / fi as f32;
+        }
+        let from_end = frames - 1 - i;
+        if from_end < fo {
+            w *= from_end as f32 / fo as f32;
+        }
+        samples[2 * i] *= w;
+        samples[2 * i + 1] *= w;
+    }
+}
+
+/// Peak (0..1) of interleaved samples, for "Normalise".
+pub fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0f32, |m, v| m.max(v.abs()))
+}
+
+#[cfg(test)]
+mod editor_tests {
+    use super::*;
+
+    fn write_wav(path: &std::path::Path, frames: usize, sr: u32) {
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: sr,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(path, spec).unwrap();
+        for i in 0..frames {
+            let v = ((i as f32 * 0.05).sin() * 0.5 * 32_767.0) as i16;
+            w.write_sample(v).unwrap();
+            w.write_sample(v).unwrap();
+        }
+        w.finalize().unwrap();
+    }
+
+    #[test]
+    fn region_fades_and_gain_apply_without_touching_the_file() {
+        let sr = 48_000;
+        let dir = std::env::temp_dir().join(format!("cratedeck_editor_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("tone.wav");
+        write_wav(&path, sr as usize * 2, sr);
+        let before = std::fs::read(&path).unwrap();
+        let def = SlotDef {
+            path: Some(path.clone()),
+            start_sec: Some(0.5),
+            end_sec: Some(1.5),
+            fade_in_ms: 10.0,
+            fade_out_ms: 20.0,
+            gain_db: -6.0,
+            ..Default::default()
+        };
+        let (buf, _) = load_sample(&def, sr).unwrap();
+        // Region: exactly 1 s.
+        assert_eq!(buf.frames(), sr as usize);
+        // Fade-in: starts at silence, the first 10 ms stay below full level.
+        assert_eq!(buf.samples[0], 0.0);
+        let first = peak(&buf.samples[..2 * 240]);
+        let mid = peak(&buf.samples[2 * 10_000..2 * 20_000]);
+        assert!(first < mid * 0.6, "fade-in {first} vs {mid}");
+        // Gain −6 dB: 0.5 → ≈ 0.25.
+        assert!((mid - 0.25).abs() < 0.02, "gain {mid}");
+        // Fade-out ends in silence.
+        assert!(buf.samples[buf.samples.len() - 1].abs() < 1e-3);
+        // The original file is untouched.
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Slot editor window state.
+#[derive(Debug, Clone)]
+pub struct EditorState {
+    /// Slot being edited.
+    pub slot: usize,
+    /// Peaks (0..1) of the whole file, one per column.
+    pub wave: Option<Arc<Vec<f32>>>,
+    /// Length of the whole file in seconds.
+    pub duration: f64,
+    /// Decoded file and its rate (for "Normalise").
+    pub samples: Option<(Arc<Vec<f32>>, u32)>,
+}
+
+/// Background job: peaks of a file for the slot editor.
+pub fn spawn_editor_wave(
+    slot: usize,
+    path: PathBuf,
+    tx: crossbeam_channel::Sender<WorkerMsg>,
+    ctx: eframe::egui::Context,
+) {
+    let _ = std::thread::Builder::new()
+        .name("cratedeck-sample-wave".into())
+        .spawn(move || {
+            if let Ok((samples, sr)) = core_audio::track::decode_native(&path, None) {
+                let frames = samples.len() / 2;
+                let cols = 800usize;
+                let per = (frames / cols).max(1);
+                let peaks: Vec<f32> = (0..cols)
+                    .map(|c| {
+                        let a = (c * per).min(frames);
+                        let b = ((c + 1) * per).min(frames);
+                        samples[a * 2..b * 2]
+                            .iter()
+                            .fold(0.0f32, |m, v| m.max(v.abs()))
+                    })
+                    .collect();
+                let _ = tx.send(WorkerMsg::EditorWave {
+                    slot,
+                    peaks: Arc::new(peaks),
+                    samples: Arc::new(samples),
+                    sample_rate: sr,
+                });
+                ctx.request_repaint();
+            }
+        });
+}
+
+/// Background job: decode a file for the headphone preview.
+pub fn spawn_preview(
+    path: PathBuf,
+    sample_rate: u32,
+    tx: crossbeam_channel::Sender<WorkerMsg>,
+    ctx: eframe::egui::Context,
+) {
+    let _ = std::thread::Builder::new()
+        .name("cratedeck-sample-preview".into())
+        .spawn(move || {
+            if let Ok(t) = core_audio::track::load_track(0, &path, sample_rate, None) {
+                let max = (MAX_SAMPLE_SECONDS * sample_rate as f64) as usize * 2;
+                let mut samples = t.samples;
+                samples.truncate(max);
+                let _ = tx.send(WorkerMsg::PreviewReady(
+                    Arc::new(SampleBuffer { id: 0, samples }),
+                    path,
+                ));
+                ctx.request_repaint();
+            }
+        });
+}
+
+impl CrateDeckApp {
+    /// Open the slot editor.
+    pub fn sampler_edit(&mut self, slot: usize) {
+        self.sampler.editor = Some(EditorState {
+            slot,
+            wave: None,
+            duration: 0.0,
+            samples: None,
+        });
+        if let Some(p) = self.sampler.bank.slots[slot].path.clone() {
+            spawn_editor_wave(slot, p, self.tx.clone(), self.egui_ctx.clone());
+        }
+    }
+
+    /// Preview a file on the headphones (toggle).
+    pub fn sample_preview(&mut self, path: &Path) {
+        if self.samples.preview.as_deref() == Some(path)
+            && self.engine.shared.sampler_status.preview_playing.get()
+        {
+            self.engine.send(Command::SamplerPreview(None));
+            self.samples.preview = None;
+            return;
+        }
+        self.samples.preview = Some(path.to_path_buf());
+        spawn_preview(
+            path.to_path_buf(),
+            self.engine.sample_rate(),
+            self.tx.clone(),
+            self.egui_ctx.clone(),
+        );
     }
 }

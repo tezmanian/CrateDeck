@@ -616,6 +616,141 @@ fn promote_rt(buffer_frames: u32, sample_rate: u32) -> bool {
     }
 }
 
+/// A running audio-input stream that records a sample (dropping it stops).
+pub struct CaptureInput {
+    #[allow(dead_code)]
+    stream: cpal::Stream,
+    /// Recorded frames (interleaved stereo) for the GUI side.
+    pub rx: rtrb::Consumer<f32>,
+    /// Input sample rate.
+    pub sample_rate: u32,
+}
+
+/// Open the audio input (device from the timecode settings, first two
+/// channels) and record into a ring buffer: after `delay_secs`, for
+/// `length_secs` (or until stopped). Status goes to
+/// [`crate::params::SamplerStatus`].
+pub fn start_capture_input(
+    cfg: &crate::timecode::TimecodeConfig,
+    shared: Arc<Shared>,
+    length_secs: Option<f64>,
+    delay_secs: f64,
+) -> Result<CaptureInput, String> {
+    let host = find_host(cfg.host.as_deref());
+    let device = match &cfg.device {
+        Some(n) => host
+            .input_devices()
+            .ok()
+            .and_then(|mut it| it.find(|d| d.name().map(|x| &x == n).unwrap_or(false))),
+        None => host.default_input_device(),
+    }
+    .ok_or_else(|| "Kein Audio-Eingang gefunden".to_string())?;
+    let default = device
+        .default_input_config()
+        .map_err(|e| format!("Eingang liefert keine Konfiguration: {e}"))?;
+    let rate = default.sample_rate().0;
+    let channels = default.channels().max(1);
+    let stream_cfg = cpal::StreamConfig {
+        channels,
+        sample_rate: cpal::SampleRate(rate),
+        buffer_size: cpal::BufferSize::Default,
+    };
+    // Allocated here, never in the callback.
+    let (tx, rx) =
+        rtrb::RingBuffer::<f32>::new(rate as usize * 2 * crate::capture::CAPTURE_SECONDS);
+    let delay = (delay_secs.max(0.0) * rate as f64).round() as u64;
+    let target = length_secs.map(|s| (s * rate as f64).round() as u64);
+    let st = &shared.sampler_status;
+    st.rec_target.set(target.unwrap_or(0));
+    st.rec_frames.set(0);
+    st.rec_overflow.set(false);
+    st.rec_state.set(if delay > 0 {
+        crate::capture::state::WAITING
+    } else {
+        crate::capture::state::RECORDING
+    });
+    let stream = match default.sample_format() {
+        cpal::SampleFormat::F32 => {
+            build_capture::<f32>(&device, &stream_cfg, tx, shared.clone(), delay, target)
+        }
+        cpal::SampleFormat::I16 => {
+            build_capture::<i16>(&device, &stream_cfg, tx, shared.clone(), delay, target)
+        }
+        cpal::SampleFormat::U16 => {
+            build_capture::<u16>(&device, &stream_cfg, tx, shared.clone(), delay, target)
+        }
+        cpal::SampleFormat::I32 => {
+            build_capture::<i32>(&device, &stream_cfg, tx, shared.clone(), delay, target)
+        }
+        other => Err(format!("Sampleformat {other:?} wird nicht unterstützt")),
+    }?;
+    stream.play().map_err(|e| e.to_string())?;
+    Ok(CaptureInput {
+        stream,
+        rx,
+        sample_rate: rate,
+    })
+}
+
+fn build_capture<T>(
+    device: &cpal::Device,
+    cfg: &cpal::StreamConfig,
+    mut tx: rtrb::Producer<f32>,
+    shared: Arc<Shared>,
+    mut delay: u64,
+    mut left: Option<u64>,
+) -> Result<cpal::Stream, String>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    use crate::capture::state;
+    let ch = cfg.channels as usize;
+    let mut recorded = 0u64;
+    let mut done = false;
+    let data_cb = move |data: &[T], _: &cpal::InputCallbackInfo| {
+        // Real-time: no allocation, no locks – copy into the ring buffer.
+        if done {
+            return;
+        }
+        let st = &shared.sampler_status;
+        for frame in data.chunks_exact(ch.max(1)) {
+            if delay > 0 {
+                delay -= 1;
+                continue;
+            }
+            if left == Some(0) || tx.slots() < 2 {
+                done = true;
+                break;
+            }
+            let l = <f32 as FromSample<T>>::from_sample_(frame[0]);
+            let r = if ch > 1 {
+                <f32 as FromSample<T>>::from_sample_(frame[1])
+            } else {
+                l
+            };
+            let _ = tx.push(l);
+            let _ = tx.push(r);
+            recorded += 1;
+            if let Some(x) = left.as_mut() {
+                *x -= 1;
+            }
+        }
+        st.rec_frames.set(recorded);
+        if done || left == Some(0) {
+            done = true;
+            st.rec_state.set(state::IDLE);
+            st.rec_seq.set(st.rec_seq.get().wrapping_add(1));
+        } else if delay == 0 {
+            st.rec_state.set(state::RECORDING);
+        }
+    };
+    let err_cb = |e: cpal::StreamError| tracing::error!("Sample-Eingang: {e}");
+    device
+        .build_input_stream(cfg, data_cb, err_cb, None)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod rt_tests {
     #[test]

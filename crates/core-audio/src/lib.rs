@@ -20,6 +20,7 @@
 //! to the engine as `Arc<TrackBuffer>`.
 
 pub mod atomic;
+pub mod capture;
 pub mod commands;
 pub mod deck;
 pub mod dsp;
@@ -52,7 +53,12 @@ pub const HOT_CUES: usize = 8;
 pub const NUM_FX_UNITS: usize = 2;
 
 /// Queues created together with a new engine core (GUI side).
-type PendingQueues = (Consumer<track::Garbage>, Consumer<f32>, Producer<Command>);
+type PendingQueues = (
+    Consumer<track::Garbage>,
+    Consumer<f32>,
+    Producer<Command>,
+    Consumer<f32>,
+);
 
 const COMMAND_QUEUE: usize = 1024;
 const GARBAGE_QUEUE: usize = 64;
@@ -94,6 +100,8 @@ pub struct Engine {
     seen_dropped: u64,
     timecode: Option<output::TimecodeInput>,
     rt_logged: bool,
+    capture_rx: Option<Consumer<f32>>,
+    input_capture: Option<output::CaptureInput>,
 }
 
 impl Engine {
@@ -120,6 +128,8 @@ impl Engine {
             seen_dropped: 0,
             timecode: None,
             rt_logged: false,
+            capture_rx: None,
+            input_capture: None,
         };
         let _ = e.restart(cfg, silent);
         e
@@ -144,8 +154,12 @@ impl Engine {
             let (tx, rx) = RingBuffer::<Command>::new(COMMAND_QUEUE);
             let (gtx, grx) = RingBuffer::<track::Garbage>::new(GARBAGE_QUEUE);
             let (rtx, rrx) = RingBuffer::<f32>::new(RECORD_QUEUE);
-            pending.push((grx, rrx, tx));
-            EngineCore::new(shared.clone(), sr, rx, gtx, Some(rtx))
+            // Sample recordings: 60 s at the engine rate, allocated here.
+            let (ctx_, crx) = RingBuffer::<f32>::new(sr as usize * 2 * capture::CAPTURE_SECONDS);
+            pending.push((grx, rrx, tx, crx));
+            let mut core = EngineCore::new(shared.clone(), sr, rx, gtx, Some(rtx));
+            core.set_capture(ctx_);
+            core
         };
         let result = if silent {
             Err("stumm".to_string())
@@ -173,8 +187,9 @@ impl Engine {
             }
         };
         // The last created core is the one that is running.
-        if let Some((grx, rrx, tx)) = pending.pop() {
+        if let Some((grx, rrx, tx, crx)) = pending.pop() {
             self.garbage = Some(grx);
+            self.capture_rx = Some(crx);
             self.recorder.set_source(rrx);
             if let Ok(mut p) = self.controller.tx.lock() {
                 *p = tx;
@@ -200,6 +215,57 @@ impl Engine {
         let input = output::start_timecode(cfg, self.shared.clone(), self.sample_rate())?;
         self.timecode = Some(input);
         Ok(())
+    }
+
+    /// Move recorded sample frames (interleaved stereo) into `out`; returns
+    /// the sample rate they were recorded at. Call often while recording.
+    pub fn drain_capture(&mut self, out: &mut Vec<f32>) -> u32 {
+        if let Some(ic) = self.input_capture.as_mut() {
+            while let Ok(v) = ic.rx.pop() {
+                out.push(v);
+            }
+            return ic.sample_rate;
+        }
+        if let Some(rx) = self.capture_rx.as_mut() {
+            while let Ok(v) = rx.pop() {
+                out.push(v);
+            }
+        }
+        self.sample_rate()
+    }
+
+    /// Record a sample from the audio input (not while timecode uses it).
+    /// `frames` = exact length at the input rate (`None` = until stopped),
+    /// `delay_secs` = wait before recording (quantized start).
+    pub fn start_input_capture(
+        &mut self,
+        cfg: &timecode::TimecodeConfig,
+        beats_secs: Option<f64>,
+        delay_secs: f64,
+    ) -> Result<u32, String> {
+        if self.timecode.is_some() {
+            return Err("timecode".into());
+        }
+        let ic = output::start_capture_input(cfg, self.shared.clone(), beats_secs, delay_secs)?;
+        let sr = ic.sample_rate;
+        self.input_capture = Some(ic);
+        Ok(sr)
+    }
+
+    /// Stop (and close) the input recording stream.
+    pub fn stop_input_capture(&mut self) {
+        if self.input_capture.take().is_some() {
+            let st = &self.shared.sampler_status;
+            if st.rec_state.get() != capture::state::IDLE {
+                st.rec_state.set(capture::state::IDLE);
+                st.rec_seq.set(st.rec_seq.get().wrapping_add(1));
+            }
+        }
+    }
+
+    /// Is an input recording stream open?
+    pub fn input_capture_active(&self) -> bool {
+        self.input_capture.is_some()
     }
 
     /// The running timecode input, if any.

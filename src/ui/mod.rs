@@ -7,6 +7,7 @@ pub mod deck;
 pub mod logo;
 pub mod mixer;
 pub mod models_tab;
+pub mod sampler_extra;
 pub mod sampler_ui;
 pub mod settings;
 pub mod theme;
@@ -108,6 +109,8 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
         });
 
     settings::settings_window(app, ctx);
+    sampler_extra::banks_window(app, ctx);
+    sampler_extra::editor_window(app, ctx);
     about_window(app, ctx);
     drag_preview(app, ctx);
 }

@@ -520,4 +520,16 @@ pub struct SamplerStatus {
     pub slots: [SamplerSlotStatus; SAMPLER_SLOTS],
     /// Channel peak (L/R) since the GUI last read it.
     pub peak: [AtomicF32; 2],
+    /// Sample recording state ([`crate::capture::state`]).
+    pub rec_state: AtomicU32Cell,
+    /// Frames recorded so far.
+    pub rec_frames: AtomicU64Cell,
+    /// Target length in frames (0 = free).
+    pub rec_target: AtomicU64Cell,
+    /// Incremented whenever a recording ends.
+    pub rec_seq: AtomicU64Cell,
+    /// The 60 s buffer ran full.
+    pub rec_overflow: Flag,
+    /// A preview is playing (headphones only).
+    pub preview_playing: Flag,
 }

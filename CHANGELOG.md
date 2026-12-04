@@ -8,6 +8,22 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Sampler banks:** manager window (bank menu or Settings → Sampler) with new,
+  rename, duplicate, delete (with confirmation; at least one bank remains),
+  ZIP export with all used audio files and import; unreadable bank files are
+  listed instead of crashing. Drag a pad onto another pad to swap (Ctrl/Cmd
+  copies), right-click → “Copy to bank …”.
+- **Samples:** sample folders (default `<data>/samples`, more in the settings,
+  watched for changes), a “Samples” list in the library with duration,
+  beats/BPM, categories and use in banks, headphone preview, drag & drop onto
+  pads, relinking moved files in all banks, and a slot editor (start/end on the
+  waveform, fades, gain with normalise, beats) that never changes the file.
+- **Sample recording (loop recorder):** record from the master, a deck or the
+  audio input, 1–16 beats in the master tempo (quantized start, exact length)
+  or free; saved as FLAC in the sample folder and put on a slot as a synced
+  loop. “Take the loop from deck” can save the loop as its own file. MIDI/
+  keyboard action and MCP tools `sampler_banks`, `sampler_bank`,
+  `sampler_record`; the sample list is part of `sampler_status`.
 - **Sampler:** 16 slots in banks (2 pages of 8 pads) as a new pad mode in every
   deck and as an optional bar above the library. One-shot, gate and loop modes,
   loops synced to the master tempo with Signalsmith Stretch (up to 4 at once),

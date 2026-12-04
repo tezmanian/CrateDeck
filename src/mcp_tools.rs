@@ -105,6 +105,15 @@ pub fn definitions() -> Vec<Value> {
             json!({"slot": {"type": "integer", "minimum": 1, "maximum": 16}}), &["slot"]),
         tool("sampler_stop", "Sampler stoppen", "Stoppt einen Slot (slot 1–16) oder alle (ohne slot).",
             json!({"slot": {"type": "integer", "minimum": 1, "maximum": 16}}), &[]),
+        tool("sampler_banks", "Sampler-Banken", "Liste aller Sampler-Banken mit Anzahl belegter Slots und der aktiven Bank. (Umbenennen und Löschen nur in der App.)",
+            json!({}), &[]),
+        tool("sampler_bank", "Sampler-Bank wechseln", "Wechselt zur Bank mit diesem Namen (legt sie an, falls es sie nicht gibt).",
+            json!({"name": {"type": "string"}}), &["name"]),
+        tool("sampler_record", "Sample aufnehmen", "Startet eine Sample-Aufnahme: source master | deck_a | deck_b | input, beats 1/2/4/8/16 im Tempo des Sync-Masters (0 = frei, endet mit stop: true), slot 1–16 (sonst nächster freier). Mit QUANT beginnt sie auf dem nächsten Beat.",
+            json!({"source": {"type": "string", "enum": ["master", "deck_a", "deck_b", "input"]},
+                   "beats": {"type": "number", "enum": [0, 1, 2, 4, 8, 16]},
+                   "slot": {"type": "integer", "minimum": 1, "maximum": 16},
+                   "stop": {"type": "boolean"}}), &[]),
         tool("sampler_load", "Sample aus der Bibliothek laden", "Legt einen Track aus der Bibliothek (track_id aus search_library) auf einen Sampler-Slot (höchstens 60 s). Beliebige Dateipfade sind nicht erlaubt.",
             json!({"slot": {"type": "integer", "minimum": 1, "maximum": 16}, "track_id": {"type": "integer"}}), &["slot", "track_id"]),
         tool("recording", "Aufnahme", "Aufnahme des Master-Mix starten, stoppen oder Status abfragen.",
@@ -732,6 +741,53 @@ pub fn execute(
                 None => app.engine.send(Command::SamplerStopAll),
             };
             Ok(json!({"ok": true}))
+        }
+        "sampler_banks" => {
+            let list: Vec<Value> =
+                crate::sampler_banks::list_detailed(&crate::sampler::Bank::dir())
+                    .into_iter()
+                    .map(|b| {
+                        json!({"name": b.name, "used_slots": b.used, "readable": b.error.is_none(),
+                    "active": b.name == app.sampler.bank.name})
+                    })
+                    .collect();
+            Ok(json!({"active": app.sampler.bank.name, "banks": list}))
+        }
+        "sampler_bank" => {
+            let name = args
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .ok_or("name fehlt")?
+                .to_string();
+            let ctx = app.egui_ctx.clone();
+            app.sampler_switch_bank(&name, &ctx);
+            Ok(json!({"ok": true, "active": app.sampler.bank.name}))
+        }
+        "sampler_record" => {
+            if args.get("stop").and_then(Value::as_bool) == Some(true) {
+                app.sample_rec_stop();
+                return Ok(json!({"ok": true, "message": "Aufnahme gestoppt"}));
+            }
+            app.capture.source = match args
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or("master")
+            {
+                "master" => core_audio::capture::source::MASTER,
+                "deck_a" => core_audio::capture::source::DECK0,
+                "deck_b" => core_audio::capture::source::DECK0 + 1,
+                "input" => core_audio::capture::source::INPUT,
+                other => return Err(format!("Unbekannte Quelle: {other}")),
+            };
+            app.capture.beats = num(args, "beats").unwrap_or(4.0) as f32;
+            app.capture.slot = match args.get("slot") {
+                Some(_) => Some(sampler_slot(args)?),
+                None => None,
+            };
+            app.sample_rec_start()?;
+            Ok(json!({"ok": true, "message": "Aufnahme läuft bzw. wartet auf den nächsten Beat"}))
         }
         "sampler_load" => {
             let k = sampler_slot(args)?;

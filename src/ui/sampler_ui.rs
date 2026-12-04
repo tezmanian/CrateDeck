@@ -30,7 +30,7 @@ pub fn sampler_pad(app: &mut CrateDeckApp, ui: &mut egui::Ui, slot: usize, size:
         st.position.get(),
     );
     let def = app.sampler.bank.slots[slot].clone();
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     app.sampler.pad_rects.push((slot, rect));
     let color = rgb(def.color);
     let loading = app.sampler.loading[slot];
@@ -118,6 +118,34 @@ pub fn sampler_pad(app: &mut CrateDeckApp, ui: &mut egui::Ui, slot: usize, size:
     if waiting {
         ctx.request_repaint();
     }
+    // Drag the pad onto another pad: swap (Ctrl/Cmd: copy). Starting a
+    // drag stops the sound that the press started.
+    if resp.drag_started() && loaded {
+        resp.dnd_set_drag_payload(crate::sampler_banks::SlotDrag(slot));
+        app.engine.send(Command::SamplerStop(slot));
+    }
+    if let Some(from) = resp.dnd_release_payload::<crate::sampler_banks::SlotDrag>() {
+        let copy = ui.input(|i| i.modifiers.command);
+        app.sampler_slot_drop(from.0, slot, copy, &ctx);
+    }
+    // A sample from the sample list.
+    if let Some(s) = resp.dnd_release_payload::<super::sampler_extra::SampleDrop>() {
+        app.sampler_set_file(slot, s.0.clone(), None, None, &ctx);
+    }
+    if resp
+        .dnd_hover_payload::<crate::sampler_banks::SlotDrag>()
+        .is_some()
+        || resp
+            .dnd_hover_payload::<super::sampler_extra::SampleDrop>()
+            .is_some()
+    {
+        ui.painter().rect_stroke(
+            rect,
+            5.0,
+            Stroke::new(2.0_f32, theme::TEXT),
+            egui::StrokeKind::Outside,
+        );
+    }
     // Drag a library track onto the pad.
     if let Some(id) = resp.dnd_release_payload::<library::TrackId>() {
         if let Err(e) = app.sampler_set_track(slot, *id, &ctx) {
@@ -165,6 +193,20 @@ fn slot_menu(app: &mut CrateDeckApp, ui: &mut egui::Ui, slot: usize) {
         ui.close_menu();
         app.sampler_pick_file(slot, &ctx);
     }
+    if app.sampler.bank.slots[slot].path.is_some() && ui.button(tr("Bearbeiten …")).clicked() {
+        ui.close_menu();
+        app.sampler_edit(slot);
+    }
+    if let Some(p) = app.sampler.bank.slots[slot]
+        .path
+        .clone()
+        .filter(|p| !p.is_file())
+    {
+        if ui.button(tr("Datei suchen …")).clicked() {
+            ui.close_menu();
+            app.sampler_relink(&p, &ctx);
+        }
+    }
     for d in 0..core_audio::NUM_DECKS {
         let active = app.engine.shared.deck_status[d].loop_active.get();
         if ui
@@ -179,11 +221,20 @@ fn slot_menu(app: &mut CrateDeckApp, ui: &mut egui::Ui, slot: usize) {
             .clicked()
         {
             ui.close_menu();
-            if let Err(e) = app.sampler_from_deck(slot, d, &ctx) {
+            let r = if app.capture.deck_loop_as_file {
+                app.sampler_deck_loop_to_file(slot, d)
+            } else {
+                app.sampler_from_deck(slot, d, &ctx)
+            };
+            if let Err(e) = r {
                 app.set_status(e, true);
             }
         }
     }
+    ui.checkbox(
+        &mut app.capture.deck_loop_as_file,
+        tr("Loop als eigene Datei sichern (unabhängig vom Track)"),
+    );
     ui.separator();
     let mut changed = false;
     let def = &mut app.sampler.bank.slots[slot];
@@ -242,6 +293,18 @@ fn slot_menu(app: &mut CrateDeckApp, ui: &mut egui::Ui, slot: usize) {
         app.sampler_save();
     }
     ui.separator();
+    if app.sampler.bank.slots[slot].path.is_some() {
+        ui.menu_button(tr("In Bank kopieren …"), |ui| {
+            let active = app.sampler.bank.name.clone();
+            for b in crate::sampler::Bank::list_in(&crate::sampler::Bank::dir()) {
+                if b != active && ui.button(&b).clicked() {
+                    ui.close_menu();
+                    app.sampler_save();
+                    app.sampler_copy_to_bank(slot, &b);
+                }
+            }
+        });
+    }
     if ui.button(tr("Slot leeren")).clicked() {
         ui.close_menu();
         app.engine.send(Command::SamplerStop(slot));
@@ -256,7 +319,7 @@ pub fn sampler_row(app: &mut CrateDeckApp, ui: &mut egui::Ui, w: f32) {
         active,
         text_size: 11.0,
     };
-    let bw = (w - 9.0) / 4.0;
+    let bw = (w - 12.0) / 5.0;
     for (p, label) in [(0usize, "1–8"), (1, "9–16")] {
         if widgets::dj_button(ui, label, vec2(bw, 20.0), small(app.sampler.page == p))
             .on_hover_text(tr("Sampler-Seite"))
@@ -271,6 +334,7 @@ pub fn sampler_row(app: &mut CrateDeckApp, ui: &mut egui::Ui, w: f32) {
     {
         app.engine.send(Command::SamplerStopAll);
     }
+    super::sampler_extra::rec_button(app, ui, bw);
     bank_menu(app, ui, bw);
 }
 
@@ -282,6 +346,11 @@ pub fn bank_menu(app: &mut CrateDeckApp, ui: &mut egui::Ui, width: f32) {
         ui.set_max_width(width);
         ui.menu_button(RichText::new(format!("{name} …")).size(11.0), |ui| {
             ui.label(RichText::new(tr("Sampler-Bank")).strong());
+            if ui.button(tr("Banken verwalten …")).clicked() {
+                ui.close_menu();
+                app.sampler.banks_open = true;
+            }
+            ui.separator();
             let mut banks = crate::sampler::Bank::list_in(&crate::sampler::Bank::dir());
             if !banks.contains(&name) {
                 banks.push(name.clone());

@@ -102,6 +102,8 @@ pub enum Action {
     SamplerStopAll,
     /// Switch the sampler page (slots 1–8 / 9–16).
     SamplerPage,
+    /// Start/stop a sample recording.
+    SampleRecord,
 }
 
 const DECK_ACTIONS: [DeckAction; 42] = [
@@ -267,7 +269,11 @@ impl Action {
         for k in 0..core_audio::params::SAMPLER_SLOTS as u8 {
             v.push(Action::SamplerSlot(k));
         }
-        v.extend([Action::SamplerStopAll, Action::SamplerPage]);
+        v.extend([
+            Action::SamplerStopAll,
+            Action::SamplerPage,
+            Action::SampleRecord,
+        ]);
         v
     }
 
@@ -286,6 +292,7 @@ impl Action {
             Action::SamplerSlot(k) => format!("sampler.slot{}", k + 1),
             Action::SamplerStopAll => "sampler.stop_all".into(),
             Action::SamplerPage => "sampler.page".into(),
+            Action::SampleRecord => "sampler.record".into(),
         }
     }
 
@@ -304,6 +311,7 @@ impl Action {
             Action::SamplerSlot(k) => format!("Sampler {}", k + 1),
             Action::SamplerStopAll => tr("Sampler: alle stoppen").into(),
             Action::SamplerPage => tr("Sampler: Seite umschalten").into(),
+            Action::SampleRecord => tr("Sample aufnehmen").into(),
         }
     }
 

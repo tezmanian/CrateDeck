@@ -216,6 +216,21 @@ Installation with a menu entry and icons (`share/applications/cratedeck.desktop`
   “Sampler 1–16” (note on = trigger, note off = gate release), stop all, switch page,
   volume and filter; MCP: `sampler_status`, `sampler_trigger`, `sampler_stop`,
   `sampler_load` (library tracks only).
+* **Sampler banks, samples, recording:** *Manage banks …* (bank menu or *Settings →
+  Sampler*) lists all banks with their used slots: new, rename, duplicate, delete
+  (only the bank file, never audio; one bank always remains), export as ZIP with copies
+  of the audio files and import (audio goes into the sample folder). Drag a pad onto
+  another to swap them, with Ctrl/Cmd to copy; right-click → *Copy to bank …*, *Edit …*
+  (start/end on the waveform, fade-in/out, gain and *Normalise*, beats – the file stays
+  unchanged) and *Locate file …* for moved files (fixes all banks). The library sidebar
+  has **Samples**: all audio files in the sample folders (default
+  `<data>/CrateDeck/samples`, more under *Settings → Sampler*, watched for changes)
+  with duration, beats/BPM, category and use in banks; ▶ previews on the headphones,
+  drag a row onto a pad. **REC** in the sampler pad row records a sample (right-click:
+  source master / deck A/B / audio input – not while timecode uses it –, length 1–16
+  beats in the master tempo or free, target slot); with QUANT it starts on the next
+  beat and ends exactly after the beats. Recordings are saved as FLAC, e.g.
+  `Rec 2026-12-04 15-42 126bpm 8beats.flac`, and land on the slot as a synced loop.
 * **Effect on single stems:** right-click the A/B button of an FX unit and tick stems,
   e.g. echo on the vocals only (the button then shows `AV`). The effect gets the stem
   before the mix, so an echo rings out after the stem is muted. Without ready stems

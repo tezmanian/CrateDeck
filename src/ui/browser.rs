@@ -25,6 +25,10 @@ pub fn browser(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             vec2(ui.available_width(), h),
             Layout::top_down(Align::Min),
             |ui| {
+                if app.samples.show {
+                    super::sampler_extra::samples_view(app, ui, ctx);
+                    return;
+                }
                 toolbar(app, ui, ctx);
                 ui.add_space(2.0);
                 if app.library.is_empty() {
@@ -43,13 +47,14 @@ fn source_entry(
     src: Source,
     label: String,
 ) -> egui::Response {
-    let selected = app.browser.source == src;
+    let selected = app.browser.source == src && !app.samples.show;
     let resp = ui.add_sized(
         vec2(ui.available_width(), 20.0),
         egui::SelectableLabel::new(selected, label),
     );
     if resp.clicked() {
         app.browser.source = src;
+        app.samples.show = false;
         if matches!(src, Source::History | Source::List(_)) {
             app.browser.sort = SortColumn::Index;
             app.browser.ascending = true;
@@ -77,6 +82,20 @@ fn sidebar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 Source::History,
                 tf!("⟲ Verlauf ({hn})", "⟲ History ({hn})"),
             );
+            // Sample list (sampler sounds from the sample folders).
+            let sn = app.samples.list.len();
+            if ui
+                .add_sized(
+                    vec2(ui.available_width(), 20.0),
+                    egui::SelectableLabel::new(
+                        app.samples.show,
+                        tf!("♪ Samples ({sn})", "♪ Samples ({sn})"),
+                    ),
+                )
+                .clicked()
+            {
+                app.samples.show = true;
+            }
             ui.add_space(6.0);
             for (kind, title, icon) in [
                 (ListKind::Playlist, "PLAYLISTS", "☰"),

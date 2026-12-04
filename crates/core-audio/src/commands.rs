@@ -49,6 +49,18 @@ pub enum Command {
     SamplerStop(usize),
     /// Stop all sampler slots.
     SamplerStopAll,
+    /// Play a sample on the headphones only (`None` stops the preview).
+    SamplerPreview(Option<Arc<SampleBuffer>>),
+    /// Arm a sample recording: source ([`crate::capture::source`]) and
+    /// length in beats (0 = until stopped).
+    SampleCaptureStart {
+        /// Source.
+        source: u32,
+        /// Beats (0 = free).
+        beats: f32,
+    },
+    /// Stop the sample recording.
+    SampleCaptureStop,
     /// Update the beatgrid of the loaded track (analysis finished).
     SetBeatgrid {
         /// Deck index.
