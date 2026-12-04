@@ -130,6 +130,25 @@ impl EngineCore {
         }
     }
 
+    /// After a grid change on `deck`: keep a running SYNC coupling clean.
+    /// The tempo follows every block anyway; the phase is re-aligned exactly
+    /// once – of the deck itself if it follows, or of every playing follower
+    /// if it leads – instead of drifting or being pulled continuously.
+    fn regrid_sync(&mut self, deck: usize) {
+        // The leader need not have SYNC pressed itself (it is the reference).
+        match self.leader {
+            Some(l) if l == deck => {
+                for f in 0..NUM_DECKS {
+                    if f != deck && self.decks[f].sync && self.decks[f].playing {
+                        self.follow(f, true);
+                    }
+                }
+            }
+            Some(_) if self.decks[deck].sync && self.decks[deck].playing => self.follow(deck, true),
+            _ => {}
+        }
+    }
+
     fn handle(&mut self, cmd: Command) {
         let q = self.shared.mixer.quantize.get();
         match cmd {
@@ -178,8 +197,8 @@ impl EngineCore {
                 bpm,
                 grid_offset,
             } => {
-                if deck < NUM_DECKS {
-                    self.decks[deck].set_beatgrid(track_id, bpm, grid_offset);
+                if deck < NUM_DECKS && self.decks[deck].set_beatgrid(track_id, bpm, grid_offset) {
+                    self.regrid_sync(deck);
                 }
             }
             Command::TogglePlay(d) if d < NUM_DECKS => {
@@ -561,6 +580,85 @@ mod tests {
         let b = sh.deck_status[1].bpm.get();
         assert!((a - 128.0 * 1.04).abs() < 1e-6);
         assert!((a - b).abs() < 1e-6);
+    }
+
+    fn phase_gap(sh: &Shared) -> f32 {
+        let pa = sh.deck_status[0].beat_phase.get();
+        let pb = sh.deck_status[1].beat_phase.get();
+        (pa - pb).abs().min(1.0 - (pa - pb).abs())
+    }
+
+    fn synced_pair() -> (EngineCore, Producer<Command>, Arc<Shared>, Vec<f32>) {
+        let (mut e, mut tx, sh) = setup();
+        load(&mut tx, 0, 1, 128.0, true);
+        load(&mut tx, 1, 2, 120.0, true);
+        let mut out = vec![0.0f32; 2 * 4800];
+        e.process(&mut out, 2);
+        tx.push(Command::SetSync { deck: 1, on: true }).unwrap();
+        e.process(&mut out, 2);
+        assert!(phase_gap(&sh) < 0.01);
+        (e, tx, sh, out)
+    }
+
+    #[test]
+    fn follower_regrid_realigns_once() {
+        let (mut e, mut tx, sh, mut out) = synced_pair();
+        // Wrong track id: ignored.
+        tx.push(Command::SetBeatgrid {
+            deck: 1,
+            track_id: 99,
+            bpm: 90.0,
+            grid_offset: 0.3,
+        })
+        .unwrap();
+        e.process(&mut out, 2);
+        assert!((sh.deck_status[1].bpm.get() - 128.0).abs() < 1e-6);
+        // Corrected grid on the follower (new tempo + shifted downbeat).
+        tx.push(Command::SetBeatgrid {
+            deck: 1,
+            track_id: 2,
+            bpm: 121.0,
+            grid_offset: 0.137,
+        })
+        .unwrap();
+        e.process(&mut out, 2);
+        assert!((sh.deck_status[0].bpm.get() - sh.deck_status[1].bpm.get()).abs() < 1e-6);
+        assert!(
+            phase_gap(&sh) < 0.01,
+            "follower not realigned: {}",
+            phase_gap(&sh)
+        );
+        // Stays aligned afterwards without further corrections.
+        for _ in 0..5 {
+            e.process(&mut out, 2);
+        }
+        assert!(phase_gap(&sh) < 0.01);
+        assert!(sh.deck_status[1].playing.get());
+    }
+
+    #[test]
+    fn leader_regrid_realigns_followers() {
+        let (mut e, mut tx, sh, mut out) = synced_pair();
+        // Shift the leader's downbeat by a quarter beat and nudge its tempo.
+        let quarter = 0.25 * 60.0 / 128.0;
+        tx.push(Command::SetBeatgrid {
+            deck: 0,
+            track_id: 1,
+            bpm: 128.4,
+            grid_offset: quarter,
+        })
+        .unwrap();
+        e.process(&mut out, 2);
+        assert!((sh.deck_status[0].bpm.get() - sh.deck_status[1].bpm.get()).abs() < 1e-6);
+        assert!(
+            phase_gap(&sh) < 0.01,
+            "follower not realigned: {}",
+            phase_gap(&sh)
+        );
+        for _ in 0..5 {
+            e.process(&mut out, 2);
+        }
+        assert!(phase_gap(&sh) < 0.01);
     }
 
     #[test]

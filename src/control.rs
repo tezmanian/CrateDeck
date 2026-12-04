@@ -141,7 +141,17 @@ impl Ctl {
                             beats: -self.state.jump_beats[d].get(),
                         });
                     }
-                    DeckAction::Load => return false,
+                    DeckAction::Load
+                    | DeckAction::GridDownbeat
+                    | DeckAction::GridBeat
+                    | DeckAction::GridEarlier
+                    | DeckAction::GridLater
+                    | DeckAction::BpmUp
+                    | DeckAction::BpmDown
+                    | DeckAction::BpmDouble
+                    | DeckAction::BpmHalve
+                    | DeckAction::TapTempo
+                    | DeckAction::GridLock => return false,
                 }
                 true
             }

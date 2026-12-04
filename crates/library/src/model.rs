@@ -82,6 +82,12 @@ pub struct Track {
     pub stems_source: String,
     /// Integrated loudness (EBU R128) in LUFS for Auto-Gain.
     pub loudness: Option<f64>,
+    /// Where BPM and beatgrid come from.
+    pub grid_source: GridSource,
+    /// Grid protected against analysis / import (set by manual edits).
+    pub grid_locked: bool,
+    /// Result of our own analysis (tempo, downbeat), kept for "reset".
+    pub auto_grid: Option<(f64, f64)>,
     /// Lower-cased search text (not stored).
     #[serde(skip)]
     pub search_text: String,
@@ -119,6 +125,25 @@ impl Track {
     /// Hot cue positions only.
     pub fn hot_cue_positions(&self) -> [Option<f64>; HOT_CUES] {
         std::array::from_fn(|i| self.hot_cues[i].as_ref().map(|h| h.position))
+    }
+}
+
+/// Origin of a track's BPM and beatgrid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum GridSource {
+    /// Own automatic analysis (or not analysed yet).
+    #[default]
+    Auto,
+    /// Taken over from Rekordbox / Traktor.
+    Imported,
+    /// Corrected by hand.
+    Manual,
+}
+
+impl Track {
+    /// May the background analysis replace BPM and grid?
+    pub fn grid_follows_analysis(&self) -> bool {
+        !self.grid_locked && self.grid_source == GridSource::Auto
     }
 }
 

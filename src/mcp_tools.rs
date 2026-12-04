@@ -57,6 +57,9 @@ pub fn definitions() -> Vec<Value> {
                    "beats": {"type": "number", "minimum": 0.03125, "maximum": 32}}), &["deck", "action"]),
         tool("beat_jump", "Beat Jump", "Springt um eine Anzahl Beats (negativ = zurück).",
             json!({"deck": deck_prop(), "beats": {"type": "number"}}), &["deck", "beats"]),
+        tool("set_beatgrid", "Beatgrid korrigieren", "Korrigiert BPM und Beatgrid des geladenen Tracks (konstantes Raster) und speichert es gesperrt in der Bibliothek. downbeat_here: aktuelle Position wird zur 1 des Takts; nudge_ms: Raster um ms verschieben (value, z. B. -10); set_bpm: Tempo setzen (value), der Beat an der Abspielposition bleibt; double/halve: BPM ×2 / ÷2; reset: zurück zur automatischen Analyse; lock: sperren (value 1) oder entsperren (value 0).",
+            json!({"deck": deck_prop(), "action": {"type": "string", "enum": ["downbeat_here", "nudge_ms", "set_bpm", "double", "halve", "reset", "lock"]},
+                   "value": {"type": "number"}}), &["deck", "action"]),
         tool("set_channel", "Kanal einstellen", "Mixer-Kanal: Lautstärke-Fader 0–1, Gain in dB (±12), EQ in dB (−60 = Kill … +6), Filter −1 (Low-Pass) … 0 (aus) … 1 (High-Pass). Nur angegebene Werte werden geändert.",
             json!({"deck": deck_prop(),
                    "volume": {"type": "number", "minimum": 0, "maximum": 1},
@@ -169,6 +172,19 @@ fn status(app: &CrateDeckApp) -> Value {
                     "bass": r2(p.stems[2].get() as f64),
                     "melody": r2(p.stems[3].get() as f64)
                 },
+                "beatgrid": app.decks[d].loaded.as_ref().map(|l| {
+                    let t = app.library.get(l.id);
+                    json!({
+                        "bpm": (l.bpm * 1000.0).round() / 1000.0,
+                        "downbeat_offset_sec": (l.grid_offset * 10000.0).round() / 10000.0,
+                        "locked": t.is_some_and(|t| t.grid_locked),
+                        "source": t.map(|t| match t.grid_source {
+                            library::GridSource::Auto => "auto",
+                            library::GridSource::Imported => "imported",
+                            library::GridSource::Manual => "manual",
+                        }),
+                    })
+                }),
                 "cue_point_sec": r2(st.cue_point.get()),
                 "hot_cues": hot,
                 "loop": {"active": st.loop_active.get(), "in_sec": r2(st.loop_in.get()), "out_sec": r2(st.loop_out.get())},
@@ -467,6 +483,32 @@ pub fn execute(
             let b = num(args, "beats").ok_or("beats fehlt")?;
             app.engine.send(Command::BeatJump { deck: d, beats: b });
             Ok(json!({"ok": true}))
+        }
+        "set_beatgrid" => {
+            use crate::grid_edit::GridAction;
+            let d = arg_deck(args)?;
+            let v = num(args, "value");
+            let action = match args.get("action").and_then(Value::as_str).unwrap_or("") {
+                "downbeat_here" => GridAction::DownbeatHere,
+                "nudge_ms" => {
+                    GridAction::NudgeMs(v.ok_or("value (ms) fehlt")?.clamp(-1000.0, 1000.0))
+                }
+                "set_bpm" => GridAction::SetBpm(
+                    v.filter(|b| (20.0..=400.0).contains(b))
+                        .ok_or("value (BPM 20–400) fehlt")?,
+                ),
+                "double" => GridAction::Double,
+                "halve" => GridAction::Halve,
+                "reset" => GridAction::Reset,
+                "lock" => GridAction::Lock(Some(v.is_none_or(|x| x != 0.0))),
+                other => return Err(format!("Unbekannte Aktion: {other}")),
+            };
+            let msg = app.grid_action(d, action)?;
+            let l = app.decks[d].loaded.as_ref();
+            Ok(json!({"ok": true, "message": msg,
+                "bpm": l.map(|l| (l.bpm * 1000.0).round() / 1000.0),
+                "downbeat_offset_sec": l.map(|l| (l.grid_offset * 10000.0).round() / 10000.0),
+                "locked": app.grid_locked(d)}))
         }
         "set_channel" => {
             let d = arg_deck(args)?;

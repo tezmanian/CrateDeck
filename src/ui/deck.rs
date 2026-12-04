@@ -20,6 +20,7 @@ use super::widgets::{self, ButtonStyle, Icon};
 use super::{theme, waveform};
 use crate::app::CrateDeckApp;
 use crate::control::Ctl;
+use crate::grid_edit::GridAction;
 use crate::shortcuts::{deck_letter, Action, DeckAction};
 
 /// Modes of the pad grid.
@@ -34,14 +35,17 @@ pub enum PadMode {
     Stems,
     /// Beat jumps −16 … +16.
     BeatJump,
+    /// Manual beatgrid / BPM correction.
+    Grid,
 }
 
 impl PadMode {
-    const ALL: [PadMode; 4] = [
+    const ALL: [PadMode; 5] = [
         PadMode::HotCues,
         PadMode::Loop,
         PadMode::Stems,
         PadMode::BeatJump,
+        PadMode::Grid,
     ];
     fn label(self) -> &'static str {
         match self {
@@ -49,6 +53,7 @@ impl PadMode {
             PadMode::Loop => "LOOP",
             PadMode::Stems => "STEMS",
             PadMode::BeatJump => "JUMP",
+            PadMode::Grid => "GRID",
         }
     }
 }
@@ -80,6 +85,27 @@ fn momentary(resp: &egui::Response, held: &mut bool) -> Option<bool> {
     } else {
         None
     }
+}
+
+/// Small padlock (closed or open), painted so it needs no icon font.
+pub fn paint_lock(painter: &egui::Painter, center: egui::Pos2, color: Color32, closed: bool) {
+    let body = egui::Rect::from_center_size(center + vec2(0.0, 2.5), vec2(9.0, 7.0));
+    painter.rect_filled(body, 1.5, color);
+    // Shackle: an arc above the body; open = lifted and shifted right.
+    let lift = if closed { 0.0 } else { 2.0 };
+    let shift = if closed { 0.0 } else { 2.5 };
+    let c = pos2(center.x + shift, body.top() - lift);
+    let r = 3.0;
+    let pts: Vec<egui::Pos2> = (0..=12)
+        .map(|i| {
+            let a = std::f32::consts::PI * (1.0 + i as f32 / 12.0);
+            pos2(c.x + r * a.cos(), c.y + r * a.sin())
+        })
+        .collect();
+    let mut line = vec![pos2(c.x - r, body.top() + 0.5)];
+    line.extend(pts);
+    line.push(pos2(c.x + r, if closed { body.top() + 0.5 } else { c.y }));
+    painter.add(egui::Shape::line(line, Stroke::new(1.6_f32, color)));
 }
 
 /// Format loop sizes like "1/4" or "8".
@@ -197,7 +223,7 @@ impl DeckView {
                 theme::semibold(15.0),
                 theme::BG,
             );
-            let right_w = 250.0;
+            let right_w = 266.0;
             let text_w = (ui.available_width() - right_w).max(60.0);
             ui.allocate_ui_with_layout(
                 vec2(text_w, 24.0),
@@ -266,15 +292,63 @@ impl DeckView {
                         .color(theme::TEXT_DIM),
                 );
                 let bpm = st.bpm.get();
-                ui.label(
-                    RichText::new(if bpm > 0.0 {
-                        format!("{bpm:.2}")
-                    } else {
-                        "—.—".into()
-                    })
-                    .font(theme::semibold(20.0))
-                    .color(if st.sync.get() { color } else { theme::TEXT }),
-                );
+                if let Some(mut text) = app.decks[d].bpm_edit.take() {
+                    // Typed BPM of the track (grid tempo, without pitch).
+                    let r = ui.add(
+                        egui::TextEdit::singleline(&mut text)
+                            .font(theme::semibold(17.0))
+                            .desired_width(70.0)
+                            .id(egui::Id::new(("bpm_edit", d))),
+                    );
+                    r.request_focus();
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                    if enter {
+                        match analysis::grid::parse_bpm(&text) {
+                            Some(v) => app.grid_action_status(d, GridAction::SetBpm(v)),
+                            None => app.set_status(
+                                tr("Ungültige BPM – bitte eine Zahl zwischen 20 und 400"),
+                                true,
+                            ),
+                        }
+                    } else if !esc && !r.lost_focus() {
+                        app.decks[d].bpm_edit = Some(text);
+                    }
+                } else {
+                    let r = ui
+                        .add(
+                            egui::Label::new(
+                                RichText::new(if bpm > 0.0 {
+                                    format!("{bpm:.2}")
+                                } else {
+                                    "—.—".into()
+                                })
+                                .font(theme::semibold(20.0))
+                                .color(if st.sync.get() {
+                                    color
+                                } else {
+                                    theme::TEXT
+                                }),
+                            )
+                            .sense(Sense::click()),
+                        )
+                        .on_hover_text(tr("Klick: BPM eingeben"));
+                    if r.clicked() {
+                        if let Some(t) = &loaded {
+                            app.decks[d].bpm_edit = Some(if t.bpm > 0.0 {
+                                format!("{:.2}", t.bpm)
+                            } else {
+                                String::new()
+                            });
+                        }
+                    }
+                }
+                if loaded.is_some() && app.grid_locked(d) {
+                    let (r, _) = ui.allocate_exact_size(vec2(12.0, 20.0), Sense::hover());
+                    paint_lock(ui.painter(), r.center(), theme::TEXT_DIM, true);
+                    ui.interact(r, egui::Id::new(("grid_lock_icon", d)), Sense::hover())
+                        .on_hover_text(tr("Grid gesperrt"));
+                }
                 if let Some(t) = &loaded {
                     if !t.key.is_empty() {
                         let kc = super::key_color(&t.key, other_key.as_deref());
@@ -509,7 +583,8 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
     // Mode switches (segmented).
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
-        let mw = (w - 9.0) / 4.0;
+        let n = PadMode::ALL.len() as f32;
+        let mw = (w - 3.0 * (n - 1.0)) / n;
         for m in PadMode::ALL {
             if widgets::dj_button(ui, m.label(), vec2(mw, 20.0), small(theme::TEXT, mode == m))
                 .clicked()
@@ -613,6 +688,55 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             app.engine.send(Command::BeatJump { deck: d, beats: b });
                         }
                     }
+                    PadMode::Grid => {
+                        // Shift = coarse steps (10 ms / 0.1 BPM).
+                        let coarse = ui.input(|inp| inp.modifiers.shift);
+                        let ms = if coarse { 10.0 } else { 1.0 };
+                        let db = if coarse { 0.1 } else { 0.01 };
+                        let has_track = app.decks[d].loaded.is_some();
+                        let (label, hint, action): (String, &str, GridAction) = match i {
+                            0 => (
+                                "DOWNBEAT".into(),
+                                tr("Downbeat hier: die Abspielposition wird zur 1 des Takts"),
+                                GridAction::DownbeatHere,
+                            ),
+                            1 => (
+                                "BEAT".into(),
+                                tr("Beat hier: nächsten Beat auf die Abspielposition legen (Taktzählung bleibt)"),
+                                GridAction::BeatHere,
+                            ),
+                            2 => (
+                                format!("−{ms:.0} ms"),
+                                tr("Grid früher (Shift: 10 ms)"),
+                                GridAction::NudgeMs(-ms),
+                            ),
+                            3 => (
+                                format!("+{ms:.0} ms"),
+                                tr("Grid später (Shift: 10 ms)"),
+                                GridAction::NudgeMs(ms),
+                            ),
+                            4 => (
+                                format!("BPM −{db}"),
+                                tr("BPM verringern, Beat an der Abspielposition bleibt (Shift: 0,1)"),
+                                GridAction::BpmDelta(-db),
+                            ),
+                            5 => (
+                                format!("BPM +{db}"),
+                                tr("BPM erhöhen, Beat an der Abspielposition bleibt (Shift: 0,1)"),
+                                GridAction::BpmDelta(db),
+                            ),
+                            6 => ("÷2".into(), tr("BPM halbieren"), GridAction::Halve),
+                            _ => ("×2".into(), tr("BPM verdoppeln"), GridAction::Double),
+                        };
+                        let c = if i < 2 { theme::LOOP } else { theme::TEXT };
+                        if pad(ui, vec2(pad_w, pad_h), &label, c, false)
+                            .on_hover_text(hint)
+                            .clicked()
+                            && has_track
+                        {
+                            app.grid_action_status(d, action);
+                        }
+                    }
                 }
             }
         });
@@ -635,6 +759,46 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                     {
                         ctl.perform(Action::Deck(d, a), true);
                     }
+                }
+            }
+            PadMode::Grid => {
+                let bw = (w - 6.0) / 3.0;
+                let taps = app.decks[d].tap.count();
+                let tap_label = match app.decks[d].tap.bpm() {
+                    Some(b) => format!("TAP {b:.1}"),
+                    None if taps > 0 => format!("TAP {taps}/4"),
+                    None => "TAP".into(),
+                };
+                if widgets::dj_button(ui, &tap_label, vec2(bw, 20.0), small(theme::CUE, taps > 0))
+                    .on_hover_text(tr("Im Takt tippen – ab 4 Taps wird das Tempo übernommen"))
+                    .clicked()
+                {
+                    app.grid_action_status(d, GridAction::Tap);
+                }
+                if widgets::dj_button(ui, "RESET", vec2(bw, 20.0), small(theme::TEXT, false))
+                    .on_hover_text(tr("Zurück zum Ergebnis der automatischen Analyse"))
+                    .clicked()
+                {
+                    app.grid_action_status(d, GridAction::Reset);
+                }
+                let locked = app.grid_locked(d);
+                let r = widgets::dj_button(
+                    ui,
+                    if locked { "    LOCKED" } else { "    LOCK" },
+                    vec2(bw, 20.0),
+                    small(theme::RED, locked),
+                )
+                .on_hover_text(tr(
+                    "Grid sperren: Analyse und Import überschreiben es nicht",
+                ));
+                paint_lock(
+                    ui.painter(),
+                    r.rect.left_center() + vec2(14.0, 0.0),
+                    if locked { theme::BG } else { theme::TEXT_DIM },
+                    locked,
+                );
+                if r.clicked() {
+                    app.grid_action_status(d, GridAction::Lock(None));
                 }
             }
             _ => {

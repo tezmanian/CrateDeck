@@ -302,14 +302,50 @@ impl Library {
     ) -> Result<()> {
         self.update(id, |t| {
             if bpm > 0.0 {
-                t.bpm = bpm;
-                t.grid_offset = grid_offset;
+                t.auto_grid = Some((bpm, grid_offset));
+                // Locked, imported or hand-corrected grids stay untouched;
+                // key (and loudness, stored separately) are still updated.
+                if t.grid_follows_analysis() {
+                    t.bpm = bpm;
+                    t.grid_offset = grid_offset;
+                }
             }
             if let Some(k) = key {
                 t.key = k;
             }
             t.analyzed = true;
         })
+    }
+
+    /// Store a hand-corrected beatgrid; it is locked automatically.
+    pub fn set_manual_grid(&mut self, id: TrackId, bpm: f64, grid_offset: f64) -> Result<()> {
+        self.update(id, |t| {
+            t.bpm = bpm;
+            t.grid_offset = grid_offset;
+            t.grid_source = GridSource::Manual;
+            t.grid_locked = true;
+        })
+    }
+
+    /// Lock or unlock the grid of a track.
+    pub fn set_grid_locked(&mut self, id: TrackId, locked: bool) -> Result<()> {
+        self.update(id, |t| t.grid_locked = locked)
+    }
+
+    /// Back to the automatic analysis result. Returns the restored grid, or
+    /// `None` if the track was never analysed by us (then it needs analysis).
+    pub fn reset_grid(&mut self, id: TrackId) -> Result<Option<(f64, f64)>> {
+        let mut restored = None;
+        self.update(id, |t| {
+            t.grid_source = GridSource::Auto;
+            t.grid_locked = false;
+            if let Some((bpm, off)) = t.auto_grid {
+                t.bpm = bpm;
+                t.grid_offset = off;
+                restored = Some((bpm, off));
+            }
+        })?;
+        Ok(restored)
     }
 
     /// Store cue point and hot cues of a track.
@@ -618,14 +654,19 @@ fn apply_external(t: &mut Track, e: &external::ExternalTrack) {
     if !e.key.is_empty() {
         t.key = e.key.clone();
     }
-    if e.bpm > 0.0 {
-        t.bpm = e.bpm;
+    // A grid locked here (e.g. corrected by hand) wins over the import.
+    if !t.grid_locked {
+        if e.bpm > 0.0 {
+            t.bpm = e.bpm;
+            t.grid_source = GridSource::Imported;
+        }
+        if let Some(g) = e.grid_offset {
+            t.grid_offset = g;
+            t.grid_source = GridSource::Imported;
+        }
     }
     if e.duration > 0.0 {
         t.duration = e.duration;
-    }
-    if let Some(g) = e.grid_offset {
-        t.grid_offset = g;
     }
     if let Some(c) = e.cue_point {
         t.cue_point = c;
@@ -775,6 +816,84 @@ mod tests {
         assert_eq!(lib.history().len(), 1);
         assert_eq!(lib.folders, vec![PathBuf::from("/music")]);
         assert!(lib.search_ok());
+    }
+
+    #[test]
+    fn locked_grid_survives_reanalysis() {
+        let mut lib = sample();
+        let id = lib.tracks()[0].id;
+        // First analysis sets the grid.
+        lib.set_analysis(id, 124.0, 0.1, Some("8A".into())).unwrap();
+        assert_eq!(lib.get(id).unwrap().bpm, 124.0);
+        // Manual correction → locked.
+        lib.set_manual_grid(id, 123.5, 0.25).unwrap();
+        let t = lib.get(id).unwrap();
+        assert!(t.grid_locked && t.grid_source == GridSource::Manual);
+        // Re-analysis changes key, not the grid.
+        lib.set_analysis(id, 61.7, 0.9, Some("9A".into())).unwrap();
+        let t = lib.get(id).unwrap();
+        assert_eq!((t.bpm, t.grid_offset), (123.5, 0.25));
+        assert_eq!(t.key, "9A");
+        assert_eq!(t.auto_grid, Some((61.7, 0.9)));
+        // Unlocking alone keeps the manual grid (source stays Manual) …
+        lib.set_grid_locked(id, false).unwrap();
+        lib.set_analysis(id, 61.7, 0.9, None).unwrap();
+        assert_eq!(lib.get(id).unwrap().bpm, 123.5);
+        // … reset goes back to the analysis result.
+        assert_eq!(lib.reset_grid(id).unwrap(), Some((61.7, 0.9)));
+        let t = lib.get(id).unwrap();
+        assert_eq!(
+            (t.bpm, t.grid_source, t.grid_locked),
+            (61.7, GridSource::Auto, false)
+        );
+    }
+
+    #[test]
+    fn imported_grid_is_kept() {
+        let mut lib = sample();
+        let id = lib.tracks()[0].id;
+        lib.update(id, |t| {
+            apply_external(
+                t,
+                &external::ExternalTrack {
+                    bpm: 126.0,
+                    grid_offset: Some(0.05),
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+        assert_eq!(lib.get(id).unwrap().grid_source, GridSource::Imported);
+        lib.set_analysis(id, 63.0, 0.4, None).unwrap();
+        let t = lib.get(id).unwrap();
+        assert_eq!((t.bpm, t.grid_offset), (126.0, 0.05));
+    }
+
+    #[test]
+    fn old_database_without_grid_fields_loads() {
+        let dir = std::env::temp_dir().join(format!("cratedeck_lib_old_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("old.redb");
+        {
+            // A track record as written by versions before the grid fields.
+            let old = br#"{"id":7,"path":"/music/old.mp3","title":"Old","artist":"A","album":"","genre":"","comment":"","bpm":128.0,"key":"8A","duration":300.0,"grid_offset":0.2,"cue_point":0.0,"hot_cues":[null,null,null,null,null,null,null,null],"analyzed":true,"added":1,"play_count":0,"last_played":null,"file_size":10,"rating":0}"#;
+            let db = Database::create(&path).unwrap();
+            let w = db.begin_write().unwrap();
+            {
+                let mut tbl = w.open_table(TRACKS).unwrap();
+                tbl.insert(7u64, old.as_slice()).unwrap();
+            }
+            w.commit().unwrap();
+        }
+        let lib = Library::open(&path).unwrap();
+        let t = lib.get(7).expect("old track loaded");
+        assert_eq!(t.bpm, 128.0);
+        assert_eq!(t.grid_source, GridSource::Auto);
+        assert!(!t.grid_locked);
+        assert!(t.auto_grid.is_none());
+        drop(lib);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     impl Library {

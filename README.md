@@ -36,6 +36,8 @@ MIDI-Learn, Aufnahme und eine durchsuchbare Musikbibliothek.
 | | Sampler mit Pads | offen |
 | | Stem-Trennung (Vocals, Drums, Bass, Melodie + Acapella/Instrumental) – DSP-Verfahren ohne KI-Modell, läuft nach dem Laden im Hintergrund; ein KI-Modell kann über `analysis::stems::StemSeparator` ergänzt werden | ✅ |
 | | Oberflächensprachen Deutsch / Englisch (`tr(…)` + `src/i18n_en.rs`, Test meldet fehlende Übersetzungen) | ✅ |
+| | Beatgrid und BPM manuell korrigieren (konstantes Raster): Downbeat/Beat hier, Raster ±1/10 ms, BPM ±0,01/0,1 um die Abspielposition, ×2/÷2, Tap Tempo, BPM eintippen, Zurücksetzen, Sperren – gespeichert in der Bibliothek, von Analyse und Import nicht überschrieben | ✅ |
+| | Flexible Raster mit Tempowechseln | offen |
 
 ## Bauen
 
@@ -111,6 +113,20 @@ Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.des
   zum Cue und Stopp; CUE halten + PLAY → läuft weiter.
 * **Hot Cues:** leeres Pad setzt, gesetztes Pad springt; Rechtsklick/Shift löscht.
 * **SYNC:** gleicht Tempo und Beat-Phase an das laufende Deck an (bleibt gekoppelt).
+* **Beatgrid korrigieren:** Pad-Modus **GRID** im Deck. *DOWNBEAT* macht die
+  Abspielposition zur 1 des Takts, *BEAT* legt nur den nächsten Beat dorthin,
+  *−1 ms / +1 ms* verschiebt das Raster (Shift: 10 ms), *BPM −/+* ändert das Tempo
+  um 0,01 (Shift: 0,1) – der Beat unter der Abspielposition bleibt dabei stehen –,
+  *÷2 / ×2* korrigiert halbe/doppelte Erkennung. Darunter *TAP* (ab 4 Taps, nach 2 s
+  Pause neu), *RESET* (zurück zur Analyse) und *LOCK*. Im GRID-Modus zeigt die große
+  Waveform Taktstriche mit 1–4 und lässt sich mit der Maus ziehen, um das Raster zu
+  verschieben (Shift = fein). Klick auf die BPM im Deck-Kopf öffnet die Eingabe.
+  Jede Korrektur wird sofort gespeichert und das Raster gesperrt (Schloss neben der
+  BPM und in der Bibliothek; Rechtsklick → *Grid sperren/entsperren*). Die Analyse
+  aktualisiert bei gesperrten, manuellen oder aus Rekordbox/Traktor importierten
+  Rastern nur Tonart und Lautheit. Läuft SYNC, gleicht der Follower seine Phase nach
+  der Änderung einmal neu an. Tastatur/MIDI: Aktionen „Grid: …“ und „Tap Tempo“
+  (Standard: `Alt+T`/`Alt+Y` Tap, `Alt+Q`/`Alt+I` Downbeat hier); MCP: `set_beatgrid`.
 * **Tastatur:** alle Hauptfunktionen, frei belegbar unter *Einstellungen → Tastatur*.
   Standard: Deck A `Q` Cue, `W` Play, `E` Sync, `1–8` Hot Cues; Deck B `I` Cue,
   `O` Play, `P` Sync, `Shift+1–8`; `Shift+←/→` lädt den gewählten Track,
@@ -151,7 +167,9 @@ Werkzeuge: `get_status`, `search_library`, `list_playlists`, `get_playlist`,
 `load_track`, `deck_control` (play/pause/cue/sync/keylock/pfl/eject), `seek`,
 `set_tempo`, `hot_cue`, `loop`, `beat_jump`, `set_channel` (Fader, Gain, EQ,
 Filter), `set_master` (Crossfader, Master, Kopfhörer), `set_effect`,
-`recording`, `suggest_next_tracks` (harmonisch + Tempo passend).
+`recording`, `suggest_next_tracks` (harmonisch + Tempo passend), `set_beatgrid`
+(downbeat_here, nudge_ms, set_bpm, double, halve, reset, lock; `get_status` liefert
+BPM, Downbeat, Sperre und Herkunft des Rasters).
 
 Die Werkzeuge laufen auf dem GUI-Thread zwischen zwei Frames; der Audio-Thread
 bleibt unberührt (Befehle wie bei Tastatur/MIDI über die lock-freie Queue).

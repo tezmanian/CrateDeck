@@ -29,6 +29,17 @@ pub struct WaveState {
     pub loop_out: f64,
     /// Loop active.
     pub loop_active: bool,
+    /// Grid edit mode: grid drawn prominently, dragging moves the grid.
+    pub grid_edit: bool,
+}
+
+/// What the user did on the detail waveform.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WaveInput {
+    /// Seek to seconds.
+    Seek(f64),
+    /// Move the beatgrid by seconds (grid mode); `done` on release.
+    ShiftGrid { seconds: f64, done: bool },
 }
 
 impl WaveState {
@@ -41,6 +52,7 @@ impl WaveState {
             loop_in: st.loop_in.get(),
             loop_out: st.loop_out.get(),
             loop_active: st.loop_active.get(),
+            grid_edit: false,
         }
     }
 }
@@ -93,7 +105,7 @@ fn display_gain(max_peak: u8) -> f32 {
 }
 
 /// Draw the scrolling detail waveform. Returns a seek target (seconds) if
-/// the user clicked or dragged.
+/// the user clicked or dragged, or a grid shift in grid mode.
 #[allow(clippy::too_many_arguments)]
 pub fn detail(
     ui: &mut Ui,
@@ -105,7 +117,7 @@ pub fn detail(
     hot_colors: &[Color32; HOT_CUES],
     loading: Option<&str>,
     style: WaveformStyle,
-) -> Option<f64> {
+) -> Option<WaveInput> {
     let id = ui.id().with(("wave_detail", deck));
     let resp = ui.interact(rect, id, Sense::click_and_drag());
     let painter = ui.painter_at(rect);
@@ -213,6 +225,29 @@ pub fn detail(
                 // Float position: lines are anti-aliased, so they glide sub-pixel too.
                 let x = cx + ((bt - pos) * pps) as f32;
                 let bar = k.rem_euclid(4) == 0;
+                if st.grid_edit {
+                    // Grid mode: bars bold, beats clearly visible, numbers 1–4.
+                    let (w, c) = if bar {
+                        (2.0_f32, theme::LOOP)
+                    } else {
+                        (1.0, Color32::from_white_alpha(110))
+                    };
+                    painter.line_segment(
+                        [pos2(x, rect.top()), pos2(x, rect.bottom())],
+                        Stroke::new(w, c),
+                    );
+                    if beat * pps > 14.0 {
+                        let n = k.rem_euclid(4) + 1;
+                        painter.text(
+                            pos2(x + 3.0, rect.bottom() - 3.0),
+                            Align2::LEFT_BOTTOM,
+                            n.to_string(),
+                            FontId::monospace(if bar { 11.0 } else { 9.5 }),
+                            if bar { theme::LOOP } else { theme::TEXT_DIM },
+                        );
+                    }
+                    continue;
+                }
                 let c = if bar { ch.grid_bar } else { ch.grid_beat };
                 painter.line_segment(
                     [pos2(x, rect.top()), pos2(x, rect.bottom())],
@@ -296,14 +331,37 @@ pub fn detail(
         StrokeKind::Inside,
     );
     // Interaction.
+    if st.grid_edit && t.bpm > 0.0 {
+        // Grid mode: dragging moves the grid with the mouse (Shift = fine).
+        let fine = ui.input(|i| i.modifiers.shift);
+        let scale = if fine { 0.2 } else { 1.0 };
+        if resp.drag_stopped() {
+            return Some(WaveInput::ShiftGrid {
+                seconds: 0.0,
+                done: true,
+            });
+        }
+        if resp.dragged() {
+            let dx = resp.drag_delta().x as f64;
+            if dx != 0.0 {
+                return Some(WaveInput::ShiftGrid {
+                    seconds: dx / pps * scale,
+                    done: false,
+                });
+            }
+        }
+        return None;
+    }
     if resp.dragged() {
         let dx = resp.drag_delta().x as f64;
         if dx != 0.0 {
-            return Some((pos - dx / pps).clamp(0.0, t.duration));
+            return Some(WaveInput::Seek((pos - dx / pps).clamp(0.0, t.duration)));
         }
     } else if resp.clicked() {
         if let Some(p) = resp.interact_pointer_pos() {
-            return Some((pos + (p.x - cx) as f64 / pps).clamp(0.0, t.duration));
+            return Some(WaveInput::Seek(
+                (pos + (p.x - cx) as f64 / pps).clamp(0.0, t.duration),
+            ));
         }
     }
     None

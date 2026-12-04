@@ -284,6 +284,7 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
         let (rect, _) = ui.allocate_exact_size(vec2(w, h), egui::Sense::hover());
         let mut st = waveform::WaveState::from_status(&app.engine.shared.deck_status[d]);
         st.pos = app.decks[d].disp_pos;
+        st.grid_edit = app.decks[d].pad_mode == deck::PadMode::Grid;
         let loading = app.decks[d].loading.clone();
         let colors = app.hot_colors[d];
         let seek = waveform::detail(
@@ -297,11 +298,17 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
             loading.as_deref(),
             app.cfg.waveform_style,
         );
-        if let Some(s) = seek {
-            app.engine.send(core_audio::Command::Seek {
-                deck: d,
-                seconds: s,
-            });
+        match seek {
+            Some(waveform::WaveInput::Seek(s)) => {
+                app.engine.send(core_audio::Command::Seek {
+                    deck: d,
+                    seconds: s,
+                });
+            }
+            Some(waveform::WaveInput::ShiftGrid { seconds, done }) => {
+                app.grid_drag(d, seconds, done);
+            }
+            None => {}
         }
         wave_info(app, ui, rect, d);
         // Waveforms accept dropped tracks too.

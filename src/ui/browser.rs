@@ -436,7 +436,7 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         .column(Column::exact(56.0))
         .column(Column::initial(300.0).at_least(80.0).clip(true))
         .column(Column::initial(200.0).at_least(60.0).clip(true))
-        .column(Column::initial(64.0).at_least(44.0))
+        .column(Column::initial(78.0).at_least(56.0))
         .column(Column::initial(56.0).at_least(40.0))
         .column(Column::initial(60.0).at_least(44.0))
         .column(Column::remainder().at_least(60.0).clip(true))
@@ -476,6 +476,7 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 let id = view[i];
                 let Some(t) = app.library.get(id) else { return };
                 let stems_cached = t.stems_cached;
+                let grid_locked = t.grid_locked;
                 let selected = app.browser.selected == Some(id);
                 row.set_selected(selected);
                 let loaded_on: Option<usize> = (0..NUM_DECKS)
@@ -524,7 +525,26 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     } else {
                         "…".into()
                     };
-                    ui.label(RichText::new(txt).monospace());
+                    // Grid origin: manual = loop colour, imported = dim;
+                    // a padlock marks a locked grid.
+                    let (col, src) = match t.grid_source {
+                        library::GridSource::Manual => (theme::LOOP, tr("Grid manuell korrigiert")),
+                        library::GridSource::Imported => {
+                            (theme::TEXT_DIM, tr("Grid aus Rekordbox/Traktor übernommen"))
+                        }
+                        library::GridSource::Auto => (theme::TEXT, tr("Grid aus der Analyse")),
+                    };
+                    let r = ui.label(RichText::new(txt).monospace().color(col));
+                    if t.grid_locked {
+                        let (lr, _) =
+                            ui.allocate_exact_size(vec2(12.0, 16.0), egui::Sense::hover());
+                        super::deck::paint_lock(ui.painter(), lr.center(), theme::TEXT_DIM, true);
+                    }
+                    r.on_hover_text(if t.grid_locked {
+                        format!("{src} · {}", tr("gesperrt"))
+                    } else {
+                        src.to_string()
+                    });
                 });
                 row.col(|ui| {
                     if !t.key.is_empty() {
@@ -601,6 +621,15 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                         action = Some(RowAction::Reanalyze(id));
                         ui.close_menu();
                     }
+                    let lock_label = if grid_locked {
+                        tr("Grid entsperren")
+                    } else {
+                        tr("Grid sperren")
+                    };
+                    if ui.button(lock_label).clicked() {
+                        action = Some(RowAction::LockGrid(id, !grid_locked));
+                        ui.close_menu();
+                    }
                     ui.separator();
                     if ui.button(tr("Aus der Sammlung entfernen")).clicked() {
                         action = Some(RowAction::Remove(id));
@@ -663,6 +692,18 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     app.analyzer.queue(id, p, opts, ctx);
                 }
             }
+            RowAction::LockGrid(id, lock) => {
+                if app.library.set_grid_locked(id, lock).is_ok() {
+                    app.set_status(
+                        if lock {
+                            tr("Grid gesperrt")
+                        } else {
+                            tr("Grid entsperrt")
+                        },
+                        false,
+                    );
+                }
+            }
             RowAction::Remove(id) => {
                 let _ = app.library.remove(&[id]);
                 app.invalidate_view();
@@ -678,6 +719,7 @@ enum RowAction {
     AddTo(u64, TrackId),
     RemoveFromList(TrackId),
     Reanalyze(TrackId),
+    LockGrid(TrackId, bool),
     ComputeStems(TrackId),
     DeleteStems(TrackId),
     Remove(TrackId),

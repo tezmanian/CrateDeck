@@ -14,6 +14,7 @@
 //! * [`stems`] – interface prepared for a future stem separator (ONNX).
 
 pub mod bpm;
+pub mod grid;
 pub mod key;
 pub mod loudness;
 pub mod stems;

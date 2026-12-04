@@ -43,6 +43,26 @@ pub enum DeckAction {
     BendUp,
     /// Temporary slow down (held).
     BendDown,
+    /// Beatgrid: the play position becomes a downbeat.
+    GridDownbeat,
+    /// Beatgrid: the nearest beat moves to the play position.
+    GridBeat,
+    /// Beatgrid 1 ms earlier.
+    GridEarlier,
+    /// Beatgrid 1 ms later.
+    GridLater,
+    /// Grid tempo +0.01 BPM.
+    BpmUp,
+    /// Grid tempo −0.01 BPM.
+    BpmDown,
+    /// Grid tempo ×2.
+    BpmDouble,
+    /// Grid tempo ÷2.
+    BpmHalve,
+    /// Tap tempo.
+    TapTempo,
+    /// Lock/unlock the grid.
+    GridLock,
 }
 
 /// Every action that can be bound to a key or MIDI button.
@@ -68,7 +88,7 @@ pub enum Action {
     FxToggle(usize),
 }
 
-const DECK_ACTIONS: [DeckAction; 24] = [
+const DECK_ACTIONS: [DeckAction; 34] = [
     DeckAction::Play,
     DeckAction::Cue,
     DeckAction::Sync,
@@ -93,6 +113,16 @@ const DECK_ACTIONS: [DeckAction; 24] = [
     DeckAction::Load,
     DeckAction::BendUp,
     DeckAction::BendDown,
+    DeckAction::GridDownbeat,
+    DeckAction::GridBeat,
+    DeckAction::GridEarlier,
+    DeckAction::GridLater,
+    DeckAction::BpmUp,
+    DeckAction::BpmDown,
+    DeckAction::BpmDouble,
+    DeckAction::BpmHalve,
+    DeckAction::TapTempo,
+    DeckAction::GridLock,
 ];
 
 impl DeckAction {
@@ -115,6 +145,16 @@ impl DeckAction {
             DeckAction::Load => "load".into(),
             DeckAction::BendUp => "bend_up".into(),
             DeckAction::BendDown => "bend_down".into(),
+            DeckAction::GridDownbeat => "grid_downbeat".into(),
+            DeckAction::GridBeat => "grid_beat".into(),
+            DeckAction::GridEarlier => "grid_earlier".into(),
+            DeckAction::GridLater => "grid_later".into(),
+            DeckAction::BpmUp => "bpm_up".into(),
+            DeckAction::BpmDown => "bpm_down".into(),
+            DeckAction::BpmDouble => "bpm_double".into(),
+            DeckAction::BpmHalve => "bpm_halve".into(),
+            DeckAction::TapTempo => "tap".into(),
+            DeckAction::GridLock => "grid_lock".into(),
         }
     }
 
@@ -137,6 +177,16 @@ impl DeckAction {
             DeckAction::Load => tr("Track laden").into(),
             DeckAction::BendUp => tr("Pitch Bend +").into(),
             DeckAction::BendDown => tr("Pitch Bend −").into(),
+            DeckAction::GridDownbeat => tr("Grid: Downbeat hier").into(),
+            DeckAction::GridBeat => tr("Grid: Beat hier").into(),
+            DeckAction::GridEarlier => tr("Grid: 1 ms früher").into(),
+            DeckAction::GridLater => tr("Grid: 1 ms später").into(),
+            DeckAction::BpmUp => tr("Grid: BPM +0,01").into(),
+            DeckAction::BpmDown => tr("Grid: BPM −0,01").into(),
+            DeckAction::BpmDouble => tr("Grid: BPM ×2").into(),
+            DeckAction::BpmHalve => tr("Grid: BPM ÷2").into(),
+            DeckAction::TapTempo => tr("Tap Tempo").into(),
+            DeckAction::GridLock => tr("Grid sperren/entsperren").into(),
         }
     }
 
@@ -320,6 +370,11 @@ pub fn default_shortcuts() -> BTreeMap<String, String> {
     put(Action::Deck(1, BendDown), "Y");
     put(Action::Deck(1, BendUp), "B");
     put(Action::Deck(1, Load), "Shift+ArrowRight");
+    // Beatgrid: only combinations that are free by default.
+    put(Action::Deck(0, TapTempo), "Alt+T");
+    put(Action::Deck(1, TapTempo), "Alt+Y");
+    put(Action::Deck(0, GridDownbeat), "Alt+Q");
+    put(Action::Deck(1, GridDownbeat), "Alt+I");
     for i in 0..8u8 {
         let n = ["1", "2", "3", "4", "5", "6", "7", "8"][i as usize];
         put(Action::Deck(0, HotCue(i)), n);

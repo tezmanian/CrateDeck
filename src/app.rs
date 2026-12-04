@@ -51,6 +51,10 @@ pub struct DeckUi {
     pub stem_cancel: Arc<std::sync::atomic::AtomicBool>,
     /// Phase-locked display clock of this deck.
     pub playhead: crate::playhead::Playhead,
+    /// Tap-tempo measurement.
+    pub tap: analysis::grid::TapTempo,
+    /// Text of the BPM input field while it is open.
+    pub bpm_edit: Option<String>,
 }
 
 /// Library browser state.
@@ -216,6 +220,8 @@ pub struct CrateDeckApp {
         std::collections::HashMap<&'static str, Arc<crate::ai_stems::DownloadState>>,
     /// Background stem pre-computation.
     pub stem_batch: workers::StemBatch,
+    /// UI context (repaint requests from app logic).
+    pub egui_ctx: egui::Context,
 }
 
 impl CrateDeckApp {
@@ -309,6 +315,7 @@ impl CrateDeckApp {
             mcp_error: None,
             timecode_error: None,
             stem_batch,
+            egui_ctx: cc.egui_ctx.clone(),
             model_downloads: Default::default(),
         };
         app.apply_mixer_settings();
@@ -374,7 +381,7 @@ impl CrateDeckApp {
         self.status = Some((m, Instant::now(), error));
     }
 
-    fn bpm_options(&self) -> analysis::BpmOptions {
+    pub(crate) fn bpm_options(&self) -> analysis::BpmOptions {
         analysis::BpmOptions {
             min_bpm: self.cfg.bpm_min,
             ..Default::default()
@@ -407,6 +414,22 @@ impl CrateDeckApp {
             .collect();
         for (id, p) in all {
             self.analyzer.queue(id, p, opts, ctx);
+        }
+        // Their tracks are analysed too (key, loudness), the grid stays.
+        let kept = self
+            .library
+            .tracks()
+            .iter()
+            .filter(|t| !t.grid_follows_analysis())
+            .count();
+        if kept > 0 {
+            self.set_status(
+                tf!(
+                    "Neu-Analyse: {kept} gesperrte oder manuelle Raster bleiben unverändert",
+                    "Re-analysis: {kept} locked or manual grids stay unchanged"
+                ),
+                false,
+            );
         }
     }
 
@@ -642,12 +665,14 @@ impl CrateDeckApp {
                     ) {
                         tracing::warn!("Analyse konnte nicht gespeichert werden: {e}");
                     }
+                    // The library decides: locked/imported/manual grids are kept.
+                    let grid = self.library.get(track).map(|t| (t.bpm, t.grid_offset));
                     for d in 0..NUM_DECKS {
                         if let Some(l) = self.decks[d].loaded.as_mut() {
                             if l.id == track {
-                                if result.bpm > 0.0 {
-                                    l.bpm = result.bpm;
-                                    l.grid_offset = result.grid_offset_sec;
+                                if let Some((bpm, off)) = grid.filter(|g| g.0 > 0.0) {
+                                    l.bpm = bpm;
+                                    l.grid_offset = off;
                                 }
                                 if let Some(k) = &key {
                                     l.key = k.clone();
@@ -763,6 +788,11 @@ impl CrateDeckApp {
                 };
                 self.browser.selected = Some(v[next]);
                 self.browser.scroll_to_selected = true;
+            }
+            Action::Deck(d, a) => {
+                if let Some(g) = crate::grid_edit::GridAction::from_deck_action(a) {
+                    self.grid_action_status(d, g);
+                }
             }
             Action::FocusSearch => self.browser.focus_search = true,
             Action::ToggleRecord => self.toggle_recording(),
@@ -1440,6 +1470,14 @@ impl CrateDeckApp {
             }
             self.decks[deck].loaded = Some(info);
             self.decks[deck].stem_source = Some("CrateDeck DSP, live".into());
+            // CRATEDECK_SHOT_GRID=1 shows deck A in grid mode with a locked,
+            // hand-corrected grid (UI checks).
+            if deck == 0 && std::env::var("CRATEDECK_SHOT_GRID").is_ok() {
+                self.decks[0].pad_mode = crate::ui::deck::PadMode::Grid;
+                let _ = self
+                    .library
+                    .set_manual_grid(id, track.bpm, track.grid_offset);
+            }
         }
         let sh = &self.engine.shared;
         sh.mixer.crossfader.set(-0.35);

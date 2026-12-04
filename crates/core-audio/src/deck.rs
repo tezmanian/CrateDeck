@@ -228,10 +228,15 @@ impl Deck {
     }
 
     /// Update the beatgrid.
-    pub fn set_beatgrid(&mut self, track_id: u64, bpm: f64, grid_offset: f64) {
+    /// Ignored (returns `false`) if another track is loaded. Running loops keep
+    /// their length in frames; only new loops use the new grid.
+    pub fn set_beatgrid(&mut self, track_id: u64, bpm: f64, grid_offset: f64) -> bool {
         if self.track.as_ref().is_some_and(|t| t.id == track_id) {
             self.bpm = bpm;
             self.grid_offset = grid_offset * self.sr;
+            true
+        } else {
+            false
         }
     }
 

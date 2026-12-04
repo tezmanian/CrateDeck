@@ -16,6 +16,7 @@ mod app;
 mod config;
 mod control;
 mod demo;
+mod grid_edit;
 mod i18n_en;
 mod mcp;
 mod mcp_tools;

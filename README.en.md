@@ -37,6 +37,8 @@ available in **German and English**.
 | | Sampler with pads | open |
 | | Stem separation (vocals, drums, bass, melody + acapella/instrumental) – DSP method without a model, plus AI (Demucs) via ONNX Runtime, see below | ✅ |
 | | Interface languages German / English | ✅ |
+| | Manual beatgrid and BPM correction (constant grid): downbeat/beat here, grid ±1/10 ms, BPM ±0.01/0.1 around the play position, ×2/÷2, tap tempo, typed BPM, reset, lock – saved in the library, never overwritten by analysis or import | ✅ |
+| | Flexible grids with tempo changes | open |
 
 ## Building
 
@@ -115,6 +117,19 @@ Installation with a menu entry and icons (`share/applications/cratedeck.desktop`
   hold CUE + PLAY → keeps playing.
 * **Hot cues:** an empty pad sets, a set pad jumps; right-click/Shift deletes.
 * **SYNC:** matches tempo and beat phase to the playing deck (stays locked).
+* **Correcting the beatgrid:** pad mode **GRID** on the deck. *DOWNBEAT* makes the
+  play position beat 1 of the bar, *BEAT* only moves the nearest beat there,
+  *−1 ms / +1 ms* shifts the grid (Shift: 10 ms), *BPM −/+* changes the tempo by
+  0.01 (Shift: 0.1) while the beat under the play position stays put, *÷2 / ×2* fixes
+  half/double detections. Below: *TAP* (from 4 taps, starts over after a 2 s pause),
+  *RESET* (back to the analysis) and *LOCK*. In GRID mode the large waveform shows bar
+  lines numbered 1–4 and can be dragged with the mouse to move the grid (Shift = fine).
+  Clicking the BPM in the deck header opens the input. Every correction is saved
+  immediately and locks the grid (padlock next to the BPM and in the library;
+  right-click → *Lock/unlock grid*). For locked, manual or Rekordbox/Traktor grids
+  the analysis only updates key and loudness. With SYNC running, the follower
+  re-aligns its phase once after the change. Keyboard/MIDI: actions “Grid: …” and
+  “Tap tempo” (defaults `Alt+T`/`Alt+Y` tap, `Alt+Q`/`Alt+I` downbeat here); MCP: `set_beatgrid`.
 * **Keyboard:** all main functions, freely assignable under *Settings → Keyboard*.
   Defaults: deck A `Q` cue, `W` play, `E` sync, `1–8` hot cues; deck B `I` cue,
   `O` play, `P` sync, `Shift+1–8`; `Shift+←/→` loads the selected track,
@@ -153,7 +168,9 @@ Tools: `get_status`, `search_library`, `list_playlists`, `get_playlist`,
 `load_track`, `deck_control` (play/pause/cue/sync/keylock/pfl/eject), `seek`,
 `set_tempo`, `hot_cue`, `loop`, `beat_jump`, `set_channel` (fader, gain, EQ,
 filter), `set_master` (crossfader, master, headphones), `set_effect`,
-`recording`, `suggest_next_tracks` (harmonic + tempo match).
+`recording`, `suggest_next_tracks` (harmonic + tempo match), `set_beatgrid`
+(downbeat_here, nudge_ms, set_bpm, double, halve, reset, lock; `get_status` reports
+BPM, downbeat, lock and source of the grid).
 
 The tools run on the GUI thread between two frames; the audio thread is not
 touched (commands go through the lock-free queue, as for keyboard/MIDI).
