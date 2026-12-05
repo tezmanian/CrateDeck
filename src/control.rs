@@ -282,7 +282,7 @@ impl Ctl {
             }
             Action::SamplerPage | Action::SampleRecord => false,
             Action::AutomixToggle | Action::AutomixSkip | Action::AutomixReselect => false,
-            Action::GridToggle => false,
+            Action::GridToggle | Action::ChannelFx(_) | Action::ChannelFxNext => false,
             Action::LibUp | Action::LibDown | Action::FocusSearch | Action::ToggleRecord => false,
         }
     }
@@ -387,7 +387,7 @@ pub fn continuous_targets() -> Vec<(String, String)> {
             ("eq_high", tr("EQ Höhen")),
             ("eq_mid", tr("EQ Mitten")),
             ("eq_low", tr("EQ Bass")),
-            ("filter", tr("Filter")),
+            ("filter", tr("Filter / Kanal-FX")),
             ("pitch", tr("Pitch-Fader")),
             ("jog", tr("Jog drehen (relativ)")),
         ] {

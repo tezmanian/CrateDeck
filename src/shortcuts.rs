@@ -139,6 +139,11 @@ pub enum Action {
     AutomixReselect,
     /// Beatgrid in the waveforms on/off.
     GridToggle,
+    /// Choose the channel effect of all channel knobs (index into
+    /// [`core_audio::color_fx::ChannelFx::ALL`]).
+    ChannelFx(u8),
+    /// Next channel effect.
+    ChannelFxNext,
 }
 
 const DECK_ACTIONS: [DeckAction; 57] = [
@@ -363,7 +368,11 @@ impl Action {
             Action::AutomixSkip,
             Action::AutomixReselect,
             Action::GridToggle,
+            Action::ChannelFxNext,
         ]);
+        for k in 0..core_audio::color_fx::ChannelFx::ALL.len() as u8 {
+            v.push(Action::ChannelFx(k));
+        }
         v
     }
 
@@ -394,6 +403,11 @@ impl Action {
             Action::AutomixSkip => "automix.skip".into(),
             Action::AutomixReselect => "automix.reselect".into(),
             Action::GridToggle => "view.grid".into(),
+            Action::ChannelFx(k) => format!(
+                "mixer.channel_fx_{}",
+                core_audio::color_fx::ChannelFx::from_u32(k as u32).id()
+            ),
+            Action::ChannelFxNext => "mixer.channel_fx_next".into(),
         }
     }
 
@@ -419,6 +433,12 @@ impl Action {
             Action::AutomixSkip => tr("Automix: Übergang jetzt").into(),
             Action::AutomixReselect => tr("Automix: nächsten Track neu wählen").into(),
             Action::GridToggle => tr("Beatgrid ein/aus").into(),
+            Action::ChannelFx(k) => tf!(
+                "Kanal-FX: {}",
+                "Channel FX: {}",
+                core_audio::color_fx::ChannelFx::from_u32(k as u32).name()
+            ),
+            Action::ChannelFxNext => tr("Kanal-FX: nächster Effekt").into(),
         }
     }
 

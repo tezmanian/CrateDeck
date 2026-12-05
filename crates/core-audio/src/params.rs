@@ -43,7 +43,8 @@ pub struct DeckParams {
     pub kill: [Flag; 3],
     /// Channel fader position 0..1.
     pub fader: AtomicF32,
-    /// Sweep filter −1 (low-pass) … 0 (off) … +1 (high-pass).
+    /// Channel knob −1 … 0 (off) … +1: the sweep filter (left low-pass,
+    /// right high-pass) or the channel effect chosen in the mixer.
     pub filter: AtomicF32,
     /// Pre-fader listen (headphone cue).
     pub pfl: Flag,
@@ -186,6 +187,9 @@ pub struct MixerParams {
     pub brake_len: AtomicF32,
     /// `brake_len` counts beats (of the deck at its tempo).
     pub brake_in_beats: Flag,
+    /// Channel effect of the channel knobs ([`crate::color_fx::ChannelFx`]
+    /// as integer, the same for all channels).
+    pub channel_fx: AtomicU32Cell,
 }
 
 impl Default for MixerParams {
@@ -204,6 +208,7 @@ impl Default for MixerParams {
             keylock_hq: Flag::new(true),
             brake_len: AtomicF32::new(1.0),
             brake_in_beats: Flag::new(false),
+            channel_fx: AtomicU32Cell::new(0),
         }
     }
 }

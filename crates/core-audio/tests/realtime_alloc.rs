@@ -8,7 +8,7 @@
 //! transition with echo-out and tempo return, a deck with a variable beatgrid
 //! (several tempo markers, synced) and a grid replaced while playing, a jog
 //! scratch with spin-up, slip with loop roll, censor, reverse and a held hot
-//! cue, brake and spinback – and expects zero.
+//! cue, brake and spinback, every channel effect – and expects zero.
 //!
 //! Note: memory taken by C/C++ code (Signalsmith Stretch) does not go through
 //! Rust's allocator; the stretcher only allocates when it is created.
@@ -281,6 +281,19 @@ fn audio_callback_never_allocates() {
         };
         if let Some(c) = cmd {
             tx.push(c).unwrap();
+        }
+        // Channel effects: every effect in turn on all knobs, then back to
+        // the centre (echo/reverb tails ring out).
+        if (2600..3800).contains(&b) && b % 200 == 0 {
+            let k = ((b - 2600) / 200) as u32;
+            shared.mixer.channel_fx.set(k);
+            for (d, p) in shared.decks.iter().enumerate() {
+                p.filter.set(if d % 2 == 0 { -0.7 } else { 0.7 });
+            }
+        } else if b == 3800 {
+            for p in &shared.decks {
+                p.filter.set(0.0);
+            }
         }
         ARMED.with(|a| a.set(true));
         core.process(&mut out, 2);

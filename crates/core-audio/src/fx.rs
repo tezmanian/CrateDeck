@@ -70,20 +70,20 @@ impl FxKind {
 
 // ---------------------------------------------------------------------------
 
-struct Delay {
+pub(crate) struct Delay {
     buf: Vec<[f32; 2]>,
     write: usize,
 }
 
 impl Delay {
-    fn new(len: usize) -> Self {
+    pub(crate) fn new(len: usize) -> Self {
         Self {
             buf: vec![[0.0; 2]; len.max(4)],
             write: 0,
         }
     }
     #[inline]
-    fn push(&mut self, v: [f32; 2]) {
+    pub(crate) fn push(&mut self, v: [f32; 2]) {
         self.buf[self.write] = v;
         self.write += 1;
         if self.write == self.buf.len() {
@@ -92,7 +92,7 @@ impl Delay {
     }
     /// Read `delay` frames behind the last written frame (fractional).
     #[inline]
-    fn read(&self, delay: f32) -> [f32; 2] {
+    pub(crate) fn read(&self, delay: f32) -> [f32; 2] {
         let len = self.buf.len();
         let d = delay.clamp(1.0, (len - 2) as f32);
         let pos = self.write as f32 - d;
@@ -104,7 +104,7 @@ impl Delay {
         let b = self.buf[j];
         [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
     }
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.buf.fill([0.0; 2]);
     }
 }
@@ -163,13 +163,13 @@ impl AllpassDelay {
 }
 
 /// Freeverb-style reverb (8 parallel combs + 4 series all-passes per side).
-struct Reverb {
+pub(crate) struct Reverb {
     combs: [Vec<Comb>; 2],
     aps: [Vec<AllpassDelay>; 2],
 }
 
 impl Reverb {
-    fn new(sr: f32) -> Self {
+    pub(crate) fn new(sr: f32) -> Self {
         const COMBS: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
         const APS: [usize; 4] = [556, 441, 341, 225];
         let scale = sr / 44_100.0;
@@ -192,7 +192,7 @@ impl Reverb {
         }
     }
     #[inline]
-    fn process(&mut self, input: [f32; 2], room: f32) -> [f32; 2] {
+    pub(crate) fn process(&mut self, input: [f32; 2], room: f32) -> [f32; 2] {
         let feedback = 0.7 + 0.28 * room;
         let damp = 0.35;
         let x = (input[0] + input[1]) * 0.015;
@@ -209,7 +209,7 @@ impl Reverb {
         }
         out
     }
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         for side in &mut self.combs {
             side.iter_mut().for_each(Comb::clear);
         }

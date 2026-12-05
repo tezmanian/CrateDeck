@@ -4,6 +4,7 @@
 use crate::i18n::tr;
 use eframe::egui::{self, vec2, Align, Align2, FontId, Layout, RichText, Sense, Stroke};
 
+use core_audio::color_fx::ChannelFx;
 use core_audio::dsp::{eq_gain_to_knob, eq_knob_to_gain, trim_gain_to_knob, trim_knob_to_gain};
 use core_audio::fx::FxKind;
 use core_audio::{NUM_DECKS, NUM_FX_UNITS};
@@ -41,7 +42,8 @@ pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             };
             let n = (left.len() + right.len()) as f32;
             let strip_w = (w - 96.0 - (n - 2.0) * 4.0) / n;
-            let body_h = full_h - xfader_h;
+            let fx_bar_h = 24.0;
+            let body_h = full_h - xfader_h - fx_bar_h;
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for &d in left {
@@ -58,6 +60,7 @@ pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                     channel_strip(app, ui, d, strip_w, body_h, four);
                 }
             });
+            channel_fx_bar(app, ui);
             // Crossfader.
             ui.vertical_centered(|ui| {
                 ui.horizontal(|ui| {
@@ -154,17 +157,24 @@ fn channel_strip(
                 }
             });
         }
-        // Filter.
+        // Filter or the channel effect chosen in the mixer.
+        let cfx = ChannelFx::from_u32(sh.mixer.channel_fx.get());
+        let (l_txt, c_txt, r_txt) = cfx.knob_labels();
         let mut f = (p.filter.get() + 1.0) * 0.5;
         let txt = if (f - 0.5).abs() < 0.02 {
-            "FILTER".to_string()
+            c_txt
         } else if f < 0.5 {
-            "LPF".into()
+            l_txt
         } else {
-            "HPF".into()
+            r_txt
         };
-        if widgets::knob(ui, &mut f, 0.5, &txt, true, theme::CUE, knob_d)
-            .on_hover_text(tr("Links: Low-Pass, rechts: High-Pass, Mitte: aus"))
+        let color = if cfx == ChannelFx::Filter {
+            theme::CUE
+        } else {
+            theme::LOOP
+        };
+        if widgets::knob(ui, &mut f, 0.5, txt, true, color, knob_d)
+            .on_hover_text(channel_fx_hint(cfx))
             .changed()
         {
             p.filter.set(f * 2.0 - 1.0);
@@ -201,6 +211,61 @@ fn channel_strip(
                 p.fader.set(v);
             }
         });
+    });
+}
+
+/// What the channel knob does with an effect.
+fn channel_fx_hint(k: ChannelFx) -> &'static str {
+    match k {
+        ChannelFx::Filter => tr("Links: Low-Pass, rechts: High-Pass, Mitte: aus"),
+        ChannelFx::DubEcho => {
+            tr("Dub Echo im Takt: links ¼ Beat, rechts ¾ Beat – klingt nach dem Zurückdrehen aus")
+        }
+        ChannelFx::Space => {
+            tr("Hall: links dunkel, rechts hell – klingt nach dem Zurückdrehen aus")
+        }
+        ChannelFx::Noise => tr("Rauschen mit Filter-Sweep: links Tiefpass, rechts Hochpass"),
+        ChannelFx::GateCrush => tr("Links: Gate im Takt (16tel), rechts: Bitcrusher"),
+        ChannelFx::Pitch => tr("Pitch-Wobble: links langsam und tief, rechts schnelles Vibrato"),
+    }
+}
+
+/// Effect choice for all channel knobs (like the colour effect buttons of
+/// a club mixer).
+fn channel_fx_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+    let cur = ChannelFx::from_u32(app.engine.shared.mixer.channel_fx.get());
+    let w = ui.available_width();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        let n = ChannelFx::ALL.len() as f32;
+        let bw = ((w - 3.0 * (n - 1.0)) / n).max(30.0);
+        for k in ChannelFx::ALL {
+            let label = k.name().to_uppercase();
+            if widgets::dj_button(
+                ui,
+                &label,
+                vec2(bw, 20.0),
+                ButtonStyle {
+                    color: if k == ChannelFx::Filter {
+                        theme::CUE
+                    } else {
+                        theme::LOOP
+                    },
+                    active: k == cur,
+                    text_size: 9.0,
+                },
+            )
+            .on_hover_text(format!(
+                "{}
+{}",
+                tr("Kanal-FX für alle Kanalregler"),
+                channel_fx_hint(k)
+            ))
+            .clicked()
+            {
+                app.set_channel_fx(k);
+            }
+        }
     });
 }
 

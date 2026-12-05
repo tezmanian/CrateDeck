@@ -22,6 +22,7 @@
 pub mod atomic;
 pub mod automix;
 pub mod capture;
+pub mod color_fx;
 pub mod commands;
 pub mod deck;
 pub mod dsp;

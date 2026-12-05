@@ -850,6 +850,7 @@ impl EngineCore {
             self.decks[d].tempo + p.bend.get() as f64
         };
         let hq = sh.mixer.keylock_hq.get();
+        self.decks[d].channel_fx = sh.mixer.channel_fx.get();
         let buf = &mut self.deck_buf[d][from..to];
         self.decks[d].render(buf, p, rate, hq, &sh.fx[..], d);
     }
@@ -1051,8 +1052,11 @@ impl EngineCore {
                 for b in 0..3 {
                     p.eq[b].set(p.eq[b].get() * p.auto_eq[b].get());
                 }
-                p.filter
-                    .set((p.filter.get() + p.auto_hpf.get()).clamp(-1.0, 1.0));
+                // The high-pass moves into the knob only if it is the filter.
+                if sh.mixer.channel_fx.get() == 0 {
+                    p.filter
+                        .set((p.filter.get() + p.auto_hpf.get()).clamp(-1.0, 1.0));
+                }
             }
             p.reset_auto();
         }
@@ -2230,5 +2234,34 @@ mod deck_cost {
         eprintln!(
             "engine CPU (one core): 2 decks playing + 2 empty {two:.2} %, 4 decks playing {four:.2} %, 4 decks with stems + key shift (Signalsmith) {heavy:.2} %"
         );
+    }
+
+    /// CPU cost of the channel effects with four playing decks:
+    /// `cargo test --release -p core-audio channel_fx_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn channel_fx_cost() {
+        use crate::color_fx::ChannelFx;
+        let secs = 10;
+        let mut line = String::new();
+        let mut base = 0.0;
+        for kind in ChannelFx::ALL {
+            let (mut e, mut tx, sh) = engine();
+            for (d, p) in sh.decks.iter().enumerate().take(4) {
+                load(&mut tx, d, false);
+                p.filter.set(if d % 2 == 0 { -0.6 } else { 0.6 });
+            }
+            sh.mixer.channel_fx.set(kind as u32);
+            let pct = time(&mut e, secs);
+            if kind == ChannelFx::Filter {
+                base = pct;
+            }
+            line.push_str(&format!(
+                "{}: {pct:.2} % (+{:.2}), ",
+                kind.name(),
+                pct - base
+            ));
+        }
+        eprintln!("4 decks, knob at ±0.6 on every channel (one core): {line}");
     }
 }

@@ -425,9 +425,22 @@ impl CrateDeckApp {
         sh.mixer.keylock_hq.set(self.cfg.keylock_hq);
         sh.mixer.xfader_curve.set(self.cfg.crossfader_curve);
         self.apply_mixer_settings_brake();
+        sh.mixer.channel_fx.set(
+            core_audio::color_fx::ChannelFx::from_id(&self.cfg.channel_fx).unwrap_or_default()
+                as u32,
+        );
         for deck in &sh.decks {
             deck.pitch_range.set(self.cfg.pitch_range);
             deck.keylock.set(self.cfg.keylock_default);
+        }
+    }
+
+    /// Choose the channel effect of all channel knobs (saved).
+    pub fn set_channel_fx(&mut self, kind: core_audio::color_fx::ChannelFx) {
+        self.engine.shared.mixer.channel_fx.set(kind as u32);
+        self.cfg.channel_fx = kind.id().to_string();
+        if !self.demo_mode {
+            self.cfg.save();
         }
     }
 
@@ -1001,6 +1014,14 @@ impl CrateDeckApp {
                 }
             }
             Action::GridToggle => self.toggle_grid(),
+            Action::ChannelFx(k) => {
+                self.set_channel_fx(core_audio::color_fx::ChannelFx::from_u32(k as u32))
+            }
+            Action::ChannelFxNext => {
+                let all = core_audio::color_fx::ChannelFx::ALL;
+                let cur = self.engine.shared.mixer.channel_fx.get() as usize;
+                self.set_channel_fx(all[(cur + 1) % all.len()]);
+            }
             Action::AutomixReselect => {
                 if let Err(e) = self.automix_reselect() {
                     self.set_status(e, true);
@@ -1873,6 +1894,8 @@ impl CrateDeckApp {
         // CRATEDECK_SHOT_PERFORM=1: deck A in FX pad mode with SLIP and a
         // running 1-beat loop (shadow line), deck B in loop mode.
         if std::env::var("CRATEDECK_SHOT_PERFORM").is_ok() {
+            self.set_channel_fx(core_audio::color_fx::ChannelFx::DubEcho);
+            self.engine.shared.decks[1].filter.set(0.45);
             self.decks[0].pad_mode = crate::ui::deck::PadMode::Fx;
             self.decks[1].pad_mode = crate::ui::deck::PadMode::Loop;
             self.engine.shared.decks[0].slip.set(true);

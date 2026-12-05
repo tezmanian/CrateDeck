@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use analysis::grid::BeatGrid;
 
+use crate::color_fx::{ChannelFx, ColorFx};
 use crate::dsp::{hermite, PitchShifter, Smoother, SweepFilter, ThreeBandEq};
 use crate::fx::{FxKind, FxState};
 use crate::params::{DeckParams, DeckStatus, FxParams};
@@ -103,6 +104,11 @@ pub struct Deck {
     /// Current tempo ratio.
     pub tempo: f64,
     eq: ThreeBandEq,
+    /// One-knob channel effect (mixer "colour" effect).
+    color: ColorFx,
+    /// Channel effect chosen in the mixer ([`ChannelFx`] as integer, set
+    /// by the engine every block).
+    pub channel_fx: u32,
     filter: SweepFilter,
     shifter: PitchShifter,
     // High-quality keylock (Signalsmith Stretch) and its block buffers.
@@ -188,6 +194,8 @@ impl Deck {
             started: 0,
             tempo: 1.0,
             eq: ThreeBandEq::new(srf),
+            color: ColorFx::new(srf),
+            channel_fx: 0,
             filter: SweepFilter::new(srf),
             shifter: PitchShifter::new(srf),
             stretch: hq,
@@ -1016,6 +1024,10 @@ impl Deck {
             return;
         }
         let n_block = out.len();
+        // Beat at the block start and beats per frame (beat-synced channel
+        // effects).
+        let beat0 = self.beat_index();
+        let beat_step = rate / self.beat_len().max(1.0);
         self.slip_mode_changed(params.slip.get());
         self.update_motion(params, rate, n_block, params.vinyl.get());
         // Scratching, spinning up, braking, backwards: the pitch follows the
@@ -1120,7 +1132,17 @@ impl Deck {
             },
         ];
         // Automix may add a high-pass on top of the user's filter.
-        let filter = (params.filter.get() + params.auto_hpf.get()).clamp(-1.0, 1.0);
+        // The channel knob drives the chosen channel effect; with "Filter"
+        // it is the sweep filter. Automix's high-pass always goes to the
+        // filter.
+        let cfx = ChannelFx::from_u32(self.channel_fx);
+        let knob = params.filter.get();
+        let auto_hpf = params.auto_hpf.get();
+        let (filter, color_knob) = if cfx == ChannelFx::Filter {
+            ((knob + auto_hpf).clamp(-1.0, 1.0), 0.0)
+        } else {
+            (auto_hpf.clamp(-1.0, 1.0), knob)
+        };
         let stems = self.stems.clone();
         let stem_targets: [f32; 4] = std::array::from_fn(|i| params.stems[i].get());
         let filter_targets: [f32; 4] = std::array::from_fn(|i| params.stem_filter[i].get());
@@ -1333,6 +1355,9 @@ impl Deck {
             self.filter.process(&mut s, filter);
             *f = s;
         }
+        // Channel effect (bypassed – bit-identical – when off and silent).
+        self.color
+            .process(out, cfx, color_knob, beat_sec, beat0, beat_step);
     }
 
     /// Position `off` frames ahead of `pos`, wrapped into an active loop.
@@ -2005,6 +2030,44 @@ mod tests {
             (48_000.0, 96_000.0, false)
         );
         assert!(d.slip_position().is_none());
+    }
+
+    #[test]
+    fn channel_fx_centre_is_dry_and_the_echo_rings_out() {
+        // Same track on two decks: A with the filter, B with Dub Echo.
+        let p_a = DeckParams::default();
+        let p_b = DeckParams::default();
+        let mut a = sine_deck(30.0, 2.0);
+        let mut b = sine_deck(30.0, 2.0);
+        b.channel_fx = ChannelFx::DubEcho as u32;
+        let render = |a: &mut Deck, b: &mut Deck, frames: usize| {
+            let (mut oa, mut ob) = (Vec::new(), Vec::new());
+            let mut buf = vec![[0.0f32; 2]; 256];
+            for _ in 0..frames / 256 {
+                a.render(&mut buf, &p_a, 1.0, false, &[], 0);
+                oa.extend_from_slice(&buf);
+                b.render(&mut buf, &p_b, 1.0, false, &[], 0);
+                ob.extend_from_slice(&buf);
+            }
+            (oa, ob)
+        };
+        let (oa, ob) = render(&mut a, &mut b, 48_000);
+        assert_eq!(oa, ob, "centre: bit-identical");
+        // Echo on for a second, then back to the centre: it rings out.
+        p_b.filter.set(0.7);
+        let _ = render(&mut a, &mut b, 48_000);
+        p_b.filter.set(0.0);
+        let (oa, ob) = render(&mut a, &mut b, 48_000);
+        let diff = oa[4_800..24_000]
+            .iter()
+            .zip(&ob[4_800..24_000])
+            .map(|(x, y)| (x[0] - y[0]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(diff > 0.01, "echo tail after turning back ({diff})");
+        // Once the tail is gone the channel is dry again – exactly.
+        let _ = render(&mut a, &mut b, 48_000 * 12);
+        let (oa, ob) = render(&mut a, &mut b, 4_096);
+        assert_eq!(oa, ob, "bypassed after the tail");
     }
 
     #[test]

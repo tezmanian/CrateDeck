@@ -1,5 +1,6 @@
 //! MCP tool definitions and their execution on the GUI thread.
 
+use core_audio::color_fx::ChannelFx;
 use core_audio::dsp::{db_to_gain, gain_to_db, trim_gain_to_knob, trim_knob_to_gain};
 use core_audio::fx::FxKind;
 use core_audio::{Command, NUM_DECKS, NUM_FX_UNITS};
@@ -45,6 +46,7 @@ fn tool(name: &str, title: &str, description: &str, props: Value, required: &[&s
 /// The tool list for `tools/list`.
 pub fn definitions() -> Vec<Value> {
     let fx_names: Vec<&str> = FxKind::ALL.iter().map(|k| k.name()).collect();
+    let channel_fx_ids: Vec<&str> = ChannelFx::ALL.iter().map(|k| k.id()).collect();
     vec![
         tool("get_status", "Status", "Aktueller Zustand: geladene Tracks, Position, BPM, Tonart, Sync, Loops, Hot Cues, Mixer, Effekte, Aufnahme.", json!({}), &[]),
         tool("search_library", "Bibliothek durchsuchen",
@@ -63,7 +65,8 @@ pub fn definitions() -> Vec<Value> {
         tool("deck_control", "Deck steuern", "Transport und Schalter eines Decks.",
             json!({"deck": deck_prop(), "action": {"type": "string", "enum": [
                 "play", "pause", "toggle_play", "cue", "sync_on", "sync_off",
-                "keylock_on", "keylock_off", "pfl_on", "pfl_off", "vinyl_on", "vinyl_off", "eject"]}}), &["deck", "action"]),
+                "keylock_on", "keylock_off", "pfl_on", "pfl_off", "vinyl_on", "vinyl_off", "eject",
+                "slip_on", "slip_off", "reverse_on", "reverse_off", "brake", "spinback"]}}), &["deck", "action"]),
         tool("seek", "Springen", "Springt an eine Position (Sekunden).",
             json!({"deck": deck_prop(), "seconds": {"type": "number", "minimum": 0}}), &["deck", "seconds"]),
         tool("set_tempo", "Tempo", "Setzt das Tempo in Prozent (z. B. 2.5 = +2,5 %). Schaltet Sync dieses Decks aus.",
@@ -87,8 +90,9 @@ pub fn definitions() -> Vec<Value> {
                    "eq_mid_db": {"type": "number", "minimum": -60, "maximum": 6},
                    "eq_high_db": {"type": "number", "minimum": -60, "maximum": 6},
                    "filter": {"type": "number", "minimum": -1, "maximum": 1}}), &["deck"]),
-        tool("set_master", "Master einstellen", "Crossfader −1 (A) … 1 (B), Master-Lautstärke 0–1.25, Crossfader-Kurve 0 (weich) … 1 (scharf), Kopfhörer-Mix 0 (Cue) … 1 (Master), Kopfhörer-Lautstärke 0–1.25.",
+        tool("set_master", "Master einstellen", "Crossfader −1 (A) … 1 (B), Master-Lautstärke 0–1.25, Crossfader-Kurve 0 (weich) … 1 (scharf), Kopfhörer-Mix 0 (Cue) … 1 (Master), Kopfhörer-Lautstärke 0–1.25, channel_fx: Effekt der Kanalregler für alle Kanäle (filter, dub_echo, space, noise, gate_crush, pitch – der Regler selbst ist \"filter\" in set_channel: −1 … 0 aus … +1).",
             json!({"crossfader": {"type": "number", "minimum": -1, "maximum": 1},
+                   "channel_fx": {"type": "string", "enum": channel_fx_ids},
                    "master_volume": {"type": "number", "minimum": 0, "maximum": 1.25},
                    "crossfader_curve": {"type": "number", "minimum": 0, "maximum": 1},
                    "headphone_mix": {"type": "number", "minimum": 0, "maximum": 1},
@@ -227,6 +231,9 @@ fn status(app: &CrateDeckApp) -> Value {
                 "sync": st.sync.get(),
                 "tempo_master": st.leader.get(),
                 "keylock": p.keylock.get(),
+                "slip": p.slip.get(),
+                "slip_position_sec": Some(st.slip_position.get()).filter(|x| *x >= 0.0).map(r2),
+                "reverse": st.reverse.get(),
                 "key": key,
                 "stems": {
                     "ready": st.stems_ready.get(),
@@ -296,7 +303,8 @@ fn status(app: &CrateDeckApp) -> Value {
             "master_volume": r2(m.master_volume.get() as f64),
             "headphone_mix": r2(m.cue_mix.get() as f64),
             "headphone_volume": r2(m.cue_volume.get() as f64),
-            "quantize": m.quantize.get()
+            "quantize": m.quantize.get(),
+            "channel_fx": ChannelFx::from_u32(m.channel_fx.get()).id()
         },
         "effects": fx,
         "recording": app.engine.recorder().is_recording(),
@@ -523,6 +531,20 @@ pub fn execute(
                     p.vinyl.set(false);
                     app.engine.send(Command::Pause(d));
                 }
+                "slip_on" => p.slip.set(true),
+                "slip_off" => p.slip.set(false),
+                "reverse_on" | "reverse_off" => {
+                    app.engine.send(Command::Reverse {
+                        deck: d,
+                        on: action == "reverse_on",
+                    });
+                }
+                "brake" | "spinback" => {
+                    app.engine.send(Command::Brake {
+                        deck: d,
+                        spinback: action == "spinback",
+                    });
+                }
                 "eject" => {
                     if sh.deck_status[d].playing.get() {
                         return Err("Deck spielt – erst pausieren".into());
@@ -683,7 +705,13 @@ pub fn execute(
             if let Some(v) = num(args, "headphone_volume") {
                 m.cue_volume.set(v.clamp(0.0, 1.25) as f32);
             }
-            Ok(json!({"ok": true}))
+            if let Some(id) = args.get("channel_fx").and_then(Value::as_str) {
+                let k = ChannelFx::from_id(id).ok_or(format!("Unbekannter Kanal-FX: {id}"))?;
+                app.set_channel_fx(k);
+            }
+            Ok(
+                json!({"ok": true, "channel_fx": ChannelFx::from_u32(sh.mixer.channel_fx.get()).id()}),
+            )
         }
         "set_effect" => {
             let u = num(args, "unit").ok_or("unit fehlt")? as usize;

@@ -560,4 +560,13 @@ pub const EN: &[(&str, &str)] = &[
     ("Brake/Spinback:", "Brake/spinback:"),
     ("SLIP an: Scratch, Loop, Hot Cue halten, Reverse bleiben im Takt", "SLIP on: scratch, loop, held hot cue and reverse stay in time"),
     ("Censor und Roll springen immer im Takt zurück", "Censor and roll always return in time"),
+    // Channel effects.
+    ("Filter / Kanal-FX", "Filter / channel FX"),
+    ("Kanal-FX: nächster Effekt", "Channel FX: next effect"),
+    ("Dub Echo im Takt: links ¼ Beat, rechts ¾ Beat – klingt nach dem Zurückdrehen aus", "Beat-synced dub echo: left ¼ beat, right ¾ beat – rings out after turning back"),
+    ("Hall: links dunkel, rechts hell – klingt nach dem Zurückdrehen aus", "Reverb: left dark, right bright – rings out after turning back"),
+    ("Rauschen mit Filter-Sweep: links Tiefpass, rechts Hochpass", "Noise with a filter sweep: left low-pass, right high-pass"),
+    ("Links: Gate im Takt (16tel), rechts: Bitcrusher", "Left: beat-synced gate (16ths), right: bitcrusher"),
+    ("Pitch-Wobble: links langsam und tief, rechts schnelles Vibrato", "Pitch wobble: left slow and deep, right fast vibrato"),
+    ("Kanal-FX für alle Kanalregler", "Channel FX for all channel knobs"),
 ];
