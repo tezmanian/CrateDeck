@@ -7,7 +7,7 @@ use eframe::egui::{self, vec2, Align, Layout, RichText, Sense, Stroke};
 use egui_extras::{Column, TableBuilder};
 
 use core_audio::NUM_DECKS;
-use library::{ListKind, SortColumn, Source, TrackId};
+use library::{Source, TrackId};
 
 use super::columns::{self, Col};
 use super::{theme, widgets};
@@ -19,7 +19,7 @@ pub fn browser(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.horizontal_top(|ui| {
         let h = ui.available_height();
         ui.allocate_ui_with_layout(vec2(200.0, h), Layout::top_down(Align::Min), |ui| {
-            sidebar(app, ui);
+            super::sidebar::sidebar(app, ui);
         });
         ui.separator();
         ui.allocate_ui_with_layout(
@@ -44,180 +44,6 @@ pub fn browser(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             },
         );
     });
-}
-
-fn source_entry(
-    app: &mut CrateDeckApp,
-    ui: &mut egui::Ui,
-    src: Source,
-    label: String,
-) -> egui::Response {
-    let selected = app.browser.source == src && !app.samples.show;
-    let resp = ui.add_sized(
-        vec2(ui.available_width(), 20.0),
-        egui::SelectableLabel::new(selected, label),
-    );
-    if resp.clicked() {
-        app.browser.source = src;
-        app.samples.show = false;
-        app.automix.show = false;
-        if matches!(src, Source::History | Source::List(_)) {
-            app.browser.sort = SortColumn::Index;
-            app.browser.ascending = true;
-        }
-    }
-    resp
-}
-
-fn sidebar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
-    egui::ScrollArea::vertical()
-        .id_salt("sidebar")
-        .show(ui, |ui| {
-            widgets::caption(ui, tr("BIBLIOTHEK"));
-            let n = app.library.len();
-            source_entry(
-                app,
-                ui,
-                Source::Collection,
-                tf!("♫ Sammlung ({n})", "♫ Collection ({n})"),
-            );
-            let hn = app.library.history().len();
-            source_entry(
-                app,
-                ui,
-                Source::History,
-                tf!("⟲ Verlauf ({hn})", "⟲ History ({hn})"),
-            );
-            // Sample list (sampler sounds from the sample folders).
-            let sn = app.samples.list.len();
-            if ui
-                .add_sized(
-                    vec2(ui.available_width(), 20.0),
-                    egui::SelectableLabel::new(
-                        app.samples.show,
-                        tf!("♪ Samples ({sn})", "♪ Samples ({sn})"),
-                    ),
-                )
-                .clicked()
-            {
-                app.samples.show = true;
-                app.automix.show = false;
-            }
-            super::automix_ui::sidebar_entry(app, ui);
-            ui.add_space(6.0);
-            for (kind, title, icon) in [
-                (ListKind::Playlist, "PLAYLISTS", "☰"),
-                (ListKind::Crate, "CRATES", "▣"),
-            ] {
-                ui.horizontal(|ui| {
-                    widgets::caption(ui, title);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui
-                            .small_button("+")
-                            .on_hover_text(tr("Neu anlegen"))
-                            .clicked()
-                        {
-                            let name = if kind == ListKind::Playlist {
-                                tr("Neue Playlist")
-                            } else {
-                                tr("Neue Crate")
-                            };
-                            if let Ok(id) = app.library.create_list(name, kind) {
-                                app.browser.renaming = Some((id, name.to_string()));
-                                app.browser.source = Source::List(id);
-                            }
-                        }
-                    });
-                });
-                let lists: Vec<(u64, String, usize)> = app
-                    .library
-                    .lists()
-                    .iter()
-                    .filter(|l| l.kind == kind)
-                    .map(|l| (l.id, l.name.clone(), l.tracks.len()))
-                    .collect();
-                for (id, name, count) in lists {
-                    if let Some((rid, rname)) = app.browser.renaming.as_mut() {
-                        if *rid == id {
-                            let r = ui.text_edit_singleline(rname);
-                            r.request_focus();
-                            if r.lost_focus() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                                let (rid, rname) = app.browser.renaming.take().unwrap_or_default();
-                                let _ = app.library.rename_list(rid, rname.trim());
-                            }
-                            continue;
-                        }
-                    }
-                    let resp = source_entry(
-                        app,
-                        ui,
-                        Source::List(id),
-                        format!("{icon} {name} ({count})"),
-                    );
-                    if egui::DragAndDrop::has_payload_of_type::<TrackId>(ui.ctx())
-                        && resp.contains_pointer()
-                    {
-                        ui.painter().rect_stroke(
-                            resp.rect,
-                            3.0,
-                            Stroke::new(1.5_f32, theme::LOOP),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                    if let Some(t) = resp.dnd_release_payload::<TrackId>() {
-                        // A dragged row of the selection brings the whole selection.
-                        let ids = app.action_targets(*t);
-                        app.add_to_list(id, &ids);
-                    }
-                    resp.context_menu(|ui| {
-                        if ui.button(tr("Playlist an Automix senden")).clicked() {
-                            let ids = app.library.source_ids(Source::List(id));
-                            let n = app.automix_add(&ids, false);
-                            app.set_status(
-                                tf!(
-                                    "{} Tracks aus „{name}“ in der Automix-Liste",
-                                    "{} tracks from “{name}” added to Automix",
-                                    n
-                                ),
-                                false,
-                            );
-                            ui.close_menu();
-                        }
-                        if ui.button(tr("Stems für alle Tracks berechnen")).clicked() {
-                            let tracks: Vec<library::Track> = app
-                                .library
-                                .source_ids(Source::List(id))
-                                .iter()
-                                .filter_map(|t| app.library.get(*t).cloned())
-                                .filter(|t| !t.stems_cached)
-                                .collect();
-                            app.set_status(
-                                tf!(
-                                    "Stems für {} Tracks aus „{name}“ werden berechnet",
-                                    "Computing stems for {} tracks from “{name}”",
-                                    tracks.len()
-                                ),
-                                false,
-                            );
-                            app.stem_batch.queue(tracks, app.stem_model());
-                            ui.close_menu();
-                        }
-                        if ui.button(tr("Umbenennen")).clicked() {
-                            app.browser.renaming = Some((id, name.clone()));
-                            ui.close_menu();
-                        }
-                        if ui.button(tr("Löschen")).clicked() {
-                            let _ = app.library.delete_list(id);
-                            if app.browser.source == Source::List(id) {
-                                app.browser.source = Source::Collection;
-                            }
-                            ui.close_menu();
-                        }
-                    });
-                }
-                ui.add_space(6.0);
-            }
-        });
 }
 
 fn toolbar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {

@@ -34,6 +34,7 @@ mod i18n_en;
 mod key_shift;
 mod library_io;
 mod library_ops;
+mod library_windows;
 mod mcp;
 mod mcp_tools;
 mod migrate;

@@ -101,6 +101,30 @@ pub struct AppConfig {
     pub browser_columns: Vec<crate::ui::columns::ColumnCfg>,
     /// The tag editor also writes into the audio files (off: library only).
     pub write_tags: bool,
+    /// Last chosen import mode: 0 collection only, 1 folder view, 2 mirror as crates.
+    pub import_mode: u8,
+}
+
+impl AppConfig {
+    /// Last chosen import mode.
+    pub fn import_mode(&self) -> crate::library_windows::ImportMode {
+        use crate::library_windows::ImportMode as M;
+        match self.import_mode {
+            0 => M::Collection,
+            2 => M::Mirror,
+            _ => M::FolderView,
+        }
+    }
+
+    /// Remember the import mode.
+    pub fn set_import_mode(&mut self, m: crate::library_windows::ImportMode) {
+        use crate::library_windows::ImportMode as M;
+        self.import_mode = match m {
+            M::Collection => 0,
+            M::FolderView => 1,
+            M::Mirror => 2,
+        };
+    }
 }
 
 /// Brake lengths offered in the UI: (length, in beats).
@@ -181,6 +205,7 @@ impl Default for AppConfig {
             link_transition: false,
             browser_columns: crate::ui::columns::default_columns(),
             write_tags: false,
+            import_mode: 1,
         }
     }
 }

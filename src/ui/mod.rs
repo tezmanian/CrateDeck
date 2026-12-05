@@ -12,6 +12,7 @@ pub mod models_tab;
 pub mod sampler_extra;
 pub mod sampler_ui;
 pub mod settings;
+pub mod sidebar;
 pub mod theme;
 pub mod timecode_tab;
 pub mod wave_style;
@@ -114,6 +115,7 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
     settings::settings_window(app, ctx);
     crate::library_io::windows(app, ctx);
     crate::tag_editor::window(app, ctx);
+    crate::library_windows::windows(app, ctx);
     browser::remove_dialog(app, ctx);
     sampler_extra::banks_window(app, ctx);
     sampler_extra::editor_window(app, ctx);
@@ -162,6 +164,19 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             {
                 ui.close_menu();
                 app.lib_io.export_open = true;
+            }
+            if ui.button(tr("Als rekordbox-XML exportieren …")).on_hover_text(tr("Alle Tracks, Playlists und Ordner mit Cues und Beatgrid")).clicked() {
+                ui.close_menu();
+                app.export_rekordbox(None);
+            }
+            if ui.button(tr("Ansicht als M3U8 exportieren …")).clicked() {
+                ui.close_menu();
+                let ids = app.browser.view.clone();
+                app.export_m3u8("CrateDeck", &ids);
+            }
+            if ui.button(tr("Duplikate finden …")).clicked() {
+                ui.close_menu();
+                app.open_duplicates(false);
             }
             if ui
                 .button(tr("CrateDeck sichern …"))
@@ -652,11 +667,8 @@ pub fn import_folder_dialog(app: &mut CrateDeckApp, ctx: &egui::Context) {
         .set_title(tr("Musikordner importieren"))
         .pick_folder()
     {
-        app.set_status(
-            tf!("Importiere {} …", "Importing {} …", folder.display()),
-            false,
-        );
-        workers::spawn_import(folder, app.tx.clone(), ctx.clone());
+        let _ = ctx;
+        app.ask_import_mode(folder);
     }
 }
 

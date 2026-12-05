@@ -129,6 +129,8 @@ pub struct BrowserState {
     pub drag_col: Option<usize>,
     /// Search for moved files running in the background.
     pub relink: Option<crossbeam_channel::Receiver<Vec<(TrackId, PathBuf)>>>,
+    /// Folder view includes sub folders.
+    pub folder_recursive: bool,
 }
 
 impl Default for BrowserState {
@@ -156,6 +158,7 @@ impl Default for BrowserState {
             confirm_remove: None,
             drag_col: None,
             relink: None,
+            folder_recursive: true,
         }
     }
 }
@@ -300,6 +303,8 @@ pub struct CrateDeckApp {
     pub files: crate::file_state::FileState,
     /// Open tag editor.
     pub tag_editor: Option<crate::tag_editor::TagEditor>,
+    /// Smart playlist editor, import mode, duplicates.
+    pub lib_windows: crate::library_windows::LibraryWindows,
 }
 
 impl CrateDeckApp {
@@ -421,6 +426,7 @@ impl CrateDeckApp {
             covers: crate::covers::Covers::new(cc.egui_ctx.clone()),
             files: crate::file_state::FileState::new(cc.egui_ctx.clone()),
             tag_editor: None,
+            lib_windows: Default::default(),
             lib_io: crate::library_io::LibraryIo {
                 opening,
                 export_json: true,
@@ -959,6 +965,8 @@ impl CrateDeckApp {
                                 ),
                                 false,
                             );
+                            // Connected crates get the new files of their folder.
+                            let _ = self.library.update_linked_crates(&ids);
                             let opts = self.bpm_options();
                             for id in ids {
                                 if let Some(p) = self.library.get(id).map(|t| t.path.clone()) {
@@ -972,7 +980,8 @@ impl CrateDeckApp {
                         ),
                     }
                     if let Some(f) = folder {
-                        let _ = self.library.add_folder(f);
+                        let _ = self.library.add_folder(f.clone());
+                        self.apply_import_mode(&f);
                         self.restart_watcher(ctx);
                     }
                     self.browser.view_key = None;
@@ -1030,11 +1039,12 @@ impl CrateDeckApp {
                     beats,
                     result,
                 } => self.sample_recorded(slot, beats, result),
+                WorkerMsg::FilesGone => self.files.dirty = true,
                 WorkerMsg::NewFiles(files) => {
-                    let new: Vec<PathBuf> = files
-                        .into_iter()
-                        .filter(|f| self.library.find_by_path(f).is_none())
-                        .collect();
+                    // Moved files keep their track (cues, lists); only the
+                    // rest is scanned as new.
+                    let new = self.library.adopt_moved_files(files);
+                    self.files.dirty = true;
                     if !new.is_empty() {
                         workers::spawn_scan_files(new, self.tx.clone(), ctx.clone());
                     }

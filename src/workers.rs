@@ -150,6 +150,8 @@ pub enum WorkerMsg {
     },
     /// New audio files appeared in a watched folder.
     NewFiles(Vec<PathBuf>),
+    /// Files or folders were removed or renamed in a watched folder.
+    FilesGone,
     /// A sampler slot is decoded.
     SampleReady {
         /// Slot.
@@ -431,15 +433,24 @@ pub fn watch_folders(
     use notify::{EventKind, RecursiveMode, Watcher};
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(ev) = res {
-            if matches!(
+            let renamed = matches!(
                 ev.kind,
-                EventKind::Create(_) | EventKind::Modify(notify::event::ModifyKind::Name(_))
-            ) {
-                let files: Vec<PathBuf> = ev
-                    .paths
-                    .into_iter()
-                    .filter(|p| library::scan::is_audio_file(p) && p.is_file())
-                    .collect();
+                EventKind::Modify(notify::event::ModifyKind::Name(_))
+            );
+            if renamed || matches!(ev.kind, EventKind::Remove(_)) {
+                let _ = tx.send(WorkerMsg::FilesGone);
+                ctx.request_repaint();
+            }
+            if renamed || matches!(ev.kind, EventKind::Create(_)) {
+                // A new or renamed folder brings every audio file in it.
+                let mut files: Vec<PathBuf> = Vec::new();
+                for p in ev.paths {
+                    if p.is_dir() {
+                        files.extend(library::scan::find_audio_files(&p, None));
+                    } else if library::scan::is_audio_file(&p) && p.is_file() {
+                        files.push(p);
+                    }
+                }
                 if !files.is_empty() {
                     let _ = tx.send(WorkerMsg::NewFiles(files));
                     ctx.request_repaint();

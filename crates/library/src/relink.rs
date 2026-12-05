@@ -176,10 +176,73 @@ impl Library {
     }
 }
 
+impl Library {
+    /// New files that appeared in a watched folder: a track whose file is
+    /// gone and that has the same file name and size takes the new file
+    /// (a move inside the music folders keeps cues and list entries).
+    /// Returns the files that are really new.
+    pub fn adopt_moved_files(&mut self, files: Vec<PathBuf>) -> Vec<PathBuf> {
+        let mut rest = Vec::new();
+        for f in files {
+            if self.find_by_path(&f).is_some() {
+                continue;
+            }
+            let name = f
+                .file_name()
+                .map(|n| n.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            let size = std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
+            let found: Vec<TrackId> = self
+                .tracks()
+                .iter()
+                .filter(|t| {
+                    t.path
+                        .file_name()
+                        .is_some_and(|n| n.to_string_lossy().to_lowercase() == name)
+                        && (t.file_size == 0 || t.file_size == size)
+                        && !t.path.is_file()
+                })
+                .map(|t| t.id)
+                .collect();
+            match found.as_slice() {
+                [id] if self.relocate(*id, &f).is_ok() => {}
+                _ => rest.push(f),
+            }
+        }
+        rest
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{HotCue, ListKind, HOT_CUE_COLORS};
+
+    #[test]
+    fn files_moved_inside_watched_folders_keep_their_track() {
+        let d = std::env::temp_dir().join(format!("cratedeck_adopt_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("a")).unwrap();
+        std::fs::create_dir_all(d.join("b")).unwrap();
+        let mut lib = Library::in_memory();
+        let ids = lib
+            .add_scanned(vec![Track {
+                path: d.join("a").join("Song.mp3"),
+                title: "S".into(),
+                file_size: 10,
+                ..Default::default()
+            }])
+            .unwrap();
+        // Moved: the old file is gone, the new one has the same size.
+        let moved = d.join("b").join("Song.mp3");
+        std::fs::write(&moved, [0u8; 10]).unwrap();
+        let fresh = d.join("b").join("New.mp3");
+        std::fs::write(&fresh, [0u8; 5]).unwrap();
+        let rest = lib.adopt_moved_files(vec![moved.clone(), fresh.clone()]);
+        assert_eq!(rest, vec![fresh]);
+        assert_eq!(lib.get(ids[0]).unwrap().path, moved);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn a_moved_file_is_found_and_everything_stays() {

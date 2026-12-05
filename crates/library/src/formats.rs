@@ -71,9 +71,9 @@ fn track_xml(out: &mut String, xml_id: usize, t: &Track) {
     let key = analysis::MusicalKey::parse(&t.key)
         .map(|k| k.name())
         .unwrap_or_default();
-    let _ = write!(
+    let _ = writeln!(
         out,
-        "    <TRACK TrackID=\"{xml_id}\" Name=\"{}\" Artist=\"{}\" Album=\"{}\" Genre=\"{}\" Kind=\"{} File\" Size=\"{}\" TotalTime=\"{}\" Year=\"{}\" AverageBpm=\"{:.2}\" BitRate=\"{}\" Comments=\"{}\" PlayCount=\"{}\" Rating=\"{}\" Location=\"{}\" Tonality=\"{}\">\n",
+        "    <TRACK TrackID=\"{xml_id}\" Name=\"{}\" Artist=\"{}\" Album=\"{}\" Genre=\"{}\" Kind=\"{} File\" Size=\"{}\" TotalTime=\"{}\" Year=\"{}\" AverageBpm=\"{:.2}\" BitRate=\"{}\" Comments=\"{}\" PlayCount=\"{}\" Rating=\"{}\" Location=\"{}\" Tonality=\"{}\">",
         xml_escape(&t.title),
         xml_escape(&t.artist),
         xml_escape(&t.album),
