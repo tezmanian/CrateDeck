@@ -439,6 +439,9 @@ fn duplicates(app: &mut CrateDeckApp, ctx: &egui::Context) {
             let others: Vec<TrackId> = d.groups[*gi].clone();
             if app.library.merge_duplicates(keep, &others).is_ok() {
                 n += others.len() - 1;
+                // The Automix queue in memory follows too.
+                library::dupes::retarget(&mut app.automix.queue, &others, keep);
+                library::dupes::retarget(&mut app.automix.played, &others, keep);
             }
             d.groups.remove(*gi);
             d.keep.remove(*gi);

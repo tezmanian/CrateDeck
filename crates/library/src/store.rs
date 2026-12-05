@@ -40,6 +40,28 @@ pub enum WriteOp {
     AddHistoryBreak(u64),
     /// Insert or replace the drive of a music folder.
     PutVolume(VolumeRecord),
+    /// History entries of tracks `from` now refer to track `to` (merging
+    /// duplicates).
+    RetargetHistory {
+        /// Tracks that go away.
+        from: Vec<TrackId>,
+        /// The track that stays.
+        to: TrackId,
+    },
+    /// Several changes that must be written in one transaction.
+    Batch(Vec<WriteOp>),
+}
+
+/// Ops with batches unpacked (in order).
+pub fn flatten(ops: &[WriteOp]) -> Vec<&WriteOp> {
+    let mut out = Vec::new();
+    for op in ops {
+        match op {
+            WriteOp::Batch(inner) => out.extend(flatten(inner)),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// Everything a store holds, read at start.

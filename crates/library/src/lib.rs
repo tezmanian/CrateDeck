@@ -115,6 +115,8 @@ pub struct Library {
     history_breaks: Vec<u64>,
     volumes: Vec<VolumeRecord>,
     tree_cache: Mutex<Option<(u64, Vec<organize::FolderNode>)>>,
+    /// Changes collected to be written in one transaction.
+    batch: Mutex<Option<Vec<WriteOp>>>,
     folder_keys: Mutex<HashMap<u64, PathBuf>>,
 }
 
@@ -141,6 +143,7 @@ impl Library {
             history_breaks: Vec::new(),
             volumes: Vec::new(),
             tree_cache: Mutex::new(None),
+            batch: Mutex::new(None),
             folder_keys: Mutex::new(HashMap::new()),
         }
     }
@@ -248,6 +251,12 @@ impl Library {
 
     /// Hand a change to the background writer.
     fn write(&self, op: WriteOp) {
+        if let Ok(mut b) = self.batch.lock() {
+            if let Some(ops) = b.as_mut() {
+                ops.push(op);
+                return;
+            }
+        }
         if let Some(w) = &self.writer {
             w.send(op);
         }
@@ -1379,5 +1388,28 @@ fn sort_key(t: &Track, sort: SortColumn) -> SortKey {
         SortColumn::Bitrate => SortKey::Num(t.bitrate as u64),
         SortColumn::Comment => text(&t.comment, ""),
         SortColumn::Color => SortKey::Num(t.color.map(|c| c as u64 + 1).unwrap_or(0)),
+    }
+}
+
+impl Library {
+    /// Run `f`; everything it writes goes to the database in one
+    /// transaction (all or nothing).
+    pub(crate) fn in_one_transaction<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let nested = match self.batch.lock() {
+            Ok(mut b) if b.is_none() => {
+                *b = Some(Vec::new());
+                false
+            }
+            _ => true,
+        };
+        if nested {
+            return f(self);
+        }
+        let out = f(self);
+        let ops = self.batch.lock().ok().and_then(|mut b| b.take());
+        if let Some(ops) = ops.filter(|o| !o.is_empty()) {
+            self.write(WriteOp::Batch(ops));
+        }
+        out
     }
 }

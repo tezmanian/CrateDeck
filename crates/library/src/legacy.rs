@@ -405,7 +405,7 @@ impl Store for RedbStore {
             let mut lists = w.open_table(LISTS).map_err(db_err)?;
             let mut history = w.open_table(HISTORY).map_err(db_err)?;
             let mut meta = w.open_table(META).map_err(db_err)?;
-            for op in ops {
+            for op in crate::store::flatten(ops) {
                 match op {
                     WriteOp::PutTracks(ts) => {
                         for t in ts {
@@ -449,6 +449,19 @@ impl Store for RedbStore {
                     | WriteOp::DeleteSmart(_)
                     | WriteOp::AddHistoryBreak(_)
                     | WriteOp::PutVolume(_) => {}
+                    WriteOp::RetargetHistory { from, to } => {
+                        let keys: Vec<u64> = history
+                            .iter()
+                            .map_err(db_err)?
+                            .filter_map(|e| e.ok())
+                            .filter(|(_, v)| from.contains(&v.value()))
+                            .map(|(k, _)| k.value())
+                            .collect();
+                        for k in keys {
+                            history.insert(k, *to).map_err(db_err)?;
+                        }
+                    }
+                    WriteOp::Batch(_) => {}
                 }
             }
         }

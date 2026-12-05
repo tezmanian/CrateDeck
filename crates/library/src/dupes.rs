@@ -116,11 +116,28 @@ pub fn find_duplicates(tracks: &[Track], fingerprint: bool) -> Vec<Vec<TrackId>>
     out
 }
 
+/// Setting with the saved Automix queue (track ids).
+pub const AUTOMIX_QUEUE: &str = "automix_queue";
+
+/// Point every id of `from` in `ids` to `to`.
+pub fn retarget(ids: &mut [TrackId], from: &[TrackId], to: TrackId) {
+    for t in ids.iter_mut() {
+        if from.contains(t) {
+            *t = to;
+        }
+    }
+}
+
 impl Library {
-    /// Keep `keep`, remove `others`: their list entries point to `keep`,
-    /// their hot cues fill its empty slots, the best rating, the play counts
-    /// and the latest play are taken over.
+    /// Keep `keep`, remove `others`: their list entries, history entries and
+    /// Automix queue entries point to `keep`, their hot cues fill its empty
+    /// slots, the best rating, the play counts and the latest play are taken
+    /// over. Written in one transaction.
     pub fn merge_duplicates(&mut self, keep: TrackId, others: &[TrackId]) -> Result<()> {
+        self.in_one_transaction(|lib| lib.merge_inner(keep, others))
+    }
+
+    fn merge_inner(&mut self, keep: TrackId, others: &[TrackId]) -> Result<()> {
         let others: Vec<TrackId> = others.iter().copied().filter(|o| *o != keep).collect();
         let old: Vec<Track> = others
             .iter()
@@ -165,6 +182,27 @@ impl Library {
         }
         for l in changed {
             self.write(WriteOp::PutList(l));
+        }
+        // The history has no foreign key: its entries move to `keep`.
+        let mut moved = false;
+        for h in &mut self.history {
+            if others.contains(&h.track) {
+                h.track = keep;
+                moved = true;
+            }
+        }
+        if moved {
+            self.write(WriteOp::RetargetHistory {
+                from: others.clone(),
+                to: keep,
+            });
+        }
+        // The saved Automix queue holds track ids too.
+        if let Some(mut q) = self.setting::<Vec<TrackId>>(AUTOMIX_QUEUE) {
+            if q.iter().any(|t| others.contains(t)) {
+                retarget(&mut q, &others, keep);
+                self.set_setting(AUTOMIX_QUEUE, &q)?;
+            }
         }
         self.remove(&others)
     }
@@ -250,5 +288,48 @@ mod tests {
         );
         assert_eq!(lib.list(p).unwrap().tracks, vec![ids[0], ids[4], ids[0]]);
         assert_eq!(lib.list(c).unwrap().tracks, vec![ids[0]]);
+    }
+
+    #[test]
+    fn history_and_automix_queue_follow_the_merge_and_are_saved() {
+        let dir = std::env::temp_dir().join(format!("cratedeck_dupes_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = dir.join("library.sqlite");
+        let (keep, gone, other);
+        {
+            let mut lib = Library::open(&db).unwrap();
+            let ids = lib
+                .add_scanned(vec![
+                    t("Sunrise", 300.0),
+                    t("Sunrise (Original Mix)", 300.5),
+                    t("X", 200.0),
+                ])
+                .unwrap();
+            (keep, gone, other) = (ids[0], ids[1], ids[2]);
+            let h = |min: u64, track| crate::HistoryEntry {
+                played_at_ms: 1_000_000 + min * 60_000,
+                track,
+            };
+            lib.import_history(&[h(0, gone), h(5, other), h(10, keep), h(15, gone)]);
+            lib.set_setting(AUTOMIX_QUEUE, &vec![gone, other]).unwrap();
+            lib.merge_duplicates(keep, &[gone]).unwrap();
+            let s = lib.sessions();
+            assert_eq!(s.len(), 1);
+            let tracks: Vec<TrackId> = s[0].entries.iter().map(|e| e.track).collect();
+            assert_eq!(tracks, vec![keep, other, keep, keep], "no entry lost");
+            assert_eq!(lib.session_text(s[0].start_ms).lines().count(), 4);
+            lib.flush();
+        }
+        // After a restart (the database itself was changed).
+        let lib = Library::open(&db).unwrap();
+        let tracks: Vec<TrackId> = lib.history().iter().map(|e| e.track).collect();
+        assert_eq!(tracks, vec![keep, other, keep, keep]);
+        assert!(lib.get(gone).is_none());
+        assert_eq!(
+            lib.setting::<Vec<TrackId>>(AUTOMIX_QUEUE),
+            Some(vec![keep, other])
+        );
+        drop(lib);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -596,6 +596,19 @@ pub(crate) fn apply_op(tx: &Transaction, op: &WriteOp) -> Result<()> {
             })
             .map_err(sql_err)?;
         }
+        WriteOp::RetargetHistory { from, to } => {
+            let mut st = tx
+                .prepare_cached("UPDATE history SET track_id = ?1 WHERE track_id = ?2")
+                .map_err(sql_err)?;
+            for f in from {
+                st.execute([*to as i64, *f as i64]).map_err(sql_err)?;
+            }
+        }
+        WriteOp::Batch(ops) => {
+            for op in ops {
+                apply_op(tx, op)?;
+            }
+        }
     }
     Ok(())
 }

@@ -615,7 +615,7 @@ impl CrateDeckApp {
             self.automix.dirty = false;
             let _ = self
                 .library
-                .set_setting("automix_queue", &self.automix.queue);
+                .set_setting(library::dupes::AUTOMIX_QUEUE, &self.automix.queue);
         }
         if self.automix.state != RunState::Running {
             return;
