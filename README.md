@@ -86,6 +86,7 @@ Manual test run before a release: [docs/QA.md](docs/QA.md).
 | | Flexible grids with tempo changes: markers from the analysis (beat following), from rekordbox/Traktor or set by hand; sync, loops, quantize and Automix follow the local tempo | ✅ |
 | | Jog wheel and mouse scratching without timecode, slip mode, loop rolls, reverse, censor, brake, spinback | ✅ |
 | | One-knob channel effects (filter, dub echo, space, noise, gate/crush, pitch), EQ models (isolator, classic, two bands), Mix Point Link | ✅ |
+| | Library: multiple selection, free columns, field search syntax, covers, missing files and disconnected drives, tag editor (optionally into the files), nested playlist folders, folder view and mirrored crates, smart playlists, duplicates, history sessions, M3U8 and rekordbox XML export, suggestions | ✅ |
 | | Phrase detection for better Automix mix points | open |
 | | Signed packages (macOS notarisation, Windows code signing) | open |
 
@@ -203,6 +204,68 @@ Installation with a menu entry and icons (`share/applications/cratedeck.desktop`
 * **MIDI:** *Settings → MIDI*: choose a controller, click “Learn” next to a
   function and move the control. Mappings are saved as TOML
   (`<config>/CrateDeck/midi/mapping.toml`) and can be exported/loaded.
+
+### Library
+
+![Library with columns, playlist folders, smart playlist and suggestions](shots/library.png)
+
+*Field search, a multiple selection, extra columns (colour, rating, year,
+format), playlist folders with a smart playlist and the suggestions panel.*
+
+* **Selection:** click, Shift-click (range), Ctrl/Cmd-click (add), Ctrl/Cmd+A.
+  Every action in the right-click menu works on the whole selection –
+  dragging into a list, analysing, stems, Automix, tag editing, removing
+  (with confirmation).
+* **Columns:** right-click on the table header shows or hides columns
+  (album, year, comment, rating stars – clickable, plays, last played, added,
+  format/bitrate, LUFS, colour, cover, …). Drag a header to reorder it; widths
+  and order are saved.
+* **Search syntax:** plain words search everywhere; fields narrow it down:
+  `bpm:120-128`, `bpm:>=124`, `key:8A` (`key:8A~` = harmonically compatible),
+  `genre:house`, `rating:>=4`, `year:2020-2024`, `added:<30d`,
+  `lastplayed:>90d`, `stems:ki`, `missing:yes`, `offline:yes`, `-artist:xyz`
+  excludes, `"deep house"` keeps spaces. The **?** next to the search field
+  lists everything; a ⚠ shows unknown fields.
+* **Covers** are read in the background into a cache and shown in the deck
+  header and as a column.
+* **Missing files** are greyed with ⚠; the filter *Missing files (n)* shows
+  them. Right-click → *Locate file …* or *Search folder …* finds moved files
+  by name, length and size and keeps cues, lists and history.
+* **Tags:** right-click → *Edit tags …* for one or many tracks (only changed
+  fields are written). *Write tags into files* (off by default) also changes
+  the audio files – safely through a verified copy, never for a track that is
+  loaded on a deck.
+* **Playlist folders:** *+* next to *Playlists & crates* creates playlists,
+  crates, smart playlists and folders; folders nest, lists and folders are
+  moved by dragging, deleting a folder moves its content up. rekordbox and
+  Traktor imports keep their folders.
+* **Folder view:** *Folders* in the sidebar shows the music folders as on disk
+  (*incl. sub folders* switch) and follows changes on disk. When importing a
+  folder CrateDeck asks: collection only, collection and folder view
+  (default), or also mirrored as crates. Mirrored crates (↻) stay connected:
+  new files are added, nothing is removed automatically; *Disconnect from the
+  folder* turns them into normal crates.
+* **Smart playlists (⚡):** rules in the search syntax, “all rules” or “any
+  rule”, sort and limit; they update by themselves.
+* **Duplicates:** *File → Find duplicates …* groups tracks with the same
+  normalised title and artist and a length within ±2 s (optionally loudness
+  as a light fingerprint). Choose the track to keep; list entries, cues,
+  rating and plays move to it.
+* **History in sessions:** a new session starts after a 2-hour pause or by
+  right-click on *History → Start a new session*. A session can be saved as
+  a playlist or exported/copied as a text track list.
+* **Export:** *File → Export as rekordbox XML …* (tracks, cues, grid,
+  playlists and folders) and M3U8 for the view or any list.
+* **External drives:** CrateDeck remembers the drive of every music folder
+  (volume serial / UUID). Tracks on an unplugged drive are *not connected*
+  (⏏, greyed), not missing; *Connected drives only* hides them. When the drive
+  comes back, CrateDeck watches it again, syncs its folders (“12 new tracks”)
+  and resumes paused analysis and stem jobs. A new drive letter or mount
+  point is detected and all paths (tracks, crates, sample folders, sampler
+  banks) are rewritten.
+* **Suggestions:** the *Suggestions* button shows tracks that mix well after
+  the playing deck (played key and tempo) – double-click loads onto the free
+  deck.
 
 ### Four decks
 

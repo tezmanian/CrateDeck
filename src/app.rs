@@ -2065,6 +2065,21 @@ impl CrateDeckApp {
                 });
             }
             self.browser.query = "bpm:118-130 -genre:techno".into();
+            // Playlist folders, a smart playlist, a session, suggestions.
+            if let Ok(f) = self.library.create_list_folder("Gigs 2026", None) {
+                let lists: Vec<u64> = self.library.lists().iter().map(|l| l.id).collect();
+                for l in lists.into_iter().take(2) {
+                    let _ = self.library.move_to_folder(l, Some(f));
+                }
+                let _ = self.library.create_smart(library::SmartList {
+                    name: "Peak time".into(),
+                    folder: Some(f),
+                    rules: "bpm:>=124 rating:>=3".into(),
+                    ascending: true,
+                    ..Default::default()
+                });
+            }
+            self.browser.show_suggest = true;
             let v: Vec<TrackId> = ids.iter().copied().take(6).collect();
             self.browser.selection.click(&v, v[1], false, false);
             self.browser.selection.click(&v, v[4], true, false);

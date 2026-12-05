@@ -376,7 +376,7 @@ fn level(app: &mut CrateDeckApp, ui: &mut egui::Ui, parent: Option<u64>) {
         state
             .show_header(ui, |ui| {
                 let r = ui.add(
-                    egui::Label::new(RichText::new(format!("▤ {}", f.name)).strong())
+                    egui::Label::new(RichText::new(format!("📁 {}", f.name)).strong())
                         .sense(egui::Sense::click_and_drag()),
                 );
                 if r.drag_started() {
@@ -462,7 +462,7 @@ fn level(app: &mut CrateDeckApp, ui: &mut egui::Ui, parent: Option<u64>) {
         if renaming(app, ui, m.id, false) {
             continue;
         }
-        let resp = entry(app, ui, Source::Smart(m.id), format!("✦ {}", m.name))
+        let resp = entry(app, ui, Source::Smart(m.id), format!("⚡ {}", m.name))
             .interact(egui::Sense::click_and_drag())
             .on_hover_text(format!("{}: {}", tr("Smart Playlist"), m.rules));
         if resp.drag_started() {

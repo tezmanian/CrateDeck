@@ -64,6 +64,57 @@ ohne Tags, eine 0-Byte-Datei und eine absichtlich beschädigte Datei.
   nur eine Playlist: Die CSV öffnet sich mit Umlauten korrekt in einer
   Tabellenkalkulation.
 
+## 2a. Bibliothek ausbauen
+
+- [ ] **Mehrfachauswahl:** Shift-Klick, Strg/Cmd-Klick, Strg/Cmd+A; die Auswahl
+  in eine Playlist ziehen (alle kommen an), „Aus der Bibliothek entfernen“ fragt
+  nach und entfernt alle.
+- [ ] **Spalten:** Rechtsklick auf den Kopf, Album, Bewertung, Farbe, Cover
+  einblenden; eine Spalte ziehen und breiter machen – nach einem Neustart
+  ist alles so. Sterne in der Spalte anklicken setzt die Bewertung.
+- [ ] **Suchsyntax:** `bpm:120-128 key:8A~ -genre:techno` liefert das
+  Erwartete; `foo:bar` zeigt ein ⚠; das **?** zeigt die Hilfe.
+- [ ] **Cover:** erscheinen nach kurzer Zeit in der Spalte und im Deck-Kopf,
+  ohne dass die Tabelle ruckelt (Ordner mit vielen Tracks).
+- [ ] **Fehlende Datei:** eine Datei umbenennen – nach spätestens 20 s grau mit
+  ⚠; „Datei suchen …“ verknüpft sie neu, Cues bleiben. Eine Datei innerhalb
+  eines beobachteten Ordners verschieben: Der Track folgt von selbst.
+- [ ] **Tag-Editor:** drei Tracks, nur das Genre ändern – nur das Genre ändert
+  sich. Mit „Tags in Dateien schreiben“: eine MP3, FLAC und M4A danach in
+  einem anderen Programm prüfen; ein Track auf einem Deck wird übersprungen.
+- [ ] **Playlist-Ordner:** Ordner anlegen, Unterordner, Listen hineinziehen,
+  umbenennen, Ordner löschen (Inhalt rückt hoch); nach einem Neustart gleich.
+- [ ] **Import mit Ordneransicht** und **„als Crates spiegeln“:** Ordnerbaum
+  in der Seitenleiste, Schalter „inkl. Unterordner“; eine neue Datei in einen
+  gespiegelten Ordner kopieren – sie landet in der Crate (↻); „Verbindung
+  lösen“ stoppt das.
+- [ ] **Smart Playlist:** `bpm:>=124 rating:>=3`, Höchstens 10, Sortierung
+  BPM – die Liste ändert sich, wenn ein Track eine Bewertung bekommt.
+- [ ] **Duplikate:** eine Datei doppelt importieren (Kopie mit anderem Namen):
+  Datei → Duplikate finden zeigt die Gruppe; Zusammenführen behält Cues,
+  Listeneinträge und Bewertung.
+- [ ] **Sitzungen:** Rechtsklick auf Verlauf → Neue Sitzung beginnen, zwei
+  Tracks spielen – eine neue Sitzung; „Als Playlist speichern“ und
+  „Tracklist als Text exportieren“.
+- [ ] **Export:** Datei → Als rekordbox-XML exportieren … und in rekordbox
+  importieren: Tracks, Cues, Grid und Ordner kommen an. M3U8 einer Playlist
+  in einem Player öffnen.
+- [ ] **Externes Laufwerk:** Musikordner auf einem USB-Stick importieren,
+  Stick abziehen – nach wenigen Sekunden sind die Tracks grau mit ⏏ (nicht ⚠),
+  Laden meldet „Laufwerk ‚Name‘ ist nicht verbunden“, „Nur verbundene
+  Laufwerke“ blendet sie aus. Eine Analyse auf dem Stick läuft dabei
+  sauber aus. Wieder anstecken: Statuszeile „Laufwerk … verbunden – n neue
+  Tracks“, die Analyse läuft weiter.
+- [ ] **Anderer Laufwerksbuchstabe:** (Windows: Datenträgerverwaltung,
+  Linux/macOS: anderer Mount-Punkt) – die Pfade werden umgeschrieben, auch
+  Sample-Ordner und Sampler-Banken.
+- [ ] **Vorschläge:** Track auf Deck A spielen, „Vorschläge“ – passende Tracks
+  mit Grund; Doppelklick lädt auf Deck B.
+- [ ] **MCP:** `search_library` mit `bpm:120-128`, `list_playlists` zeigt
+  Smart Playlists, `get_playlist` liest eine Smart Playlist.
+- [ ] **50 000 Tracks** (z. B. durch Testdaten): Suche, Sortieren und Scrollen
+  bleiben flüssig (Statuszeile „UI … Hz“).
+
 ## 3. Decks, Sync und Grid
 
 - [ ] **Track auf A und B ziehen, Play, Cue (CDJ-Verhalten):** Cue im Stand

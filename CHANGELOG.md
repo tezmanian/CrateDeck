@@ -100,9 +100,55 @@ and the project follows [Semantic Versioning](https://semver.org/).
   without touching faders or EQ (optional: transition like Automix). Link
   symbol and countdown in beats on both decks, keyboard/MIDI action, MCP
   `link_mix_points`.
+- **Library – operation:** multiple selection (Shift/Ctrl/Cmd-click,
+  Ctrl/Cmd+A) for every action incl. drag into lists and removing with a
+  confirmation; columns chosen by right-click on the header, reordered by
+  dragging, widths saved; new columns album, year, comment, clickable rating
+  stars, plays, last played, added, format/bitrate, LUFS, colour, cover.
+- **Search syntax** with fields (`bpm:120-128`, `key:8A~`, `rating:>=4`,
+  `added:<30d`, `-artist:x`, `"phrase"`, …) as a pure parser, help popup and
+  warnings for unknown fields; 50 000 tracks filter and sort in a few ms.
+- **Covers** read in the background into a thumbnail cache, shown in the deck
+  header and as a column.
+- **Missing files:** greyed with a symbol, own filter, *Locate file …* and
+  *Search folder …* (by name, length and size; cues, lists and history stay).
+  Files moved inside watched folders keep their track; the watcher follows
+  new and renamed folders.
+- **Tag editor** for one or many tracks (only changed fields); optional
+  *Write tags into files* (off by default) through a verified copy, never
+  for a track loaded on a deck.
+- **Nested playlist folders** (create, rename, delete – content moves up,
+  drag to move); rekordbox and Traktor folders are taken over.
+- **Folder view** of the music folders with *incl. sub folders*; import asks
+  for collection only / folder view / mirrored crates; mirrored crates stay
+  connected (new files added, nothing removed, *Disconnect*).
+- **Smart playlists** with rules in the search syntax, all/any, sort, limit.
+- **Duplicates** window: normalised title and artist, length ±2 s, optional
+  loudness fingerprint; merging keeps list entries, cues, rating and plays.
+- **History sessions** (new after 2 h or by hand), save as playlist, text
+  track list export.
+- **Export as M3U8 and rekordbox XML** (cues, grid markers, folders) with a
+  round-trip test.
+- **External drives:** drive id per music folder (Windows volume serial,
+  Linux FS UUID, macOS volume UUID), background check every 3 s, status
+  *not connected* distinct from *missing*, filter *Connected drives only*,
+  “Drive ‘X’ is not connected” on load, watcher restart and quick sync with
+  a “n new tracks” notice on reconnect, automatic path rewrite for a new
+  drive letter / mount point (tracks, crates, folder view, sample folders,
+  sampler banks), analysis and stem jobs pause and resume.
+- **Suggestions panel** next to the table (same scoring as the MCP tool
+  `suggest_next_tracks`).
+- **MCP:** `search_library` understands the field syntax; `list_playlists`
+  and `get_playlist` read smart playlists and folders (read only – no
+  deleting tracks, no tag writing).
 
 ### Changed
 
+- Library database schema 4 (migrations 3 and 4: year, colour, format,
+  bitrate; playlist folders, smart playlists, history breaks, drives). Older
+  libraries load unchanged.
+- JSON export format version 2 (adds folders, smart playlists, sessions,
+  drives, folder view); version 1 files still load.
 - **The library is stored in SQLite** (`library.sqlite`) instead of redb:
   real tables for tracks, hot cues, grid markers, lists with their entries,
   history, folders and settings, foreign keys with cascades, WAL mode, a

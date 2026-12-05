@@ -39,22 +39,26 @@ pub fn browser(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 if app.library.is_empty() {
                     welcome(app, ui, ctx);
                 } else if app.browser.show_suggest {
-                    let h = ui.available_height();
-                    let w = ui.available_width();
-                    let side = (w * 0.24).clamp(200.0, 300.0);
-                    ui.horizontal_top(|ui| {
-                        ui.allocate_ui_with_layout(
-                            vec2(w - side - 10.0, h),
-                            Layout::top_down(Align::Min),
-                            |ui| table(app, ui, ctx),
-                        );
-                        ui.separator();
-                        ui.allocate_ui_with_layout(
-                            vec2(ui.available_width(), h),
-                            Layout::top_down(Align::Min),
-                            |ui| super::suggest::panel(app, ui, ctx),
-                        );
+                    // Fixed rects: the table may not push the panel away.
+                    let r = ui.available_rect_before_wrap();
+                    let side = (r.width() * 0.24).clamp(220.0, 320.0);
+                    let table_rect =
+                        egui::Rect::from_min_max(r.min, egui::pos2(r.max.x - side - 8.0, r.max.y));
+                    let side_rect =
+                        egui::Rect::from_min_max(egui::pos2(r.max.x - side, r.min.y), r.max);
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(table_rect), |ui| {
+                        ui.set_clip_rect(table_rect.intersect(ui.clip_rect()));
+                        table(app, ui, ctx);
                     });
+                    ui.painter().vline(
+                        r.max.x - side - 4.0,
+                        r.y_range(),
+                        Stroke::new(1.0_f32, theme::BORDER),
+                    );
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(side_rect), |ui| {
+                        super::suggest::panel(app, ui, ctx);
+                    });
+                    ui.allocate_rect(r, Sense::hover());
                 } else {
                     table(app, ui, ctx);
                 }

@@ -84,6 +84,7 @@ Manueller Testdurchlauf vor einem Release: [docs/QA.md](docs/QA.md).
 | | Flexible Raster mit Tempowechseln: Marker aus der Analyse (Beat-Verfolgung), aus rekordbox/Traktor oder von Hand; Sync, Loops, Quantize und Automix folgen dem lokalen Tempo | ✅ |
 | | Jogwheel- und Maus-Scratchen ohne Timecode, Slip-Modus, Loop-Rolls, Reverse, Censor, Brake, Spinback | ✅ |
 | | Kanal-FX mit einem Regler (Filter, Dub Echo, Space, Noise, Gate/Crush, Pitch), EQ-Modelle (Isolator, klassisch, 2 Bänder), Mix Point Link | ✅ |
+| | Bibliothek: Mehrfachauswahl, freie Spalten, Feld-Suchsyntax, Cover, fehlende Dateien und getrennte Laufwerke, Tag-Editor (optional in die Dateien), verschachtelte Playlist-Ordner, Ordneransicht und gespiegelte Crates, Smart Playlists, Duplikate, Verlaufs-Sitzungen, Export als M3U8 und rekordbox-XML, Vorschläge | ✅ |
 | | Phrasen-Erkennung für bessere Automix-Mix-Punkte | offen |
 | | Signierte Pakete (macOS-Notarisierung, Windows-Codesignatur) | offen |
 
@@ -204,6 +205,71 @@ Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.des
 * **MIDI:** *Einstellungen → MIDI*: Controller wählen, „Lernen“ neben einer
   Funktion klicken und den Regler bewegen. Mappings werden als TOML gespeichert
   (`<Konfig>/CrateDeck/midi/mapping.toml`) und lassen sich exportieren/laden.
+
+### Bibliothek
+
+![Bibliothek mit Spalten, Playlist-Ordnern, Smart Playlist und Vorschlägen](shots/library.png)
+
+*Feldsuche, Mehrfachauswahl, zusätzliche Spalten (Farbe, Bewertung, Jahr,
+Format), Playlist-Ordner mit einer Smart Playlist und die Vorschläge.*
+
+* **Auswahl:** Klick, Shift-Klick (Bereich), Strg/Cmd-Klick (hinzufügen),
+  Strg/Cmd+A. Jede Aktion im Rechtsklick-Menü wirkt auf die ganze Auswahl –
+  in eine Liste ziehen, analysieren, Stems, Automix, Tags bearbeiten,
+  entfernen (mit Rückfrage).
+* **Spalten:** Rechtsklick auf den Tabellenkopf blendet Spalten ein und aus
+  (Album, Jahr, Kommentar, Bewertung – klickbare Sterne, Gespielt, Zuletzt
+  gespielt, Hinzugefügt, Format/Bitrate, LUFS, Farbe, Cover, …). Einen
+  Spaltenkopf ziehen ändert die Reihenfolge; Breiten und Reihenfolge werden
+  gespeichert.
+* **Suchsyntax:** Freie Wörter suchen überall, Felder grenzen ein:
+  `bpm:120-128`, `bpm:>=124`, `key:8A` (`key:8A~` = harmonisch passend),
+  `genre:house`, `rating:>=4`, `year:2020-2024`, `added:<30d`,
+  `lastplayed:>90d`, `stems:ki`, `missing:yes`, `offline:yes`, `-artist:xyz`
+  schließt aus, `"deep house"` hält Leerzeichen zusammen. Das **?** neben dem
+  Suchfeld zeigt alles; ein ⚠ meldet unbekannte Felder.
+* **Cover** werden im Hintergrund in einen Cache gelesen und im Deck-Kopf und
+  als Spalte gezeigt.
+* **Fehlende Dateien** sind grau mit ⚠; der Filter *Fehlende Dateien (n)*
+  zeigt sie. Rechtsklick → *Datei suchen …* oder *Ordner durchsuchen …* findet
+  verschobene Dateien über Name, Länge und Größe; Cues, Listen und Verlauf
+  bleiben erhalten.
+* **Tags:** Rechtsklick → *Tags bearbeiten …* für einen oder viele Tracks (nur
+  geänderte Felder werden geschrieben). *Tags in Dateien schreiben* (aus
+  Werk aus) ändert auch die Audiodateien – sicher über eine geprüfte Kopie,
+  nie bei einem Track, der auf einem Deck liegt.
+* **Playlist-Ordner:** *+* neben *Playlists & Crates* legt Playlists, Crates,
+  Smart Playlists und Ordner an; Ordner lassen sich verschachteln, Listen und
+  Ordner per Ziehen verschieben, beim Löschen eines Ordners rückt der Inhalt
+  eine Ebene hoch. rekordbox- und Traktor-Importe behalten ihre Ordner.
+* **Ordneransicht:** *Ordner* in der Seitenleiste zeigt die Musikordner wie auf
+  der Platte (Schalter *inkl. Unterordner*) und folgt Änderungen auf der
+  Platte. Beim Import fragt CrateDeck: nur Sammlung, Sammlung und
+  Ordneransicht (Standard) oder zusätzlich als Crates spiegeln. Gespiegelte
+  Crates (↻) bleiben verbunden: neue Dateien kommen dazu, entfernt wird nichts
+  automatisch; *Verbindung zum Ordner lösen* macht normale Crates daraus.
+* **Smart Playlists (⚡):** Regeln in der Suchsyntax, „alle Regeln“ oder „eine
+  Regel genügt“, Sortierung und Höchstzahl; sie aktualisieren sich selbst.
+* **Duplikate:** *Datei → Duplikate finden …* gruppiert Tracks mit gleichem
+  (normalisiertem) Titel und Artist und einer Länge innerhalb ±2 s (optional
+  Lautheit als leichter Fingerabdruck). Den zu behaltenden Track wählen;
+  Listeneinträge, Cues, Bewertung und Plays gehen auf ihn über.
+* **Verlauf in Sitzungen:** Eine neue Sitzung beginnt nach 2 Stunden Pause
+  oder per Rechtsklick auf *Verlauf → Neue Sitzung beginnen*. Eine Sitzung
+  lässt sich als Playlist speichern oder als Text-Tracklist exportieren bzw.
+  kopieren.
+* **Export:** *Datei → Als rekordbox-XML exportieren …* (Tracks, Cues, Grid,
+  Playlists und Ordner) sowie M3U8 für die Ansicht oder jede Liste.
+* **Externe Laufwerke:** CrateDeck merkt sich das Laufwerk jedes Musikordners
+  (Volume-Seriennummer / UUID). Tracks auf einem abgezogenen Laufwerk sind
+  *nicht verbunden* (⏏, grau), nicht fehlend; *Nur verbundene Laufwerke*
+  blendet sie aus. Kommt das Laufwerk zurück, beobachtet CrateDeck es wieder,
+  gleicht seine Ordner ab („12 neue Tracks“) und setzt pausierte Analyse- und
+  Stem-Aufträge fort. Ein neuer Laufwerksbuchstabe oder Mount-Punkt wird
+  erkannt, und alle Pfade (Tracks, Crates, Sample-Ordner, Sampler-Banken)
+  werden umgeschrieben.
+* **Vorschläge:** Der Knopf *Vorschläge* zeigt Tracks, die zum laufenden Deck
+  passen (gespielte Tonart und Tempo) – Doppelklick lädt auf das freie Deck.
 
 ### Vier Decks
 
