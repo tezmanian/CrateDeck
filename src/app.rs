@@ -205,12 +205,36 @@ pub struct MidiState {
     pub learn: Arc<Mutex<Option<(String, midi::ControlMode)>>>,
     /// Last received control (for display).
     pub last: Arc<Mutex<Option<String>>>,
-    ui_tx: Sender<MidiUi>,
+    pub ui_tx: Sender<MidiUi>,
     /// Output to the controller (LED feedback), if the device has one.
     pub out: Option<midi::OutputConnection>,
-    /// Side states last sent to the LEDs.
-    pub led_sent: Option<[bool; 2]>,
     ui_rx: Receiver<MidiUi>,
+    /// Bumped when the mapping changes (the MIDI thread prepares it anew).
+    pub generation: Arc<std::sync::atomic::AtomicU64>,
+    /// Recent incoming messages (Settings → MIDI → Monitor).
+    pub monitor: Arc<Mutex<midi::monitor::Monitor>>,
+    /// Shift held per side (for LEDs with a Shift variant).
+    pub shifted: Arc<[core_audio::atomic::Flag; 2]>,
+    /// Time base of the monitor and the LED blink phase.
+    pub started: Instant,
+    /// LED feedback.
+    pub leds: crate::controller::LedRuntime,
+    /// Port lists from the background poll.
+    pub ports_rx: Option<Receiver<crate::controller::Ports>>,
+    /// Latest port lists.
+    pub ports: crate::controller::Ports,
+    /// Where the active mapping comes from.
+    pub origin: crate::controller::Origin,
+    /// Port that failed to open (not retried until it disappears).
+    pub failed: Option<String>,
+    /// Audio setup the connected controller suggests (asked once).
+    pub audio_offer: Option<midi::AudioHint>,
+    /// Guided learning: messages go here instead of to the mapping.
+    pub guide_events: Arc<Mutex<Option<Sender<midi::MidiEvent>>>>,
+    /// Running guided learning.
+    pub guide: Option<crate::ui::midi_ui::GuideUi>,
+    /// Monitor window open.
+    pub monitor_open: bool,
 }
 
 /// Messages from the MIDI thread to the GUI.
@@ -219,6 +243,26 @@ pub enum MidiUi {
     Action(Action),
     /// A control was learned.
     Learned(String, midi::MidiKey),
+    /// A performance pad (as the deck's pad mode says).
+    Pad {
+        /// Deck.
+        deck: usize,
+        /// Pad 0..8.
+        pad: usize,
+        /// Pressed or released.
+        pressed: bool,
+        /// Shift held.
+        shift: bool,
+    },
+    /// Switch a deck's pad mode.
+    PadMode {
+        /// Deck.
+        deck: usize,
+        /// Mode.
+        mode: crate::ui::deck::PadMode,
+    },
+    /// Library browse encoder: steps (negative = up).
+    Browse(i32),
 }
 
 struct Screenshot {
@@ -401,8 +445,23 @@ impl CrateDeckApp {
                 last: Arc::new(Mutex::new(None)),
                 ui_tx,
                 out: None,
-                led_sent: None,
                 ui_rx,
+                generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                monitor: Arc::new(Mutex::new(midi::monitor::Monitor::default())),
+                shifted: Arc::new([
+                    core_audio::atomic::Flag::new(false),
+                    core_audio::atomic::Flag::new(false),
+                ]),
+                started: Instant::now(),
+                leds: Default::default(),
+                ports_rx: None,
+                ports: Default::default(),
+                origin: Default::default(),
+                failed: None,
+                audio_offer: None,
+                guide_events: Arc::new(Mutex::new(None)),
+                guide: None,
+                monitor_open: false,
             },
             watcher: None,
             status,
@@ -486,9 +545,8 @@ impl CrateDeckApp {
                 app.restart_timecode();
             }
         } else {
-            if let Some(dev) = app.cfg.midi_device.clone() {
-                app.connect_midi(&dev, &cc.egui_ctx);
-            }
+            // Controllers are found by the port poll (also after plugging in).
+            app.midi.ports_rx = Some(crate::controller::spawn_port_poll(cc.egui_ctx.clone()));
             app.restart_watcher(&cc.egui_ctx);
             app.restart_mcp(&cc.egui_ctx);
             if !app.demo_mode {
@@ -1365,93 +1423,6 @@ impl CrateDeckApp {
 
     // ----- MIDI -------------------------------------------------------------
 
-    /// Open a MIDI input and route its messages.
-    pub fn connect_midi(&mut self, name: &str, ctx: &egui::Context) {
-        self.midi.conn = None;
-        let mapping = self.midi.mapping.clone();
-        let learn = self.midi.learn.clone();
-        let last = self.midi.last.clone();
-        let ctl = self.ctl.clone();
-        let ui_tx = self.midi.ui_tx.clone();
-        let ctx2 = ctx.clone();
-        let result = midi::connect(name, move |ev| {
-            if let Ok(mut l) = learn.lock() {
-                if let Some((target, mode)) = l.take() {
-                    if let Ok(mut m) = mapping.lock() {
-                        m.learn(ev.key, &target, mode);
-                    }
-                    let _ = ui_tx.send(MidiUi::Learned(target, ev.key));
-                    ctx2.request_repaint();
-                    return;
-                }
-            }
-            if let Ok(mut l) = last.lock() {
-                *l = Some(ev.key.to_string());
-            }
-            let (bindings, jog): (Vec<midi::Binding>, midi::JogSettings) = mapping
-                .lock()
-                .map(|m| (m.lookup(&ev.key).cloned().collect(), m.jog))
-                .unwrap_or_default();
-            ctl.state.jog_secs_per_tick.set(jog.secs_per_tick());
-            for b in bindings {
-                match b.mode {
-                    midi::ControlMode::Button => {
-                        if let Some(a) = Action::from_id(&b.target).map(|a| ctl.route_midi(a)) {
-                            if !ctl.perform(a, ev.pressed) && ev.pressed {
-                                let _ = ui_tx.send(MidiUi::Action(a));
-                            }
-                        }
-                    }
-                    midi::ControlMode::Absolute | midi::ControlMode::Relative => {
-                        let steps = b.encoding.decode(ev.raw);
-                        ctl.continuous(&ctl.route_target(&b.target), ev.value, steps);
-                    }
-                }
-            }
-            ctx2.request_repaint();
-        });
-        match result {
-            Ok(c) => {
-                self.midi.conn = Some(c);
-                // Output for LEDs (optional – many devices have one).
-                self.midi.out = midi::connect_output(name).ok();
-                self.midi.led_sent = None;
-                self.cfg.midi_device = Some(name.to_string());
-                self.set_status(
-                    tf!(
-                        "MIDI-Controller verbunden: {name}",
-                        "MIDI controller connected: {name}"
-                    ),
-                    false,
-                );
-            }
-            Err(e) => self.set_status(format!("MIDI: {e}"), true),
-        }
-    }
-
-    /// Persist the MIDI mapping.
-    pub fn save_mapping(&mut self) {
-        let path = config::config_dir().join("midi").join("mapping.toml");
-        let r: Option<Result<(), String>> = self
-            .midi
-            .mapping
-            .lock()
-            .ok()
-            .map(|m| m.save(&path).map_err(|e| e.to_string()));
-        match r {
-            Some(Ok(())) => self.set_status(
-                tf!(
-                    "MIDI-Mapping gespeichert: {}",
-                    "MIDI mapping saved: {}",
-                    path.display()
-                ),
-                false,
-            ),
-            Some(Err(e)) => self.set_status(format!("MIDI-Mapping: {e}"), true),
-            None => {}
-        }
-    }
-
     /// The selected and downloaded AI stem model, if any.
     pub fn stem_model(&self) -> Option<&'static crate::ai_stems::ModelInfo> {
         self.cfg
@@ -1531,6 +1502,27 @@ impl CrateDeckApp {
         while let Ok(m) = self.midi.ui_rx.try_recv() {
             match m {
                 MidiUi::Action(a) => self.perform(a, true, ctx),
+                MidiUi::Pad {
+                    deck,
+                    pad,
+                    pressed,
+                    shift,
+                } => crate::pads::pad(self, deck, pad, pressed, shift),
+                MidiUi::PadMode { deck, mode } => {
+                    if deck < NUM_DECKS {
+                        self.decks[deck].pad_mode = mode;
+                    }
+                }
+                MidiUi::Browse(n) => {
+                    let a = if n < 0 {
+                        Action::LibUp
+                    } else {
+                        Action::LibDown
+                    };
+                    for _ in 0..n.unsigned_abs().min(32) {
+                        self.perform(a, true, ctx);
+                    }
+                }
                 MidiUi::Learned(t, k) => {
                     self.set_status(
                         tf!("MIDI gelernt: {t} ← {k}", "MIDI learned: {t} ← {k}"),
@@ -2384,7 +2376,7 @@ impl eframe::App for CrateDeckApp {
         self.vocals_tick(ctx);
         self.preview_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
-        self.update_midi_leds();
+        self.controller_tick(ctx);
         self.update_display_positions(dt);
         self.persist_cues_and_history(dt);
         self.refresh_view();
@@ -2406,46 +2398,13 @@ impl eframe::App for CrateDeckApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.midi_leds_off();
         if self.engine.recorder().is_recording() {
             self.engine.recorder().stop();
         }
         if !self.demo_mode {
             self.cfg.ui_zoom = self.cfg.ui_zoom.clamp(0.6, 2.0);
             self.cfg.save();
-        }
-    }
-}
-
-impl CrateDeckApp {
-    /// Send the side states (A/C, B/D) to controller LEDs when they change.
-    /// States: `side1.deck1`, `side1.deck3`, `side2.deck2`, `side2.deck4`.
-    pub fn update_midi_leds(&mut self) {
-        let now = [
-            self.ctl.state.layer[0].get() && self.ctl.state.four_decks.get(),
-            self.ctl.state.layer[1].get() && self.ctl.state.four_decks.get(),
-        ];
-        if self.midi.led_sent == Some(now) {
-            return;
-        }
-        self.midi.led_sent = Some(now);
-        let Some(out) = self.midi.out.as_mut() else {
-            return;
-        };
-        let outputs = self
-            .midi
-            .mapping
-            .lock()
-            .map(|m| m.outputs.clone())
-            .unwrap_or_default();
-        for o in outputs {
-            let active = match o.state.as_str() {
-                "side1.deck1" => !now[0],
-                "side1.deck3" => now[0],
-                "side2.deck2" => !now[1],
-                "side2.deck4" => now[1],
-                _ => continue,
-            };
-            out.send(&o.message(active));
         }
     }
 }

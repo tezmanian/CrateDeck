@@ -1,0 +1,383 @@
+# Hercules DJControl Starlight – CrateDeck mapping
+#
+# Status: the assignments are NOT filled in yet. No MIDI note or CC number
+# in this file is guessed: Settings → MIDI → "Geführt anlernen" asks for
+# every control below one after the other and takes the numbers from the
+# real device (each LED is checked with you). The result is saved as your
+# own mapping (it has priority) and can be contributed back – see
+# docs/mappings.md and docs/controllers/hercules-djcontrol-starlight.md.
+#
+# Master and headphone volume are handled by the built-in sound card of the
+# device: they are learned as "ignore" so CrateDeck never regulates them a
+# second time.
+
+name = "Hercules DJControl Starlight"
+devices = ["DJControl Starlight"]
+author = "CrateDeck"
+version = "0.1 (guided learning, unverified)"
+source = "Control list from the Hercules product description; MIDI numbers come from the device itself during guided learning (none taken from other software)."
+
+[jog]
+# ungeprüft: steps per turn of the Starlight jog wheel are not checked yet
+# (Settings → MIDI → Jog: turn the wheel once and adjust). secs_per_rev 0.9
+# = one turn of the wheel feels like half a turn of a 33 rpm record.
+ticks_per_rev = 512.0
+secs_per_rev = 0.9
+
+[audio]
+# ungeprüft: channel layout of the built-in sound card; CrateDeck only offers
+# this after asking, and the person checks it (master on the speakers,
+# headphones on the headphone jack).
+device = "DJControl Starlight"
+master = [1, 2]
+headphones = [3, 4]
+verified = false
+
+[[guide]]
+label = "SHIFT (bei zwei SHIFT-Tasten: die linke)"
+label_en = "SHIFT (with two SHIFT buttons: the left one)"
+target = "shift"
+mode = "Button"
+
+[[guide]]
+label = "zweite SHIFT-Taste (rechts), falls vorhanden"
+label_en = "second SHIFT button (right), if there is one"
+target = "shift"
+mode = "Button"
+optional = true
+
+[[guide]]
+label = "PLAY links"
+label_en = "PLAY left"
+target = "side1.play"
+mode = "Button"
+led = "side1.play"
+
+[[guide]]
+label = "CUE links"
+label_en = "CUE left"
+target = "side1.cue"
+mode = "Button"
+led = "side1.cue"
+
+[[guide]]
+label = "SYNC links"
+label_en = "SYNC left"
+target = "side1.sync"
+mode = "Button"
+led = "side1.sync"
+
+[[guide]]
+label = "SHIFT halten + SYNC links (Keylock)"
+label_en = "hold SHIFT + SYNC left (keylock)"
+target = "side1.keylock"
+mode = "Button"
+layer = "Shift"
+optional = true
+
+[[guide]]
+label = "Kopfhörer-Taste (PFL) links"
+label_en = "headphone button (PFL) left"
+target = "side1.pfl"
+mode = "Button"
+led = "side1.pfl"
+
+[[guide]]
+label = "Lautstärke-Fader links ganz hoch und runter"
+label_en = "volume fader left all the way up and down"
+target = "side1.volume"
+mode = "Absolute"
+
+[[guide]]
+label = "Pitch-Fader links ganz hoch und runter"
+label_en = "pitch fader left all the way up and down"
+target = "side1.pitch"
+mode = "Absolute"
+
+[[guide]]
+label = "BASS-Regler links drehen"
+label_en = "turn the BASS knob left"
+target = "side1.eq_low"
+mode = "Absolute"
+
+[[guide]]
+label = "FILTER-Regler links drehen"
+label_en = "turn the FILTER knob left"
+target = "side1.filter"
+mode = "Absolute"
+
+[[guide]]
+label = "GAIN-Regler links drehen, falls vorhanden"
+label_en = "turn the GAIN knob left, if there is one"
+target = "side1.gain"
+mode = "Absolute"
+optional = true
+
+[[guide]]
+label = "Jograd links oben antippen (Berührung)"
+label_en = "touch the top of the jog wheel left"
+target = "side1.jog_touch"
+mode = "Button"
+optional = true
+
+[[guide]]
+label = "Jograd links oben berühren und drehen"
+label_en = "touch the jog wheel left and turn it"
+target = "side1.jog"
+mode = "Relative"
+
+[[guide]]
+label = "Jograd links am Rand drehen (ohne Berührung) – gleiche Meldung wie oben: überspringen"
+label_en = "turn the jog wheel left at the edge (not touching) – same message as above: skip"
+target = "side1.jog_bend"
+mode = "Relative"
+optional = true
+
+[[guide]]
+label = "Pad-Modus HOT CUE links"
+label_en = "pad mode HOT CUE left"
+target = "side1.pad_mode.hotcue"
+mode = "Button"
+optional = true
+led = "side1.pad_mode.hotcue"
+
+[[guide]]
+label = "Pad-Modus LOOP links"
+label_en = "pad mode LOOP left"
+target = "side1.pad_mode.loop"
+mode = "Button"
+optional = true
+led = "side1.pad_mode.loop"
+
+[[guide]]
+label = "Pad-Modus FX links"
+label_en = "pad mode FX left"
+target = "side1.pad_mode.fx"
+mode = "Button"
+optional = true
+led = "side1.pad_mode.fx"
+
+[[guide]]
+label = "Pad-Modus SAMPLER links"
+label_en = "pad mode SAMPLER left"
+target = "side1.pad_mode.sampler"
+mode = "Button"
+optional = true
+led = "side1.pad_mode.sampler"
+
+[[guide]]
+label = "Pad 1 links"
+label_en = "pad 1 left"
+target = "side1.pad_1"
+mode = "Button"
+led = "side1.pad_1"
+
+[[guide]]
+label = "Pad 2 links"
+label_en = "pad 2 left"
+target = "side1.pad_2"
+mode = "Button"
+led = "side1.pad_2"
+
+[[guide]]
+label = "Pad 3 links"
+label_en = "pad 3 left"
+target = "side1.pad_3"
+mode = "Button"
+led = "side1.pad_3"
+
+[[guide]]
+label = "Pad 4 links"
+label_en = "pad 4 left"
+target = "side1.pad_4"
+mode = "Button"
+led = "side1.pad_4"
+
+[[guide]]
+label = "LOAD links (Track auf dieses Deck laden), falls vorhanden"
+label_en = "LOAD left (load a track onto this deck), if there is one"
+target = "side1.load"
+mode = "Button"
+optional = true
+
+[[guide]]
+label = "PLAY rechts"
+label_en = "PLAY right"
+target = "side2.play"
+mode = "Button"
+led = "side2.play"
+
+[[guide]]
+label = "CUE rechts"
+label_en = "CUE right"
+target = "side2.cue"
+mode = "Button"
+led = "side2.cue"
+
+[[guide]]
+label = "SYNC rechts"
+label_en = "SYNC right"
+target = "side2.sync"
+mode = "Button"
+led = "side2.sync"
+
+[[guide]]
+label = "SHIFT halten + SYNC rechts (Keylock)"
+label_en = "hold SHIFT + SYNC right (keylock)"
+target = "side2.keylock"
+mode = "Button"
+layer = "Shift"
+optional = true
+
+[[guide]]
+label = "Kopfhörer-Taste (PFL) rechts"
+label_en = "headphone button (PFL) right"
+target = "side2.pfl"
+mode = "Button"
+led = "side2.pfl"
+
+[[guide]]
+label = "Lautstärke-Fader rechts ganz hoch und runter"
+label_en = "volume fader right all the way up and down"
+target = "side2.volume"
+mode = "Absolute"
+
+[[guide]]
+label = "Pitch-Fader rechts ganz hoch und runter"
+label_en = "pitch fader right all the way up and down"
+target = "side2.pitch"
+mode = "Absolute"
+
+[[guide]]
+label = "BASS-Regler rechts drehen"
+label_en = "turn the BASS knob right"
+target = "side2.eq_low"
+mode = "Absolute"
+
+[[guide]]
+label = "FILTER-Regler rechts drehen"
+label_en = "turn the FILTER knob right"
+target = "side2.filter"
+mode = "Absolute"
+
+[[guide]]
+label = "GAIN-Regler rechts drehen, falls vorhanden"
+label_en = "turn the GAIN knob right, if there is one"
+target = "side2.gain"
+mode = "Absolute"
+optional = true
+
+[[guide]]
+label = "Jograd rechts oben antippen (Berührung)"
+label_en = "touch the top of the jog wheel right"
+target = "side2.jog_touch"
+mode = "Button"
+optional = true
+
+[[guide]]
+label = "Jograd rechts oben berühren und drehen"
+label_en = "touch the jog wheel right and turn it"
+target = "side2.jog"
+mode = "Relative"
+
+[[guide]]
+label = "Jograd rechts am Rand drehen (ohne Berührung) – gleiche Meldung wie oben: überspringen"
+label_en = "turn the jog wheel right at the edge (not touching) – same message as above: skip"
+target = "side2.jog_bend"
+mode = "Relative"
+optional = true
+
+[[guide]]
+label = "Pad-Modus HOT CUE rechts"
+label_en = "pad mode HOT CUE right"
+target = "side2.pad_mode.hotcue"
+mode = "Button"
+optional = true
+led = "side2.pad_mode.hotcue"
+
+[[guide]]
+label = "Pad-Modus LOOP rechts"
+label_en = "pad mode LOOP right"
+target = "side2.pad_mode.loop"
+mode = "Button"
+optional = true
+led = "side2.pad_mode.loop"
+
+[[guide]]
+label = "Pad-Modus FX rechts"
+label_en = "pad mode FX right"
+target = "side2.pad_mode.fx"
+mode = "Button"
+optional = true
+led = "side2.pad_mode.fx"
+
+[[guide]]
+label = "Pad-Modus SAMPLER rechts"
+label_en = "pad mode SAMPLER right"
+target = "side2.pad_mode.sampler"
+mode = "Button"
+optional = true
+led = "side2.pad_mode.sampler"
+
+[[guide]]
+label = "Pad 1 rechts"
+label_en = "pad 1 right"
+target = "side2.pad_1"
+mode = "Button"
+led = "side2.pad_1"
+
+[[guide]]
+label = "Pad 2 rechts"
+label_en = "pad 2 right"
+target = "side2.pad_2"
+mode = "Button"
+led = "side2.pad_2"
+
+[[guide]]
+label = "Pad 3 rechts"
+label_en = "pad 3 right"
+target = "side2.pad_3"
+mode = "Button"
+led = "side2.pad_3"
+
+[[guide]]
+label = "Pad 4 rechts"
+label_en = "pad 4 right"
+target = "side2.pad_4"
+mode = "Button"
+led = "side2.pad_4"
+
+[[guide]]
+label = "LOAD rechts (Track auf dieses Deck laden), falls vorhanden"
+label_en = "LOAD right (load a track onto this deck), if there is one"
+target = "side2.load"
+mode = "Button"
+optional = true
+
+[[guide]]
+label = "Crossfader ganz nach links und rechts"
+label_en = "crossfader all the way left and right"
+target = "mixer.crossfader"
+mode = "Absolute"
+
+[[guide]]
+label = "Browser-Drehregler drehen"
+label_en = "turn the browser encoder"
+target = "library.browse"
+mode = "Relative"
+
+[[guide]]
+label = "MASTER-Lautstärke drehen (regelt das Gerät selbst)"
+label_en = "turn MASTER volume (the device handles it)"
+target = "mixer.master"
+mode = "Absolute"
+ignore = true
+optional = true
+
+[[guide]]
+label = "Kopfhörer-Lautstärke drehen (regelt das Gerät selbst)"
+label_en = "turn headphone volume (the device handles it)"
+target = "mixer.cue_volume"
+mode = "Absolute"
+ignore = true
+optional = true

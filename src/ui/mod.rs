@@ -7,6 +7,7 @@ pub mod columns;
 pub mod components_tab;
 pub mod deck;
 pub mod logo;
+pub mod midi_ui;
 pub mod mixer;
 pub mod models_tab;
 pub mod sampler_extra;
@@ -117,6 +118,7 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
     crate::library_io::windows(app, ctx);
     crate::tag_editor::window(app, ctx);
     crate::library_windows::windows(app, ctx);
+    midi_ui::windows(app, ctx);
     browser::remove_dialog(app, ctx);
     sampler_extra::banks_window(app, ctx);
     sampler_extra::editor_window(app, ctx);

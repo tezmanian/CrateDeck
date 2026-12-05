@@ -105,6 +105,9 @@ pub struct AppConfig {
     pub import_mode: u8,
     /// The analysis sets hot cues on phrase borders (only empty slots).
     pub phrase_cues: bool,
+    /// Audio devices whose suggested setup (built-in controller sound card)
+    /// the user declined.
+    pub audio_offer_declined: Vec<String>,
 }
 
 impl AppConfig {
@@ -209,6 +212,7 @@ impl Default for AppConfig {
             write_tags: false,
             import_mode: 1,
             phrase_cues: false,
+            audio_offer_declined: Vec::new(),
         }
     }
 }

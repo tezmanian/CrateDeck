@@ -221,6 +221,13 @@ impl<T: Clone> Router<T> {
         outcome
     }
 
+    /// Forget all soft-takeover states (a side now controls another deck).
+    pub fn reset_takeover(&mut self) {
+        for t in self.takeover.iter_mut().flatten() {
+            t.reset();
+        }
+    }
+
     /// Soft takeover of an absolute control for `deck`: does the hardware
     /// value `hw` act, given the current software value? Bindings with
     /// `soft_takeover = false` always act.

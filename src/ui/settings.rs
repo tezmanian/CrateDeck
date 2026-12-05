@@ -369,8 +369,10 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
 
 fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     if app.settings.midi_ports.is_empty() {
-        app.settings.midi_ports = midi::list_inputs();
+        app.settings.midi_ports = app.midi.ports.inputs.clone();
     }
+    super::midi_ui::controller_section(app, ui, ctx);
+    ui.separator();
     ui.horizontal(|ui| {
         ui.label(tr("Controller:"));
         let current = app.midi.conn.as_ref().map(|c| c.name.clone());
@@ -399,7 +401,7 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             app.settings.midi_ports = midi::list_inputs();
         }
         if app.midi.conn.is_some() && ui.button(tr("Trennen")).clicked() {
-            app.midi.conn = None;
+            app.disconnect_midi();
             app.cfg.midi_device = None;
         }
     });
@@ -432,9 +434,10 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             .on_hover_text(tr("Generisches 2-Deck-Layout als Ausgangspunkt"))
             .clicked()
         {
-            if let Ok(mut m) = app.midi.mapping.lock() {
-                *m = midi::Mapping::generic_two_deck();
-            }
+            app.set_mapping(
+                midi::Mapping::generic_two_deck(),
+                crate::controller::Origin::Learn,
+            );
         }
         if ui.button(tr("Mapping speichern")).clicked() {
             app.save_mapping();
@@ -446,9 +449,7 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             {
                 match midi::Mapping::load(&f) {
                     Ok(m) => {
-                        if let Ok(mut cur) = app.midi.mapping.lock() {
-                            *cur = m;
-                        }
+                        app.set_mapping(m, crate::controller::Origin::User(f.clone()));
                         app.set_status(tr("MIDI-Mapping geladen"), false);
                     }
                     Err(e) => app.set_status(format!("MIDI-Mapping: {e}"), true),
@@ -515,6 +516,7 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                                 if let Ok(mut m) = app.midi.mapping.lock() {
                                     m.set_encoding(&id, e);
                                 }
+                                app.mapping_changed();
                             }
                         }
                     }
@@ -536,6 +538,7 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                         if let Ok(mut m) = app.midi.mapping.lock() {
                             m.forget(&id);
                         }
+                        app.mapping_changed();
                     }
                 });
                 ui.end_row();

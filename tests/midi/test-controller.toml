@@ -1,0 +1,116 @@
+# Test controller for the replay test (not a real device): exercises Shift,
+# side targets, 14-bit pitch, soft takeover, pads, pad modes, jog and an
+# ignored master knob.
+name = "Replay Test Controller"
+devices = ["Replay Test"]
+author = "CrateDeck tests"
+version = "1"
+source = "synthetic"
+
+[[bindings]]
+target = "shift"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 4
+
+[[bindings]]
+target = "side1.pfl"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 12
+
+[[bindings]]
+target = "side1.keylock"
+mode = "Button"
+layer = "Shift"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 5
+
+[[bindings]]
+target = "side1.sync"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 5
+
+[[bindings]]
+target = "side1.volume"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 0
+
+[[bindings]]
+target = "side1.pitch"
+mode = "Absolute"
+cc_lsb = 40
+soft_takeover = false
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 8
+
+[[bindings]]
+target = "side2.eq_low"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 2
+number = 2
+
+[[bindings]]
+target = "mixer.crossfader"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 0
+
+[[bindings]]
+target = "mixer.master"
+mode = "Absolute"
+ignore = true
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 3
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 0
+
+[[bindings]]
+target = "side1.pad_mode.loop"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 16
+
+[[bindings]]
+target = "side2.load"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 2
+number = 13
+
+[[bindings]]
+target = "library.browse"
+mode = "Relative"
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 1

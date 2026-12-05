@@ -1,0 +1,27 @@
+# CrateDeck MIDI recording: time_ms  bytes (hex)  # target
+       0  91 0C 7F  # side1.pfl
+      40  91 0C 00  # side1.pfl
+     100  B1 00 3F  # side1.volume (50 %: close to 0.5? fader starts at its default)
+     200  B1 08 40  # side1.pitch MSB
+     201  B1 28 00  # side1.pitch LSB -> centre
+     300  B2 02 7F  # side2.eq_low far away from the knob: soft takeover waits
+     310  B2 02 40  # side2.eq_low reaches 0.5: acts
+     320  B2 02 50  # follows
+     390  B0 00 40  # crossfader in the middle (picked up)
+     400  B0 00 00  # crossfader left
+     500  B0 03 7F  # master: ignored (the device regulates it)
+     600  90 04 7F  # shift down
+     610  91 05 7F  # shift + sync = keylock
+     620  90 04 00  # shift up before the release
+     630  91 05 00  # release still on the Shift layer
+     700  91 05 7F  # sync
+     710  91 05 00
+     800  96 00 7F  # pad 1 (hot cue mode)
+     810  96 00 00
+     900  91 10 7F  # pad mode loop
+     910  91 10 00
+    1000  92 0D 7F  # load onto the right deck
+    1010  92 0D 00
+    1100  B0 01 7E  # browse two up
+    1200  B0 01 7F  # browse one up
+    1300  B0 63 01  # CC 99: not assigned

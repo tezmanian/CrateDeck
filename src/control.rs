@@ -288,91 +288,83 @@ impl Ctl {
         }
     }
 
-    /// Apply a continuous MIDI control (`value` 0..1 or relative ticks).
-    /// Returns `true` if the target was recognised.
+    #[cfg(test)]
+    /// Apply a continuous MIDI control given by name (`value` 0..1 or
+    /// relative ticks). Returns `true` if the target was recognised.
     pub fn continuous(&self, target: &str, value: f32, relative: i32) -> bool {
+        use crate::midi_targets::{parse, Target};
+        match parse(target) {
+            Some(Target::Deck(r, c)) => {
+                self.apply_cont(r.deck(self), c, value, relative);
+                true
+            }
+            Some(Target::Global(g)) => {
+                self.apply_global(g, value);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// A mixer/global control.
+    pub fn apply_global(&self, g: crate::midi_targets::Global, value: f32) {
+        use crate::midi_targets::Global;
         let sh = &self.engine.shared;
-        if let Some(rest) = target.strip_prefix("sampler.") {
-            match rest {
-                "volume" => sh.sampler.volume.set(value.clamp(0.0, 1.0)),
-                "filter" => sh.sampler.filter.set(value * 2.0 - 1.0),
-                _ => return false,
-            }
-            return true;
+        match g {
+            Global::SamplerVolume => sh.sampler.volume.set(value.clamp(0.0, 1.0)),
+            Global::SamplerFilter => sh.sampler.filter.set(value * 2.0 - 1.0),
+            Global::Crossfader => sh.mixer.crossfader.set(value * 2.0 - 1.0),
+            Global::Master => sh.mixer.master_volume.set(value * 1.25),
+            Global::CueMix => sh.mixer.cue_mix.set(value),
+            Global::CueVolume => sh.mixer.cue_volume.set(value * 1.25),
+            Global::FxWet(u) => sh.fx[u].wet.set(value),
+            Global::FxParam(u) => sh.fx[u].param.set(value),
         }
-        if let Some(rest) = target.strip_prefix("mixer.") {
-            match rest {
-                "crossfader" => sh.mixer.crossfader.set(value * 2.0 - 1.0),
-                "master" => sh.mixer.master_volume.set(value * 1.25),
-                "cue_mix" => sh.mixer.cue_mix.set(value),
-                "cue_volume" => sh.mixer.cue_volume.set(value * 1.25),
-                _ => return false,
-            }
-            return true;
+    }
+
+    /// A continuous control of deck `d`.
+    pub fn apply_cont(&self, d: usize, c: crate::midi_targets::Cont, value: f32, relative: i32) {
+        use crate::midi_targets::Cont;
+        if d >= NUM_DECKS {
+            return;
         }
-        for (u, fx) in sh.fx.iter().enumerate() {
-            if let Some(rest) = target.strip_prefix(&format!("fx{}.", u + 1)) {
-                match rest {
-                    "wet" => fx.wet.set(value),
-                    "param" => fx.param.set(value),
-                    _ => return false,
+        let sh = &self.engine.shared;
+        let p = &sh.decks[d];
+        match c {
+            Cont::Volume => p.fader.set(value),
+            Cont::Gain => p.gain.set(trim_knob_to_gain(value)),
+            Cont::EqHigh => p.eq[2].set(eq_knob_to_gain(value)),
+            Cont::EqMid => p.eq[1].set(eq_knob_to_gain(value)),
+            Cont::EqLow => p.eq[0].set(eq_knob_to_gain(value)),
+            Cont::Filter => p.filter.set(value * 2.0 - 1.0),
+            Cont::KeyShift => self.set_key_shift(d, (value * 12.0 - 6.0).round() as i32),
+            Cont::StemVolume(k) => p.stems[k].set(value.clamp(0.0, 1.0)),
+            Cont::StemFilter(k) => p.stem_filter[k].set(value * 2.0 - 1.0),
+            Cont::Pitch => {
+                if sh.deck_status[d].sync.get() {
+                    self.engine.send(Command::SetSync { deck: d, on: false });
                 }
-                return true;
+                p.pitch.set(value * 2.0 - 1.0);
             }
-        }
-        for d in 0..NUM_DECKS {
-            if let Some(rest) = target.strip_prefix(&format!("deck{}.", d + 1)) {
-                let p = &sh.decks[d];
-                match rest {
-                    "volume" => p.fader.set(value),
-                    "gain" => p.gain.set(trim_knob_to_gain(value)),
-                    "eq_high" => p.eq[2].set(eq_knob_to_gain(value)),
-                    "eq_mid" => p.eq[1].set(eq_knob_to_gain(value)),
-                    "eq_low" => p.eq[0].set(eq_knob_to_gain(value)),
-                    "filter" => p.filter.set(value * 2.0 - 1.0),
-                    "key_shift" => self.set_key_shift(d, (value * 12.0 - 6.0).round() as i32),
-                    r if r.starts_with("stem_") => {
-                        let Some((k, what)) = STEM_IDS.iter().enumerate().find_map(|(k, id)| {
-                            r.strip_prefix(&format!("stem_{id}_")).map(|w| (k, w))
-                        }) else {
-                            return false;
-                        };
-                        match what {
-                            "volume" => p.stems[k].set(value.clamp(0.0, 1.0)),
-                            "filter" => p.stem_filter[k].set(value * 2.0 - 1.0),
-                            _ => return false,
-                        }
-                    }
-                    "pitch" => {
-                        if sh.deck_status[d].sync.get() {
-                            self.engine.send(Command::SetSync { deck: d, on: false });
-                        }
-                        p.pitch.set(value * 2.0 - 1.0);
-                    }
-                    "jog" => {
-                        if p.jog_touch.get() {
-                            // Top of the wheel touched: scratch, the record
-                            // follows the platter (also on a stopped deck).
-                            p.jog_delta
-                                .add(relative as f64 * self.state.jog_secs_per_tick.get());
-                        } else if sh.deck_status[d].playing.get() {
-                            // Turned at the edge: pitch bend that decays.
-                            let b = &self.state.jog_bend[d];
-                            b.set((b.get() + relative as f32 * 0.004).clamp(-0.3, 0.3));
-                        } else {
-                            let pos = sh.deck_status[d].position.get();
-                            self.engine.send(Command::Seek {
-                                deck: d,
-                                seconds: (pos + relative as f64 * 0.01).max(0.0),
-                            });
-                        }
-                    }
-                    _ => return false,
+            Cont::Jog | Cont::JogBend => {
+                if c == Cont::Jog && p.jog_touch.get() {
+                    // Top of the wheel touched: scratch, the record follows
+                    // the platter (also on a stopped deck).
+                    p.jog_delta
+                        .add(relative as f64 * self.state.jog_secs_per_tick.get());
+                } else if sh.deck_status[d].playing.get() {
+                    // Turned at the edge: pitch bend that decays.
+                    let b = &self.state.jog_bend[d];
+                    b.set((b.get() + relative as f32 * 0.004).clamp(-0.3, 0.3));
+                } else {
+                    let pos = sh.deck_status[d].position.get();
+                    self.engine.send(Command::Seek {
+                        deck: d,
+                        seconds: (pos + relative as f64 * 0.01).max(0.0),
+                    });
                 }
-                return true;
             }
         }
-        false
     }
 }
 
@@ -466,6 +458,7 @@ impl Ctl {
     }
 
     /// Same for continuous targets ("deck1.volume" → "deck3.volume").
+    #[cfg(test)]
     pub fn route_target(&self, target: &str) -> String {
         for d in 0..2 {
             if let Some(rest) = target.strip_prefix(&format!("deck{}.", d + 1)) {

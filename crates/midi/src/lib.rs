@@ -17,6 +17,7 @@ use std::path::Path;
 pub mod compiled;
 pub mod devices;
 pub mod fourteen;
+pub mod guide;
 pub mod leds;
 pub mod monitor;
 pub mod palette;
@@ -427,6 +428,10 @@ pub struct Mapping {
     /// Jog wheel resolution and scratch sensitivity.
     #[serde(default)]
     pub jog: JogSettings,
+    /// Controls to learn one after the other with the real device (see
+    /// [`guide`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guide: Vec<guide::GuideStep>,
 }
 
 /// Audio setup a controller with a built-in sound card suggests.
@@ -654,6 +659,35 @@ where
                     on_event(ev);
                 }
             },
+            (),
+        )
+        .map_err(|e| e.to_string())?;
+    tracing::info!("MIDI verbunden: {name}");
+    Ok(InputConnection {
+        name: name.to_string(),
+        _conn: conn,
+    })
+}
+
+/// Like [`connect`], but the callback also gets the raw bytes (for the
+/// MIDI monitor); messages that are not notes, CCs or pitch bend come with
+/// `None`.
+pub fn connect_raw<F>(name: &str, mut on_message: F) -> Result<InputConnection, String>
+where
+    F: FnMut(&[u8], Option<MidiEvent>) + Send + 'static,
+{
+    let mut input = MidiInput::new("CrateDeck").map_err(|e| e.to_string())?;
+    input.ignore(midir::Ignore::SysexAndTime);
+    let port = input
+        .ports()
+        .into_iter()
+        .find(|p| input.port_name(p).map(|n| n == name).unwrap_or(false))
+        .ok_or_else(|| format!("MIDI-Port '{name}' nicht gefunden"))?;
+    let conn = input
+        .connect(
+            &port,
+            "cratedeck-in",
+            move |_ts, bytes, _| on_message(bytes, parse(bytes)),
             (),
         )
         .map_err(|e| e.to_string())?;

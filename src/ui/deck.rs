@@ -1047,31 +1047,10 @@ fn primary_momentary(ui: &egui::Ui, resp: &egui::Response, held: &mut bool) -> O
 }
 
 /// A loop-roll pad: press starts the roll, release ends it.
-fn roll_pad(
-    app: &mut CrateDeckApp,
-    ui: &egui::Ui,
-    r: &egui::Response,
-    d: usize,
-    i: usize,
-    beats: f64,
-) {
-    match primary_momentary(ui, r, &mut app.decks[d].pad_held[i]) {
-        Some(true) => {
-            app.decks[d].roll_beats = beats;
-            app.engine.send(Command::LoopRoll {
-                deck: d,
-                beats,
-                on: true,
-            });
-        }
-        Some(false) => {
-            app.engine.send(Command::LoopRoll {
-                deck: d,
-                beats: app.decks[d].roll_beats,
-                on: false,
-            });
-        }
-        None => {}
+fn roll_pad(app: &mut CrateDeckApp, ui: &egui::Ui, r: &egui::Response, d: usize, i: usize) {
+    let shift = ui.input(|inp| inp.modifiers.shift);
+    if let Some(on) = primary_momentary(ui, r, &mut app.decks[d].pad_held[i]) {
+        crate::pads::pad(app, d, i, on, shift);
     }
 }
 
@@ -1081,7 +1060,6 @@ fn fx_pad(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, i: usize, size: e
     let sh = app.engine.shared.clone();
     let st = &sh.deck_status[d];
     let p = &sh.decks[d];
-    let has_track = app.decks[d].loaded.is_some();
     const ROLLS: [f64; 3] = [1.0 / 16.0, 0.125, 0.25];
     match i {
         0 => {
@@ -1092,7 +1070,7 @@ fn fx_pad(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, i: usize, size: e
                 ))
                 .clicked()
             {
-                app.ctl.perform(Action::Deck(d, DeckAction::Slip), true);
+                crate::pads::pad(app, d, i, true, false);
             }
         }
         1 => {
@@ -1102,9 +1080,8 @@ fn fx_pad(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, i: usize, size: e
                     "Reverse: rückwärts im gleichen Tempo (nochmal: vorwärts)",
                 ))
                 .clicked()
-                && has_track
             {
-                app.ctl.perform(Action::Deck(d, DeckAction::Reverse), true);
+                crate::pads::pad(app, d, i, true, false);
             }
         }
         2 => {
@@ -1113,7 +1090,7 @@ fn fx_pad(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, i: usize, size: e
                 "Censor: gedrückt halten spielt rückwärts, beim Loslassen geht es im Takt weiter",
             ));
             if let Some(on) = primary_momentary(ui, &r, &mut app.decks[d].pad_held[i]) {
-                app.ctl.perform(Action::Deck(d, DeckAction::Censor), on);
+                crate::pads::pad(app, d, i, on, false);
             }
         }
         3 | 4 => {
@@ -1135,13 +1112,7 @@ fn fx_pad(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, i: usize, size: e
                 })
                 .clicked()
             {
-                app.decks[d].last_brake_back = back;
-                let a = if back {
-                    DeckAction::Spinback
-                } else {
-                    DeckAction::Brake
-                };
-                app.ctl.perform(Action::Deck(d, a), true);
+                crate::pads::pad(app, d, i, true, false);
             }
         }
         _ => {
@@ -1157,7 +1128,7 @@ fn fx_pad(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, i: usize, size: e
             .on_hover_text(tr(
                 "Loop-Roll: gedrückt halten, beim Loslassen läuft der Track im Takt weiter",
             ));
-            roll_pad(app, ui, &r, d, i, b);
+            roll_pad(app, ui, &r, d, i);
         }
     }
 }
@@ -1208,25 +1179,16 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             app.engine.send(Command::DeleteHotCue { deck: d, index: i });
                         } else {
                             // Press jumps, release ends a slip hold.
-                            match primary_momentary(ui, &r, &mut app.decks[d].pad_held[i]) {
-                                Some(true) if shift => {
-                                    app.engine.send(Command::DeleteHotCue { deck: d, index: i });
-                                }
-                                Some(true) => {
-                                    app.engine.send(Command::HotCue { deck: d, index: i });
-                                }
-                                Some(false) => {
-                                    app.engine.send(Command::HotCueUp { deck: d, index: i });
-                                }
-                                None => {}
+                            if let Some(on) =
+                                primary_momentary(ui, &r, &mut app.decks[d].pad_held[i])
+                            {
+                                crate::pads::pad(app, d, i, on, shift);
                             }
                         }
                     }
                     PadMode::Loop if row == 1 => {
                         // Loop rolls: held = loop, released = back in time.
-                        const ROLLS: [f64; 4] = [0.125, 0.25, 0.5, 1.0];
-                        let shift = ui.input(|inp| inp.modifiers.shift);
-                        let b = ROLLS[col];
+                        let b = crate::pads::LOOP_ROLLS[col];
                         let held = app.decks[d].pad_held[i];
                         let r = pad(
                             ui,
@@ -1238,11 +1200,10 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                         .on_hover_text(tr(
                             "Loop-Roll: gedrückt halten, beim Loslassen läuft der Track im Takt weiter (Shift: halbe Länge)",
                         ));
-                        roll_pad(app, ui, &r, d, i, if shift { b / 2.0 } else { b });
+                        roll_pad(app, ui, &r, d, i);
                     }
                     PadMode::Loop => {
-                        const SIZES: [f64; 4] = [1.0, 2.0, 4.0, 8.0];
-                        let b = SIZES[col];
+                        let b = crate::pads::LOOP_SIZES[col];
                         let len = st.loop_out.get() - st.loop_in.get();
                         // Loop length in beats of the grid (variable grids too).
                         let beats_in_loop = app.decks[d].loaded.as_ref().map(|t| {
@@ -1259,8 +1220,7 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             ))
                             .clicked()
                         {
-                            ctl.state.loop_beats[d].set(b);
-                            app.engine.send(Command::AutoLoop { deck: d, beats: b });
+                            crate::pads::pad(app, d, i, true, false);
                         }
                     }
                     PadMode::Stems => {
@@ -1269,42 +1229,26 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             if pad(ui, vec2(pad_w, pad_h), tr(STEM_LONG[i]), stem_color(i), on)
                                 .on_hover_text(tr("Stem stumm schalten / einschalten"))
                                 .clicked()
-                                && ready
                             {
-                                app.ctl.toggle_stem(d, i);
+                                crate::pads::pad(app, d, i, true, false);
                             }
                         } else {
-                            let (label, preset): (&str, [f32; 4]) = match i {
-                                4 => ("ACAPELLA", [1.0, 0.0, 0.0, 0.0]),
-                                5 => ("INSTR.", [0.0, 1.0, 1.0, 1.0]),
-                                6 => ("DRUMS", [0.0, 1.0, 0.0, 0.0]),
-                                _ => ("ALLE", [1.0; 4]),
+                            let label = match i {
+                                4 => "ACAPELLA",
+                                5 => "INSTR.",
+                                6 => "DRUMS",
+                                _ => "ALLE",
                             };
+                            let preset = crate::pads::stem_preset(i);
                             let active = ready && gains == preset && i != 7;
-                            if pad(ui, vec2(pad_w, pad_h), label, theme::TEXT, active).clicked()
-                                && ready
-                            {
+                            if pad(ui, vec2(pad_w, pad_h), label, theme::TEXT, active).clicked() {
                                 // Second press restores the volumes from before.
-                                let target = if i == 7 {
-                                    app.decks[d].stem_preset_undo = None;
-                                    [1.0; 4]
-                                } else if active {
-                                    app.decks[d].stem_preset_undo.take().unwrap_or([1.0; 4])
-                                } else {
-                                    if app.decks[d].stem_preset_undo.is_none() {
-                                        app.decks[d].stem_preset_undo = Some(gains);
-                                    }
-                                    preset
-                                };
-                                for (k, g) in target.iter().enumerate() {
-                                    p.stems[k].set(*g);
-                                }
+                                crate::pads::pad(app, d, i, true, false);
                             }
                         }
                     }
                     PadMode::BeatJump => {
-                        const JUMPS: [f64; 8] = [-16.0, -8.0, -4.0, -1.0, 1.0, 4.0, 8.0, 16.0];
-                        let b = JUMPS[i];
+                        let b = crate::pads::JUMPS[i];
                         let label = if b > 0.0 {
                             format!("+{}", b as i32)
                         } else {
@@ -1320,7 +1264,7 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                         .on_hover_text(tf!("{} Beats springen", "Jump {} beats", b as i32))
                         .clicked()
                         {
-                            app.engine.send(Command::BeatJump { deck: d, beats: b });
+                            crate::pads::pad(app, d, i, true, false);
                         }
                     }
                     PadMode::Fx => fx_pad(app, ui, d, i, vec2(pad_w, pad_h)),
@@ -1332,7 +1276,6 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                         // −3 −2 −1 RESET / +1 +2 +3 KEY SYNC; the pad of the
                         // current shift lights up.
                         let shift = app.ctl.key_shift(d);
-                        let has_key = app.played_key(d).is_some();
                         let (label, val): (String, Option<i32>) = match i {
                             0..=2 => (format!("−{}", 3 - i), Some(i as i32 - 3)),
                             3 => ("RESET".into(), Some(0)),
@@ -1356,12 +1299,8 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                         if pad(ui, vec2(pad_w, pad_h), &label, color, active)
                             .on_hover_text(hint)
                             .clicked()
-                            && has_key
                         {
-                            match val {
-                                Some(v) => app.ctl.set_key_shift(d, v),
-                                None => app.key_sync_status(d),
-                            }
+                            crate::pads::pad(app, d, i, true, false);
                         }
                     }
                     PadMode::Grid => {
@@ -1369,7 +1308,6 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                         let coarse = ui.input(|inp| inp.modifiers.shift);
                         let ms = if coarse { 10.0 } else { 1.0 };
                         let db = if coarse { 0.1 } else { 0.01 };
-                        let has_track = app.decks[d].loaded.is_some();
                         let (label, hint, action): (String, &str, GridAction) = match i {
                             0 => (
                                 "DOWNBEAT".into(),
@@ -1408,9 +1346,9 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                         if pad(ui, vec2(pad_w, pad_h), &label, c, false)
                             .on_hover_text(hint)
                             .clicked()
-                            && has_track
                         {
-                            app.grid_action_status(d, action);
+                            let _ = action;
+                            crate::pads::pad(app, d, i, true, coarse);
                         }
                     }
                 }

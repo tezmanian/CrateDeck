@@ -1,0 +1,982 @@
+//! Controllers: finding the device and its mapping, connecting (and again
+//! after re-plugging), the MIDI thread (parsed targets, Shift, soft
+//! takeover), LED feedback and the audio setup a controller suggests.
+//!
+//! Mapping search order for a port: own mappings in the user folder
+//! (`<config>/midi/devices/*.toml`), then the mappings that come with
+//! CrateDeck (`mappings/`), then the MIDI-learn mapping (`midi/mapping.toml`).
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use crossbeam_channel::{Receiver, Sender};
+use eframe::egui;
+use midi::compiled::{Hit, Router};
+use midi::{ControlMode, Layer, Mapping, OutputKind};
+
+use crate::app::{CrateDeckApp, MidiUi};
+use crate::config;
+use crate::control::Ctl;
+use crate::midi_targets::{parse, Target};
+use crate::shortcuts::{Action, DeckAction};
+use crate::ui::deck::PadMode;
+
+/// Mappings that come with CrateDeck (file name, text).
+pub const BUNDLED: [(&str, &str); 1] = [(
+    "hercules-djcontrol-starlight.toml",
+    include_str!("../mappings/hercules-djcontrol-starlight.toml"),
+)];
+
+/// Where the active mapping comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Origin {
+    /// MIDI learn (`midi/mapping.toml`).
+    #[default]
+    Learn,
+    /// Own file in the user folder.
+    User(PathBuf),
+    /// Comes with CrateDeck (file name in `mappings/`).
+    Bundled(String),
+}
+
+/// The mappings that come with CrateDeck.
+pub fn bundled() -> Vec<(String, Mapping)> {
+    BUNDLED
+        .iter()
+        .filter_map(|(f, text)| match Mapping::parse(text) {
+            Ok(m) => Some((f.to_string(), m)),
+            Err(e) => {
+                tracing::error!("Mitgeliefertes Mapping {f}: {e}");
+                None
+            }
+        })
+        .collect()
+}
+
+/// Folder of own device mappings.
+pub fn user_dir() -> PathBuf {
+    config::config_dir().join("midi").join("devices")
+}
+
+/// Own device mappings.
+pub fn user_mappings(dir: &Path) -> Vec<(PathBuf, Mapping)> {
+    let mut v: Vec<(PathBuf, Mapping)> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+        .filter_map(|p| Mapping::load(&p).ok().map(|m| (p, m)))
+        .collect();
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    v
+}
+
+/// The mapping for a port: own mappings first, then bundled ones.
+pub fn choose(
+    port: &str,
+    user: &[(PathBuf, Mapping)],
+    bundled: &[(String, Mapping)],
+) -> Option<(Mapping, Origin)> {
+    user.iter()
+        .find(|(_, m)| m.matches_port(port))
+        .map(|(p, m)| (m.clone(), Origin::User(p.clone())))
+        .or_else(|| {
+            bundled
+                .iter()
+                .find(|(_, m)| m.matches_port(port))
+                .map(|(f, m)| (m.clone(), Origin::Bundled(f.clone())))
+        })
+}
+
+/// Port lists from the background poll.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Ports {
+    /// MIDI inputs.
+    pub inputs: Vec<String>,
+    /// MIDI outputs.
+    pub outputs: Vec<String>,
+}
+
+/// Ask the system for MIDI ports every 2 s (never on the GUI thread).
+pub fn spawn_port_poll(ctx: egui::Context) -> Receiver<Ports> {
+    let (tx, rx) = crossbeam_channel::bounded(1);
+    let _ = std::thread::Builder::new()
+        .name("cratedeck-midi-ports".into())
+        .spawn(move || {
+            let mut last = None;
+            loop {
+                let now = Ports {
+                    inputs: midi::list_inputs(),
+                    outputs: midi::list_outputs(),
+                };
+                if last.as_ref() != Some(&now) {
+                    if tx.send(now.clone()).is_err() {
+                        return;
+                    }
+                    ctx.request_repaint();
+                    last = Some(now);
+                }
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
+    rx
+}
+
+/// Run a target hit by a controller (MIDI thread).
+fn execute(ctl: &Ctl, r: &mut Router<Target>, h: Hit, t: Target, ui: &Sender<MidiUi>) {
+    let mode = r.entries[h.entry].binding.mode;
+    let action = |a: Action| {
+        if !ctl.perform(a, h.pressed) && h.pressed {
+            let _ = ui.send(MidiUi::Action(a));
+        }
+    };
+    match t {
+        Target::None => {}
+        Target::Action(a) => action(ctl.route_midi(a)),
+        Target::Side(s, da) => action(Action::Deck(ctl.side_deck(s), da)),
+        Target::Deck(rf, c) => {
+            let d = rf.deck(ctl);
+            if mode == ControlMode::Relative {
+                ctl.apply_cont(d, c, 0.0, h.steps);
+                return;
+            }
+            if let Some(cur) = ctl.cont_value(d, c) {
+                if !r.takeover(h.entry, d, h.value, cur) {
+                    return;
+                }
+            }
+            ctl.apply_cont(d, c, h.value, h.steps);
+        }
+        Target::Global(g) => {
+            if let Some(cur) = ctl.global_value(g) {
+                if !r.takeover(h.entry, 0, h.value, cur) {
+                    return;
+                }
+            }
+            ctl.apply_global(g, h.value);
+        }
+        Target::Pad(s, k) => {
+            let _ = ui.send(MidiUi::Pad {
+                deck: ctl.side_deck(s),
+                pad: k,
+                pressed: h.pressed,
+                shift: h.layer == Layer::Shift,
+            });
+        }
+        Target::PadMode(s, m) => {
+            if h.pressed {
+                let _ = ui.send(MidiUi::PadMode {
+                    deck: ctl.side_deck(s),
+                    mode: m,
+                });
+            }
+        }
+        Target::Load(s) => {
+            if h.pressed {
+                let _ = ui.send(MidiUi::Action(Action::Deck(
+                    ctl.side_deck(s),
+                    DeckAction::Load,
+                )));
+            }
+        }
+        Target::Browse => {
+            if h.steps != 0 {
+                let _ = ui.send(MidiUi::Browse(h.steps));
+            }
+        }
+    }
+}
+
+/// What an LED shows (parsed once per mapping).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Led {
+    /// Deck playing (blinks while paused with a track, if `blink`).
+    Play(usize),
+    /// On the cue point while paused (blinks while paused elsewhere).
+    Cue(usize),
+    /// Sync on.
+    Sync(usize),
+    /// Headphone cue on.
+    Pfl(usize),
+    /// Loop active.
+    Loop(usize),
+    /// Slip on.
+    Slip(usize),
+    /// Keylock on.
+    Keylock(usize),
+    /// Hot cue k set (in its colour).
+    HotCue(usize, usize),
+    /// Pad k as the pad mode shows it.
+    Pad(usize, usize),
+    /// This pad mode is selected.
+    PadMode(usize, PadMode),
+    /// Level meter of the side's deck.
+    Vu(usize),
+    /// The left side controls deck C.
+    DeckIsC,
+    /// The right side controls deck D.
+    DeckIsD,
+    /// Sampler slot k loaded (lit while playing).
+    Sampler(usize),
+    /// Old side states `side1.deck1` / `side1.deck3` / …: (side, upper).
+    Legacy(usize, bool),
+}
+
+/// Parse an LED state name (see `docs/mappings.md`).
+pub fn parse_led(s: &str) -> Option<Led> {
+    match s {
+        "deck_is_c" => return Some(Led::DeckIsC),
+        "deck_is_d" => return Some(Led::DeckIsD),
+        "side1.deck1" => return Some(Led::Legacy(0, false)),
+        "side1.deck3" => return Some(Led::Legacy(0, true)),
+        "side2.deck2" => return Some(Led::Legacy(1, false)),
+        "side2.deck4" => return Some(Led::Legacy(1, true)),
+        _ => {}
+    }
+    if let Some(k) = s.strip_prefix("sampler_") {
+        let k: usize = k.parse().ok()?;
+        return (1..=16).contains(&k).then_some(Led::Sampler(k - 1));
+    }
+    let (head, rest) = s.split_once('.')?;
+    let side = match head {
+        "side1" => 0,
+        "side2" => 1,
+        _ => return None,
+    };
+    if let Some(k) = rest.strip_prefix("hotcue_") {
+        let k: usize = k.parse().ok()?;
+        return (1..=8).contains(&k).then_some(Led::HotCue(side, k - 1));
+    }
+    if let Some(k) = rest.strip_prefix("pad_mode.") {
+        return crate::pads::mode_from_id(k).map(|m| Led::PadMode(side, m));
+    }
+    if let Some(k) = rest.strip_prefix("pad_") {
+        let k: usize = k.parse().ok()?;
+        return (1..=8).contains(&k).then_some(Led::Pad(side, k - 1));
+    }
+    Some(match rest {
+        "play" => Led::Play(side),
+        "cue" => Led::Cue(side),
+        "sync" => Led::Sync(side),
+        "pfl" => Led::Pfl(side),
+        "loop_active" => Led::Loop(side),
+        "slip" => Led::Slip(side),
+        "keylock" => Led::Keylock(side),
+        "vu" => Led::Vu(side),
+        _ => return None,
+    })
+}
+
+/// State of one LED right now: lit, waiting (blinks if allowed), colour,
+/// level.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct LedNow {
+    /// Lit.
+    pub on: bool,
+    /// Waiting (paused on/away from the cue …): blinks when `blink`.
+    pub pending: bool,
+    /// Colour 0xRRGGBB for `Color` outputs.
+    pub color: Option<u32>,
+    /// Level 0..1 for `Value` outputs.
+    pub level: f32,
+}
+
+/// The value to send for an output, given its state.
+pub fn led_value(
+    o: &midi::OutputBinding,
+    now: LedNow,
+    palette: &midi::palette::Palette,
+    blink_on: bool,
+) -> u8 {
+    match o.kind {
+        OutputKind::Value => o.level(now.level),
+        OutputKind::Color if now.on => now.color.and_then(|c| palette.nearest(c)).unwrap_or(o.on),
+        OutputKind::Color | OutputKind::OnOff => {
+            if now.on || (o.blink && now.pending && blink_on) {
+                o.on
+            } else {
+                o.off
+            }
+        }
+    }
+}
+
+/// LED runtime of the connected controller.
+#[derive(Default)]
+pub struct LedRuntime {
+    /// Mapping generation the cache belongs to.
+    pub generation: u64,
+    /// Outputs with their parsed state; `None` = unknown state.
+    pub outputs: Vec<(midi::OutputBinding, Option<Led>)>,
+    /// Palette of the device.
+    pub palette: midi::palette::Palette,
+    /// What was sent.
+    pub sender: midi::leds::LedSender,
+}
+
+impl CrateDeckApp {
+    /// State of an LED now.
+    fn led_now(&self, led: Led) -> LedNow {
+        let sh = &self.engine.shared;
+        let deck = |s: usize| self.ctl.side_deck(s);
+        let rgb = |c: egui::Color32| ((c.r() as u32) << 16) | ((c.g() as u32) << 8) | c.b() as u32;
+        let on = |b: bool| LedNow {
+            on: b,
+            ..Default::default()
+        };
+        match led {
+            Led::Play(s) => {
+                let d = deck(s);
+                let playing = sh.deck_status[d].playing.get();
+                LedNow {
+                    on: playing,
+                    pending: !playing && self.decks[d].loaded.is_some(),
+                    ..Default::default()
+                }
+            }
+            Led::Cue(s) => {
+                let d = deck(s);
+                let st = &sh.deck_status[d];
+                let loaded = self.decks[d].loaded.is_some();
+                let at_cue = (st.position.get() - st.cue_point.get()).abs() < 0.02;
+                let paused = !st.playing.get() && loaded;
+                LedNow {
+                    on: paused && at_cue,
+                    pending: paused && !at_cue,
+                    ..Default::default()
+                }
+            }
+            Led::Sync(s) => on(sh.deck_status[deck(s)].sync.get()),
+            Led::Pfl(s) => on(sh.decks[deck(s)].pfl.get()),
+            Led::Loop(s) => on(sh.deck_status[deck(s)].loop_active.get()),
+            Led::Slip(s) => on(sh.decks[deck(s)].slip.get()),
+            Led::Keylock(s) => on(sh.decks[deck(s)].keylock.get()),
+            Led::HotCue(s, k) => {
+                let d = deck(s);
+                LedNow {
+                    on: sh.deck_status[d].hot_cues[k].get() >= 0.0,
+                    color: Some(rgb(self.hot_colors[d][k])),
+                    ..Default::default()
+                }
+            }
+            Led::Pad(s, k) => {
+                let d = deck(s);
+                let st = &sh.deck_status[d];
+                match self.decks[d].pad_mode {
+                    PadMode::HotCues => LedNow {
+                        on: st.hot_cues[k].get() >= 0.0,
+                        color: Some(rgb(self.hot_colors[d][k])),
+                        ..Default::default()
+                    },
+                    PadMode::Loop if k < 4 => LedNow {
+                        on: st.loop_active.get()
+                            && (self.ctl.state.loop_beats[d].get() - crate::pads::LOOP_SIZES[k])
+                                .abs()
+                                < 1e-6,
+                        color: Some(0x82E146),
+                        ..Default::default()
+                    },
+                    PadMode::Sampler => {
+                        let slot = self.sampler.page.min(1) * 8 + k;
+                        let ss = &sh.sampler_status.slots[slot];
+                        LedNow {
+                            on: ss.loaded.get(),
+                            pending: ss.waiting.get(),
+                            color: Some(self.sampler.bank.slots[slot].color),
+                            ..Default::default()
+                        }
+                    }
+                    PadMode::Fx => on(match k {
+                        0 => sh.decks[d].slip.get(),
+                        1 => st.reverse.get(),
+                        2 => st.censor.get(),
+                        3 | 4 => st.braking.get(),
+                        _ => false,
+                    }),
+                    PadMode::Stems if k < 4 => {
+                        on(st.stems_ready.get() && sh.decks[d].stems[k].get() > 0.5)
+                    }
+                    _ => LedNow::default(),
+                }
+            }
+            Led::PadMode(s, m) => on(self.decks[deck(s)].pad_mode == m),
+            Led::Vu(s) => {
+                let st = &sh.deck_status[deck(s)];
+                LedNow {
+                    on: true,
+                    level: st.peak[0].get().max(st.peak[1].get()).clamp(0.0, 1.0),
+                    ..Default::default()
+                }
+            }
+            Led::DeckIsC => on(self.ctl.state.four_decks.get() && self.ctl.state.layer[0].get()),
+            Led::DeckIsD => on(self.ctl.state.four_decks.get() && self.ctl.state.layer[1].get()),
+            Led::Sampler(k) => {
+                let ss = &sh.sampler_status.slots[k];
+                LedNow {
+                    on: ss.playing.get(),
+                    pending: ss.loaded.get(),
+                    color: Some(self.sampler.bank.slots[k].color),
+                    ..Default::default()
+                }
+            }
+            Led::Legacy(s, upper) => {
+                let c = self.ctl.state.four_decks.get() && self.ctl.state.layer[s].get();
+                on(c == upper)
+            }
+        }
+    }
+
+    /// Per frame: LEDs (only changes, ≤ 30 Hz per LED, common blink phase).
+    pub fn update_midi_leds(&mut self) {
+        if self.midi.out.is_none() {
+            return;
+        }
+        let generation = self.midi.generation.load(Ordering::Relaxed);
+        if self.midi.leds.generation != generation || self.midi.leds.outputs.is_empty() {
+            let m = self
+                .midi
+                .mapping
+                .lock()
+                .map(|m| m.clone())
+                .unwrap_or_default();
+            self.midi.leds.outputs = m
+                .outputs
+                .iter()
+                .map(|o| (o.clone(), parse_led(&o.state)))
+                .collect();
+            self.midi.leds.palette = midi::palette::Palette::new(&m.colors);
+            self.midi.leds.sender = midi::leds::LedSender::new(m.outputs.len());
+            self.midi.leds.generation = generation;
+        }
+        let now_ms = self.midi.started.elapsed().as_millis() as u64;
+        let blink = midi::leds::blink_on(now_ms);
+        let shifted = [self.midi.shifted[0].get(), self.midi.shifted[1].get()];
+        let outs = &self.midi.leds.outputs;
+        // An LED with a Shift variant shows that one while Shift is held.
+        let wanted: Vec<u8> = outs
+            .iter()
+            .enumerate()
+            .map(|(i, (o, led))| {
+                let side = match led {
+                    Some(
+                        Led::Play(s) | Led::Cue(s) | Led::Sync(s) | Led::Pfl(s) | Led::Loop(s),
+                    ) => *s,
+                    Some(Led::Pad(s, _) | Led::HotCue(s, _) | Led::PadMode(s, _)) => *s,
+                    _ => 0,
+                };
+                let sh = shifted[side] || shifted[1 - side] && o.layer == Layer::Shift;
+                let other = outs
+                    .iter()
+                    .enumerate()
+                    .find(|(j, (p, _))| *j != i && p.key == o.key && p.layer != o.layer);
+                let (o, led) = match (o.layer, sh, other) {
+                    (Layer::Normal, true, Some((_, (p, l)))) => (p, l),
+                    (Layer::Shift, false, Some((_, (p, l)))) => (p, l),
+                    _ => (o, led),
+                };
+                let now = led.map(|l| self.led_now(l)).unwrap_or_default();
+                led_value(o, now, &self.midi.leds.palette, blink)
+            })
+            .collect();
+        let mut send = Vec::new();
+        self.midi.leds.sender.update(now_ms, &wanted, &mut send);
+        if let Some(out) = self.midi.out.as_mut() {
+            for (i, v) in send {
+                out.send(&self.midi.leds.outputs[i].0.raw(v));
+            }
+        }
+    }
+
+    /// LEDs off (when quitting or disconnecting).
+    pub fn midi_leds_off(&mut self) {
+        let m = self
+            .midi
+            .mapping
+            .lock()
+            .map(|m| m.clone())
+            .unwrap_or_default();
+        if let Some(out) = self.midi.out.as_mut() {
+            for o in &m.outputs {
+                out.send(&o.raw(o.off));
+            }
+        }
+    }
+
+    /// Connect the input `name`: with the mapping found for it (own, then
+    /// bundled), else the MIDI-learn mapping.
+    pub fn connect_midi(&mut self, name: &str, ctx: &egui::Context) {
+        self.midi_leds_off();
+        self.midi.conn = None;
+        self.midi.out = None;
+        let found = choose(name, &user_mappings(&user_dir()), &bundled());
+        let recognised = found.is_some();
+        let (mapping, origin) = found.unwrap_or_else(|| {
+            let m = Mapping::load(&learn_path()).unwrap_or_else(|_| Mapping::generic_two_deck());
+            (m, Origin::Learn)
+        });
+        let audio = mapping.audio.clone();
+        let has_bindings = !mapping.bindings.is_empty();
+        let has_guide = !mapping.guide.is_empty();
+        let dev_name = mapping.name.clone();
+        self.set_mapping(mapping, origin);
+        let ctl = self.ctl.clone();
+        let ui_tx = self.midi.ui_tx.clone();
+        let ctx2 = ctx.clone();
+        let shared = self.midi.mapping.clone();
+        let generation = self.midi.generation.clone();
+        let learn = self.midi.learn.clone();
+        let last = self.midi.last.clone();
+        let monitor = self.midi.monitor.clone();
+        let guide = self.midi.guide_events.clone();
+        let shifted = self.midi.shifted.clone();
+        let started = self.midi.started;
+        let mut router: Option<(u64, Router<Target>)> = None;
+        let mut hits: Vec<(Hit, Target)> = Vec::with_capacity(16);
+        let mut sides = [usize::MAX; 2];
+        let result = midi::connect_raw(name, move |raw, ev| {
+            let t_ms = started.elapsed().as_millis() as u64;
+            let Some(ev) = ev else {
+                if let Ok(mut m) = monitor.lock() {
+                    m.push(t_ms, raw, midi::compiled::Outcome::Unbound);
+                }
+                return;
+            };
+            // Guided learning takes every message.
+            if let Ok(g) = guide.lock() {
+                if let Some(tx) = g.as_ref() {
+                    let _ = tx.send(ev);
+                    ctx2.request_repaint();
+                    return;
+                }
+            }
+            if let Ok(mut l) = learn.lock() {
+                if let Some((target, mode)) = l.take() {
+                    if let Ok(mut m) = shared.lock() {
+                        m.learn(ev.key, &target, mode);
+                    }
+                    generation.fetch_add(1, Ordering::Relaxed);
+                    let _ = ui_tx.send(MidiUi::Learned(target, ev.key));
+                    ctx2.request_repaint();
+                    return;
+                }
+            }
+            if let Ok(mut l) = last.lock() {
+                *l = Some(ev.key.to_string());
+            }
+            // The mapping changed (learn, other mapping): prepare it again.
+            let g = generation.load(Ordering::Relaxed);
+            if router.as_ref().map(|r| r.0) != Some(g) {
+                let m = shared.lock().map(|m| m.clone()).unwrap_or_default();
+                router = Some((g, Router::new(m, parse)));
+            }
+            let Some((_, r)) = router.as_mut() else {
+                return;
+            };
+            ctl.state
+                .jog_secs_per_tick
+                .set(r.mapping.jog.secs_per_tick());
+            let now_sides = [ctl.side_deck(0), ctl.side_deck(1)];
+            if now_sides != sides {
+                r.reset_takeover();
+                sides = now_sides;
+            }
+            hits.clear();
+            let outcome = r.handle(&ev, |e, h| hits.push((h, e.target)));
+            shifted[0].set(r.shifted(Some(0)));
+            shifted[1].set(r.shifted(Some(1)));
+            for (h, t) in hits.drain(..) {
+                execute(&ctl, r, h, t, &ui_tx);
+            }
+            if let Ok(mut m) = monitor.lock() {
+                m.push(t_ms, raw, outcome);
+            }
+            ctx2.request_repaint();
+        });
+        match result {
+            Ok(c) => {
+                self.midi.conn = Some(c);
+                let out = midi::devices::find_output(name, &midi::list_outputs());
+                self.midi.out = out.and_then(|o| midi::connect_output(&o).ok());
+                self.midi.leds.sender.reset();
+                self.midi.leds.outputs.clear();
+                self.midi.failed = None;
+                self.cfg.midi_device = Some(name.to_string());
+                let msg = match (recognised, has_bindings, has_guide) {
+                    (true, true, _) => tf!(
+                        "{dev_name} erkannt – Mapping geladen",
+                        "{dev_name} detected – mapping loaded"
+                    ),
+                    (true, false, true) => tf!(
+                        "{dev_name} erkannt – Einstellungen → MIDI → „Geführt anlernen“ richtet ihn einmalig ein",
+                        "{dev_name} detected – Settings → MIDI → “Guided learning” sets it up once"
+                    ),
+                    _ => tf!(
+                        "MIDI-Controller verbunden: {name}",
+                        "MIDI controller connected: {name}"
+                    ),
+                };
+                self.set_status(msg, false);
+                if let Some(a) = audio.filter(|_| recognised) {
+                    let matches = self.cfg.audio.device.as_deref().is_some_and(|d| {
+                        midi::devices::matches(std::slice::from_ref(&a.device), d)
+                    });
+                    if !matches && !self.cfg.audio_offer_declined.contains(&a.device) {
+                        self.midi.audio_offer = Some(a);
+                    }
+                }
+            }
+            Err(e) => {
+                self.midi.failed = Some(name.to_string());
+                self.set_status(format!("MIDI: {e}"), true);
+            }
+        }
+    }
+
+    /// Use `mapping` (shared with the MIDI thread, which prepares it anew).
+    pub fn set_mapping(&mut self, mapping: Mapping, origin: Origin) {
+        if let Ok(mut m) = self.midi.mapping.lock() {
+            *m = mapping;
+        }
+        self.midi.origin = origin;
+        self.midi.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The mapping was edited in place: the MIDI thread prepares it anew.
+    pub fn mapping_changed(&self) {
+        self.midi.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Disconnect the controller (LEDs off first).
+    pub fn disconnect_midi(&mut self) {
+        self.midi_leds_off();
+        self.midi.conn = None;
+        self.midi.out = None;
+    }
+
+    /// Per frame: port changes (unplugged, plugged in), LEDs.
+    pub fn controller_tick(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.midi.ports_rx {
+            if let Ok(p) = rx.try_recv() {
+                self.midi.ports = p;
+                self.settings.midi_ports = self.midi.ports.inputs.clone();
+                self.on_ports_changed(ctx);
+            }
+        }
+        self.update_midi_leds();
+    }
+
+    fn on_ports_changed(&mut self, ctx: &egui::Context) {
+        let inputs = self.midi.ports.inputs.clone();
+        // Unplugged: let go without blocking; reconnected when it is back.
+        if let Some(name) = self.midi.conn.as_ref().map(|c| c.name.clone()) {
+            if !inputs.contains(&name) {
+                self.midi.conn = None;
+                self.midi.out = None;
+                self.set_status(
+                    tf!(
+                        "Controller getrennt: {name} – wird beim Einstecken wieder verbunden",
+                        "Controller disconnected: {name} – reconnects when plugged in"
+                    ),
+                    true,
+                );
+            }
+            return;
+        }
+        if let Some(f) = &self.midi.failed {
+            if !inputs.contains(f) {
+                self.midi.failed = None;
+            }
+        }
+        // The chosen controller, else a device a mapping knows.
+        let user = user_mappings(&user_dir());
+        let bundled = bundled();
+        let pick = self
+            .cfg
+            .midi_device
+            .clone()
+            .filter(|d| inputs.contains(d))
+            .or_else(|| {
+                inputs
+                    .iter()
+                    .find(|p| choose(p, &user, &bundled).is_some())
+                    .cloned()
+            })
+            .filter(|p| self.midi.failed.as_ref() != Some(p));
+        if let Some(p) = pick {
+            self.connect_midi(&p, ctx);
+        }
+    }
+
+    /// Save the active mapping where it belongs: the MIDI-learn file, the
+    /// own file, or – for a bundled mapping – a new own copy.
+    pub fn save_mapping(&mut self) {
+        let path = match &self.midi.origin {
+            Origin::Learn => learn_path(),
+            Origin::User(p) => p.clone(),
+            Origin::Bundled(f) => user_dir().join(f),
+        };
+        let r = self
+            .midi
+            .mapping
+            .lock()
+            .map_err(|e| e.to_string())
+            .and_then(|m| m.save(&path).map_err(|e| e.to_string()));
+        match r {
+            Ok(()) => {
+                if matches!(self.midi.origin, Origin::Bundled(_)) {
+                    self.midi.origin = Origin::User(path.clone());
+                }
+                self.set_status(
+                    tf!(
+                        "MIDI-Mapping gespeichert: {}",
+                        "MIDI mapping saved: {}",
+                        path.display()
+                    ),
+                    false,
+                );
+            }
+            Err(e) => self.set_status(format!("MIDI-Mapping: {e}"), true),
+        }
+    }
+
+    /// "Edit as own copy": the bundled mapping is saved into the user
+    /// folder and used from there (it then has priority).
+    pub fn copy_mapping_to_user(&mut self) {
+        if let Origin::Bundled(_) = self.midi.origin {
+            self.save_mapping();
+        }
+    }
+
+    /// Set the audio device as the controller suggests (after the user
+    /// confirmed): master and headphone channels of its sound card.
+    pub fn apply_audio_hint(&mut self, hint: &midi::AudioHint, ctx: &egui::Context) {
+        let devices = core_audio::output::list_devices(self.cfg.audio.host.as_deref());
+        let Some(dev) = devices
+            .iter()
+            .find(|d| midi::devices::matches(std::slice::from_ref(&hint.device), &d.name))
+        else {
+            self.set_status(
+                tf!(
+                    "Audio-Gerät „{}“ nicht gefunden",
+                    "Audio device “{}” not found",
+                    hint.device
+                ),
+                true,
+            );
+            return;
+        };
+        let need = hint.master[1].max(hint.headphones[1]);
+        if dev.max_channels < need {
+            self.set_status(
+                tf!(
+                    "„{}“ hat nur {} Ausgänge – Kopfhörer bitte in Einstellungen → Audio wählen",
+                    "“{}” has only {} outputs – please choose the headphones in Settings → Audio",
+                    dev.name,
+                    dev.max_channels
+                ),
+                true,
+            );
+            return;
+        }
+        self.cfg.audio.device = Some(dev.name.clone());
+        self.cfg.audio.master_channel = hint.master[0].saturating_sub(1) as u32;
+        self.cfg.audio.cue_channel = Some(hint.headphones[0].saturating_sub(1) as u32);
+        self.cfg.audio.cue_split = false;
+        self.settings.audio = None;
+        self.reconnect_audio(ctx);
+        self.cfg.save();
+    }
+}
+
+/// The MIDI-learn mapping file.
+pub fn learn_path() -> PathBuf {
+    config::config_dir().join("midi").join("mapping.toml")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_mappings_parse_and_own_ones_win() {
+        let b = bundled();
+        assert_eq!(b.len(), BUNDLED.len(), "every bundled mapping parses");
+        let star = &b[0].1;
+        assert!(star.matches_port("DJControl Starlight:DJControl Starlight MIDI 1 20:0"));
+        assert!(star.bindings.is_empty(), "no guessed numbers");
+        assert!(!star.guide.is_empty());
+        for s in &star.guide {
+            assert!(parse(&s.target).is_some(), "guide target {}", s.target);
+            if let Some(l) = &s.led {
+                assert!(parse_led(l).is_some(), "LED state {l}");
+            }
+        }
+        // An own mapping for the same device has priority.
+        let own = Mapping {
+            name: "Mine".into(),
+            devices: vec!["starlight".into()],
+            ..Default::default()
+        };
+        let user = vec![(PathBuf::from("/u/mine.toml"), own)];
+        let (m, o) = choose("DJControl Starlight", &user, &b).unwrap();
+        assert_eq!(m.name, "Mine");
+        assert_eq!(o, Origin::User(PathBuf::from("/u/mine.toml")));
+        let (m, o) = choose("DJControl Starlight", &[], &b).unwrap();
+        assert_eq!(m.name, "Hercules DJControl Starlight");
+        assert!(matches!(o, Origin::Bundled(_)));
+        assert!(choose("Some Keyboard", &user, &b).is_none());
+    }
+
+    #[test]
+    fn led_states_and_values() {
+        assert_eq!(parse_led("side1.play"), Some(Led::Play(0)));
+        assert_eq!(parse_led("side2.hotcue_3"), Some(Led::HotCue(1, 2)));
+        assert_eq!(parse_led("side2.pad_4"), Some(Led::Pad(1, 3)));
+        assert_eq!(
+            parse_led("side1.pad_mode.loop"),
+            Some(Led::PadMode(0, PadMode::Loop))
+        );
+        assert_eq!(parse_led("sampler_16"), Some(Led::Sampler(15)));
+        assert_eq!(parse_led("deck_is_c"), Some(Led::DeckIsC));
+        assert_eq!(parse_led("side1.deck3"), Some(Led::Legacy(0, true)));
+        assert_eq!(parse_led("side3.play"), None);
+        let key = midi::MidiKey {
+            kind: midi::MidiKind::Note,
+            channel: 2,
+            number: 7,
+        };
+        let mut o = midi::OutputBinding::new("side1.play", key, 127, 0);
+        let pal = midi::palette::Palette::default();
+        let paused = LedNow {
+            pending: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            led_value(&o, paused, &pal, true),
+            0,
+            "no blink unless asked"
+        );
+        o.blink = true;
+        assert_eq!(led_value(&o, paused, &pal, true), 127);
+        assert_eq!(led_value(&o, paused, &pal, false), 0);
+        o.kind = OutputKind::Value;
+        o.min = 10;
+        o.max = 110;
+        let half = LedNow {
+            level: 0.5,
+            ..Default::default()
+        };
+        assert_eq!(led_value(&o, half, &pal, true), 60);
+        o.kind = OutputKind::Color;
+        let colours = vec![
+            midi::palette::PaletteColor {
+                rgb: "#ff0000".into(),
+                value: 5,
+            },
+            midi::palette::PaletteColor {
+                rgb: "#0000ff".into(),
+                value: 9,
+            },
+        ];
+        let pal = midi::palette::Palette::new(&colours);
+        let cue = LedNow {
+            on: true,
+            color: Some(0x3A8DDE),
+            ..Default::default()
+        };
+        assert_eq!(led_value(&o, cue, &pal, true), 9);
+        assert_eq!(
+            led_value(&o, LedNow::default(), &pal, true),
+            0,
+            "unset = off"
+        );
+    }
+
+    /// A recording made with the MIDI monitor runs through a mapping; the
+    /// actions and control values it causes are checked. Recordings of real
+    /// devices go next to it in `tests/midi/` (see docs/mappings.md).
+    #[test]
+    fn replayed_recording_drives_the_mapping() {
+        use crate::control::ControlState;
+        let engine = core_audio::Engine::start(&core_audio::AudioConfig::default(), true);
+        let ctl = Ctl {
+            engine: engine.controller(),
+            state: std::sync::Arc::new(ControlState::default()),
+        };
+        let sh = ctl.engine.shared.clone();
+        let m = Mapping::parse(include_str!("../tests/midi/test-controller.toml")).unwrap();
+        assert!(m.matches_port("2- Replay Test"));
+        let mut r: Router<Target> = Router::new(m, parse);
+        let (tx, rx) = crossbeam_channel::unbounded();
+        // Starting values: the fader in the middle, the bass knob flat.
+        sh.decks[0].fader.set(0.5);
+        let master = sh.mixer.master_volume.get();
+        let rec = midi::monitor::parse_recording(include_str!("../tests/midi/test-controller.rec"));
+        assert_eq!(rec.len(), 26);
+        let mut outcomes = Vec::new();
+        let mut eq_after = Vec::new();
+        for (t, bytes) in rec {
+            let ev = midi::parse(&bytes).unwrap();
+            let mut hits = Vec::new();
+            let o = r.handle(&ev, |e, h| hits.push((h, e.target)));
+            for (h, tg) in hits {
+                execute(&ctl, &mut r, h, tg, &tx);
+            }
+            outcomes.push(o);
+            if (300..=320).contains(&t) {
+                eq_after.push(core_audio::dsp::eq_gain_to_knob(sh.decks[1].eq[0].get()));
+            }
+        }
+        // PFL toggled once (press only).
+        assert!(sh.decks[0].pfl.get());
+        // Fader near its value: taken over at once.
+        assert!((sh.decks[0].fader.get() - 63.0 / 127.0).abs() < 1e-4);
+        // 14-bit pitch: centre.
+        assert!(sh.decks[0].pitch.get().abs() < 1e-3);
+        // Soft takeover: the far bass value waited, then it followed.
+        assert!((eq_after[0] - 0.5).abs() < 0.01, "far value ignored");
+        assert!(
+            (eq_after[2] - 80.0 / 127.0).abs() < 0.01,
+            "follows after reaching it"
+        );
+        // Crossfader left.
+        assert!((sh.mixer.crossfader.get() + 1.0).abs() < 1e-4);
+        // The master knob is the device's own: untouched.
+        assert_eq!(sh.mixer.master_volume.get(), master);
+        assert_eq!(outcomes[10], midi::compiled::Outcome::Ignored);
+        // Shift + Sync = keylock (release after Shift still on the Shift
+        // layer, so nothing else fired).
+        assert!(sh.decks[0].keylock.get());
+        assert_eq!(outcomes.last(), Some(&midi::compiled::Outcome::Unbound));
+        // GUI messages: pad press/release, pad mode, load right, browse.
+        let msgs: Vec<String> = rx
+            .try_iter()
+            .map(|m| match m {
+                MidiUi::Pad {
+                    deck,
+                    pad,
+                    pressed,
+                    shift,
+                } => format!("pad {deck} {pad} {pressed} {shift}"),
+                MidiUi::PadMode { deck, mode } => format!("mode {deck} {mode:?}"),
+                MidiUi::Action(a) => format!("action {}", a.id()),
+                MidiUi::Browse(n) => format!("browse {n}"),
+                MidiUi::Learned(..) => "learned".into(),
+            })
+            .collect();
+        assert_eq!(
+            msgs,
+            vec![
+                // Sync went straight to the engine (MIDI thread), not here.
+                "pad 0 0 true false".to_string(),
+                "pad 0 0 false false".into(),
+                "mode 0 Loop".into(),
+                "action deck2.load".into(),
+                "browse -2".into(),
+                "browse -1".into(),
+            ]
+        );
+    }
+}
