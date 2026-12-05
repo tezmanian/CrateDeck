@@ -72,6 +72,16 @@ asio = ["core-audio/asio"]
 jack = ["core-audio/jack"]
 
 [dependencies]
+opus-rs = "0.1.42"
+# LAME (LGPL-3.0, compatible with the GPL app), compiled from bundled sources.
+mp3lame-encoder = "0.3"
+rubato.workspace = true
+rtrb.workspace = true
+percent-encoding.workspace = true
+# TLS for Icecast over HTTPS (no OpenSSL); the system certificate store.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-native-certs = "0.8"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 sys-locale = "0.3"
 core-audio.workspace = true

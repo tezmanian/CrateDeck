@@ -108,6 +108,8 @@ pub struct AppConfig {
     /// Audio devices whose suggested setup (built-in controller sound card)
     /// the user declined.
     pub audio_offer_declined: Vec<String>,
+    /// Live broadcast servers and options.
+    pub broadcast: crate::broadcast::profiles::BroadcastConfig,
 }
 
 impl AppConfig {
@@ -213,6 +215,7 @@ impl Default for AppConfig {
             import_mode: 1,
             phrase_cues: false,
             audio_offer_declined: Vec::new(),
+            broadcast: Default::default(),
         }
     }
 }

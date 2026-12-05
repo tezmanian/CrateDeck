@@ -358,6 +358,8 @@ pub struct CrateDeckApp {
     pub drives: crate::drives::Drives,
     /// Library preview player (headphones only).
     pub preview: crate::preview_player::PreviewPlayer,
+    /// Live broadcast (ON AIR).
+    pub broadcast: crate::broadcast_app::BroadcastState,
     /// Tracks whose vocal regions are being found.
     pub vocals_jobs: std::collections::HashSet<TrackId>,
     /// Tracks with stems but unknown vocals were queued once.
@@ -502,6 +504,7 @@ impl CrateDeckApp {
             covers: crate::covers::Covers::new(cc.egui_ctx.clone()),
             files: crate::file_state::FileState::new(cc.egui_ctx.clone()),
             preview: Default::default(),
+            broadcast: Default::default(),
             vocals_jobs: Default::default(),
             vocals_scanned: false,
             drives: {
@@ -2375,6 +2378,7 @@ impl eframe::App for CrateDeckApp {
         self.drives_tick(ctx);
         self.vocals_tick(ctx);
         self.preview_tick();
+        self.broadcast_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.controller_tick(ctx);
         self.update_display_positions(dt);
@@ -2399,6 +2403,10 @@ impl eframe::App for CrateDeckApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.midi_leds_off();
+        // Last bytes of the stream.
+        if let Some(b) = self.broadcast.running.take() {
+            b.finish();
+        }
         if self.engine.recorder().is_recording() {
             self.engine.recorder().stop();
         }

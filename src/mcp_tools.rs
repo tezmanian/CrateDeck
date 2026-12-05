@@ -142,6 +142,9 @@ pub fn definitions() -> Vec<Value> {
             json!({"slot": {"type": "integer", "minimum": 1, "maximum": 16}, "track_id": {"type": "integer"}}), &["slot", "track_id"]),
         tool("recording", "Aufnahme", "Aufnahme des Master-Mix starten, stoppen oder Status abfragen.",
             json!({"action": {"type": "string", "enum": ["start", "stop", "status"]}}), &["action"]),
+        tool("start_broadcast", "Live senden starten", "Startet die Live-Sendung (ON AIR) mit dem ausgewählten oder dem benannten Profil. Passwörter müssen schon gespeichert sein; sie werden nie ausgegeben. Profile sind nur lesbar (siehe get_status).",
+            json!({"profile": {"type": "string", "description": "Name eines gespeicherten Profils"}}), &[]),
+        tool("stop_broadcast", "Live senden beenden", "Beendet die Live-Sendung.", json!({}), &[]),
         tool("automix_status", "Automix-Status", "Zustand des Automix: läuft/pausiert/aus, aktueller und nächster Track, Sekunden bis zum nächsten Übergang, Fortschritt eines laufenden Übergangs, Warteschlange und Einstellungen.",
             json!({}), &[]),
         tool("automix_queue_add", "Tracks in die Automix-Liste", "Fügt Tracks aus der Bibliothek der Automix-Warteschlange hinzu: track_ids (IDs aus search_library) und/oder playlist_id (aus list_playlists). next: true = als Nächstes spielen. Beliebige Dateipfade sind nicht erlaubt.",
@@ -316,12 +319,39 @@ fn status(app: &CrateDeckApp) -> Value {
         "effects": fx,
         "mix_link": link_json(app),
         "recording": app.engine.recorder().is_recording(),
+        "broadcast": broadcast_json(app),
         "audio": {
             "device": out.map(|o| o.device.clone()),
             "sample_rate": app.engine.sample_rate(),
             "dropouts": sh.master.xruns.get()
         },
         "library": {"tracks": app.library.len(), "analysis_pending": app.analyzer.pending}
+    })
+}
+
+/// Broadcast state and the saved profiles (never any password).
+fn broadcast_json(app: &CrateDeckApp) -> Value {
+    let running = app.broadcast.running.as_ref();
+    let status = running.map(|b| b.status());
+    let profiles: Vec<Value> = app
+        .cfg
+        .broadcast
+        .profiles
+        .iter()
+        .map(|p| {
+            json!({"name": p.name, "server": format!("{:?}", p.server), "host": p.host, "port": p.port,
+                   "mount": p.mount, "format": format!("{:?}", p.format), "kbps": p.kbps})
+        })
+        .collect();
+    json!({
+        "on_air": status.as_ref().is_some_and(|s| matches!(s.state, crate::broadcast::sender::State::OnAir(_))),
+        "state": status.as_ref().map(|s| crate::broadcast_app::state_text(&s.state)),
+        "profile": running.map(|_| app.broadcast.profile.clone()),
+        "format": running.map(|b| format!("{:?}", b.format)),
+        "kbps": running.map(|b| b.kbps),
+        "title": running.map(|_| app.broadcast_title().to_string()),
+        "dropped_frames": status.as_ref().map(|s| s.dropped_frames),
+        "profiles": profiles
     })
 }
 
@@ -916,6 +946,34 @@ pub fn execute(
                 }
             }
             Ok(json!({"ok": true}))
+        }
+        "start_broadcast" => {
+            if let Some(name) = args.get("profile").and_then(Value::as_str) {
+                let i = app
+                    .cfg
+                    .broadcast
+                    .profiles
+                    .iter()
+                    .position(|p| p.name == name)
+                    .ok_or(format!("Profil '{name}' nicht gefunden"))?;
+                app.cfg.broadcast.selected = i;
+            }
+            let known = app
+                .cfg
+                .broadcast
+                .current()
+                .is_some_and(|p| app.broadcast_password(&p.name).is_some());
+            if !known {
+                return Err(
+                    "Kein Profil oder Passwort gespeichert (Einstellungen → Senden)".into(),
+                );
+            }
+            app.start_broadcast();
+            Ok(broadcast_json(app))
+        }
+        "stop_broadcast" => {
+            app.stop_broadcast();
+            Ok(broadcast_json(app))
         }
         "recording" => {
             let rec = app.engine.recorder().is_recording();

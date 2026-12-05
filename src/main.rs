@@ -23,6 +23,8 @@ mod ai_stems;
 mod app;
 mod automix;
 mod beatmatch;
+mod broadcast;
+mod broadcast_app;
 mod config;
 mod control;
 mod controller;

@@ -42,6 +42,18 @@ allow = [
 # one is allowed only for the crate named here, with the reason.
 # ---------------------------------------------------------------------------
 
+# LGPL-3.0: MP3 encoding for live broadcast. The Rust bindings are LGPL-3.0 and
+# compile LAME (LGPL) from bundled sources; the LGPL allows combining it with
+# the GPL-3.0-or-later app (not with the MIT/Apache library crates, which do
+# not use it).
+[[licenses.exceptions]]
+crate = "mp3lame-encoder"
+allow = ["LGPL-3.0"]
+
+[[licenses.exceptions]]
+crate = "mp3lame-sys"
+allow = ["LGPL-3.0"]
+
 # Boost Software License 1.0 – FSF: free and GPL-compatible. Windows clipboard
 # support of egui (arboard → clipboard-win → error-code).
 [[licenses.exceptions]]

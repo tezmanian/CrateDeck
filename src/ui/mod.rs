@@ -2,6 +2,7 @@
 //! waveforms stacked, deck A | mixer | deck B, effect units, library.
 
 pub mod automix_ui;
+pub mod broadcast_ui;
 pub mod browser;
 pub mod columns;
 pub mod components_tab;
@@ -119,6 +120,7 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
     crate::tag_editor::window(app, ctx);
     crate::library_windows::windows(app, ctx);
     midi_ui::windows(app, ctx);
+    broadcast_ui::password_dialog(app, ctx);
     browser::remove_dialog(app, ctx);
     sampler_extra::banks_window(app, ctx);
     sampler_extra::editor_window(app, ctx);
@@ -263,6 +265,8 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             {
                 app.toggle_recording();
             }
+            ui.add_space(4.0);
+            broadcast_ui::on_air_button(app, ui);
             ui.add_space(6.0);
             // Audio health.
             let xr = m.xruns.get();
