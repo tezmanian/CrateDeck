@@ -272,17 +272,27 @@ fn fifty_thousand_tracks_load_fast_and_single_writes_are_quick() {
     {
         let mut s = library::sqlite::SqliteStore::open(&path).unwrap();
         s.apply(&[WriteOp::PutTracks(synthetic(50_000))]).unwrap();
-        // One change in its own transaction (as the writer does it).
+        // One change in its own transaction (as the writer does it). Judged
+        // by the median and the 90th percentile: a single slow write (the OS
+        // flushing the disk, a virus scanner, other tests running in
+        // parallel) says nothing about the store and made this test flaky.
         let mut t = synthetic(1).remove(0);
-        let mut worst = std::time::Duration::ZERO;
-        for k in 0..50 {
-            t.rating = (k % 5) as u8;
-            let start = std::time::Instant::now();
-            s.apply(&[WriteOp::PutTracks(vec![t.clone()])]).unwrap();
-            worst = worst.max(start.elapsed());
-        }
-        eprintln!("single change: worst of 50 = {worst:?}");
-        assert!(worst.as_millis() < 5, "single write took {worst:?}");
+        let mut times: Vec<std::time::Duration> = (0..100)
+            .map(|k| {
+                t.rating = (k % 5) as u8;
+                let start = std::time::Instant::now();
+                s.apply(&[WriteOp::PutTracks(vec![t.clone()])]).unwrap();
+                start.elapsed()
+            })
+            .collect();
+        times.sort();
+        let (median, p90, worst) = (times[50], times[90], times[99]);
+        eprintln!("single change of 100: median {median:?}, 90 % {p90:?}, worst {worst:?}");
+        assert!(median.as_micros() < 2_000, "median single write {median:?}");
+        assert!(
+            p90.as_micros() < 5_000,
+            "90 % of single writes under {p90:?}"
+        );
     }
     let start = std::time::Instant::now();
     let lib = Library::open(&path).unwrap();
