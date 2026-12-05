@@ -61,7 +61,8 @@ pub struct EngineCore {
     shared: Arc<Shared>,
     commands: Consumer<Command>,
     garbage: Producer<Garbage>,
-    recorder: Option<Producer<f32>>,
+    /// Master tap ring (recording, broadcast); see [`crate::tap`].
+    tap: Option<Producer<f32>>,
     sr: u32,
     decks: Vec<Deck>,
     deck_buf: Vec<Vec<[f32; 2]>>,
@@ -100,7 +101,7 @@ impl EngineCore {
         sample_rate: u32,
         commands: Consumer<Command>,
         garbage: Producer<Garbage>,
-        recorder: Option<Producer<f32>>,
+        tap: Option<Producer<f32>>,
     ) -> Self {
         let srf = sample_rate as f32;
         shared.master.sample_rate.set(sample_rate);
@@ -108,7 +109,7 @@ impl EngineCore {
             shared,
             commands,
             garbage,
-            recorder,
+            tap,
             sr: sample_rate,
             decks: (0..NUM_DECKS).map(|_| Deck::new(sample_rate)).collect(),
             deck_buf: vec![vec![[0.0; 2]; MAX_BLOCK]; NUM_DECKS],
@@ -786,7 +787,6 @@ impl EngineCore {
         let mv = mixer.master_volume.get();
         let limiter = mixer.limiter.get();
         let (mut ml, mut mr) = (0.0f32, 0.0f32);
-        let recording = sh.master.recording.get();
         let mut dropped = 0u64;
         for f in self.master_buf[..n].iter_mut() {
             let g = self.master_vol.next(mv);
@@ -799,22 +799,20 @@ impl EngineCore {
             *f = [l, r];
             ml = ml.max(l.abs());
             mr = mr.max(r.abs());
-            if recording {
-                if let Some(rec) = self.recorder.as_mut() {
-                    if rec.slots() >= 2 {
-                        let _ = rec.push(l);
-                        let _ = rec.push(r);
-                    } else {
-                        dropped += 2;
-                    }
+        }
+        // Master tap: one copy of the master for recording and broadcast.
+        if let Some(tap) = self.tap.as_mut() {
+            for f in &self.master_buf[..n] {
+                if tap.slots() >= 2 {
+                    let _ = tap.push(f[0]);
+                    let _ = tap.push(f[1]);
+                } else {
+                    dropped += 1;
                 }
             }
         }
-        if recording {
-            sh.master.rec_frames.add(n as u64);
-            if dropped > 0 {
-                sh.master.rec_dropped.add(dropped);
-            }
+        if dropped > 0 {
+            sh.master.tap_dropped.add(dropped);
         }
         sh.master.peak[0].fetch_max(ml);
         sh.master.peak[1].fetch_max(mr);

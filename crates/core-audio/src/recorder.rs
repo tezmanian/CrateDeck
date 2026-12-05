@@ -1,9 +1,8 @@
 //! Master recording to WAV or FLAC.
 //!
-//! The audio callback pushes master samples into a lock-free ring buffer
-//! (only while `MasterStatus::recording` is set). A dedicated writer thread
-//! drains it every few milliseconds and streams the data to disk, so file
-//! I/O never happens on the audio thread.
+//! A subscriber of the master tap ([`crate::tap`]): a dedicated writer
+//! thread takes the blocks and streams them to disk, so file I/O never
+//! happens on the audio thread.
 
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
@@ -16,9 +15,9 @@ use crossbeam_channel::{Receiver, Sender};
 use flacenc::component::{BitRepr, Stream, StreamInfo};
 use flacenc::error::Verify;
 use flacenc::source::{Context, Fill, FrameBuf};
-use rtrb::Consumer;
 
 use crate::params::Shared;
+use crate::tap::{Subscription, TapHandle};
 
 /// Output file format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -46,7 +45,6 @@ enum Msg {
         sample_rate: u32,
     },
     Stop,
-    NewSource(Consumer<f32>),
     Quit,
 }
 
@@ -72,6 +70,8 @@ pub struct Recorder {
 const BITS: usize = 24;
 const SCALE: f32 = 8_388_607.0;
 const FLAC_BLOCK: usize = 4096;
+/// Seconds of audio the recorder may lag behind (disk stalls).
+const QUEUE_SECS: u32 = 10;
 
 enum Sink {
     Wav(hound::WavWriter<BufWriter<File>>),
@@ -215,14 +215,16 @@ impl Sink {
     }
 }
 
-fn worker(
-    rx: Receiver<Msg>,
-    mut source: Consumer<f32>,
-    info: Arc<Mutex<RecorderInfo>>,
-    shared: Arc<Shared>,
-) {
-    let mut sink: Option<(Sink, PathBuf)> = None;
-    let mut buf: Vec<f32> = Vec::with_capacity(1 << 16);
+/// A recording in progress.
+struct Active {
+    sink: Sink,
+    path: PathBuf,
+    sub: Subscription,
+    lost: u64,
+}
+
+fn worker(rx: Receiver<Msg>, tap: TapHandle, info: Arc<Mutex<RecorderInfo>>, shared: Arc<Shared>) {
+    let mut active: Option<Active> = None;
     let mut scratch: Vec<i32> = Vec::with_capacity(1 << 16);
     let set_error = |e: String| {
         tracing::error!("Aufnahme: {e}");
@@ -230,77 +232,110 @@ fn worker(
             i.error = Some(e);
         }
     };
-    loop {
-        let msg = rx.recv_timeout(Duration::from_millis(15));
-        // Drain whatever the audio thread produced.
-        buf.clear();
-        while let Ok(v) = source.pop() {
-            buf.push(v);
-            if buf.len() >= 1 << 16 {
-                break;
+    // Write one block and keep the counters.
+    let write = |a: &mut Active, b: &crate::tap::Block, scratch: &mut Vec<i32>| {
+        let r = a.sink.write(&b.samples, scratch);
+        shared.master.rec_frames.add(b.frames() as u64);
+        let lost = a.sub.dropped_frames();
+        if lost > a.lost {
+            shared.master.rec_dropped.add(lost - a.lost);
+            a.lost = lost;
+        }
+        r
+    };
+    // Take everything still on the way and close the file.
+    let finish = |mut a: Active, scratch: &mut Vec<i32>| {
+        shared.master.recording.set(false);
+        a.sub.end();
+        let mut r = Ok(());
+        loop {
+            match a.sub.recv(Duration::from_millis(200)) {
+                Some(b) => r = r.and_then(|_| write(&mut a, &b, scratch)),
+                None if a.sub.is_closed() => break,
+                None => break,
             }
         }
-        if let Some((s, _)) = sink.as_mut() {
-            if let Err(e) = s.write(&buf, &mut scratch) {
+        match r.and_then(|_| a.sink.finish()) {
+            Ok(()) => tracing::info!("Aufnahme gespeichert: {}", a.path.display()),
+            Err(e) => set_error(e),
+        }
+        if let Ok(mut i) = info.lock() {
+            i.current = None;
+            i.last_file = Some(a.path);
+        }
+    };
+    loop {
+        let msg = if let Some(a) = active.as_mut() {
+            let mut next = a.sub.recv(Duration::from_millis(15));
+            let mut failed = None;
+            while let Some(b) = next {
+                if let Err(e) = write(a, &b, &mut scratch) {
+                    failed = Some(e);
+                    break;
+                }
+                next = if a.sub.queued_frames() > 0 {
+                    a.sub.recv(Duration::ZERO)
+                } else {
+                    None
+                };
+            }
+            if let Some(e) = failed {
                 set_error(e);
                 shared.master.recording.set(false);
-                sink = None;
+                active = None;
             }
-        }
+            rx.try_recv().map_err(|e| match e {
+                crossbeam_channel::TryRecvError::Empty => {
+                    crossbeam_channel::RecvTimeoutError::Timeout
+                }
+                crossbeam_channel::TryRecvError::Disconnected => {
+                    crossbeam_channel::RecvTimeoutError::Disconnected
+                }
+            })
+        } else {
+            rx.recv_timeout(Duration::from_millis(100))
+        };
         match msg {
             Ok(Msg::Start {
                 path,
                 format,
                 sample_rate,
             }) => {
-                if let Some((s, p)) = sink.take() {
-                    let _ = s.finish();
-                    if let Ok(mut i) = info.lock() {
-                        i.last_file = Some(p);
-                    }
+                if let Some(a) = active.take() {
+                    finish(a, &mut scratch);
                 }
-                // Discard stale samples.
-                while source.pop().is_ok() {}
                 match Sink::create(&path, format, sample_rate) {
-                    Ok(s) => {
+                    Ok(sink) => {
                         tracing::info!("Aufnahme gestartet: {}", path.display());
                         if let Ok(mut i) = info.lock() {
                             i.current = Some(path.clone());
                             i.error = None;
                         }
-                        sink = Some((s, path));
+                        let sub = tap.subscribe((sample_rate * QUEUE_SECS) as usize);
                         shared.master.rec_frames.set(0);
                         shared.master.rec_dropped.set(0);
+                        active = Some(Active {
+                            sink,
+                            path,
+                            sub,
+                            lost: 0,
+                        });
                         shared.master.recording.set(true);
                     }
                     Err(e) => set_error(e),
                 }
             }
             Ok(Msg::Stop) => {
+                if let Some(a) = active.take() {
+                    finish(a, &mut scratch);
+                }
                 shared.master.recording.set(false);
-                std::thread::sleep(Duration::from_millis(30));
-                buf.clear();
-                while let Ok(v) = source.pop() {
-                    buf.push(v);
-                }
-                if let Some((mut s, p)) = sink.take() {
-                    let r = s.write(&buf, &mut scratch).and_then(|_| s.finish());
-                    match r {
-                        Ok(()) => tracing::info!("Aufnahme gespeichert: {}", p.display()),
-                        Err(e) => set_error(e),
-                    }
-                    if let Ok(mut i) = info.lock() {
-                        i.current = None;
-                        i.last_file = Some(p);
-                    }
-                }
             }
-            Ok(Msg::NewSource(c)) => source = c,
             Ok(Msg::Quit) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
-                shared.master.recording.set(false);
-                if let Some((s, _)) = sink.take() {
-                    let _ = s.finish();
+                if let Some(a) = active.take() {
+                    finish(a, &mut scratch);
                 }
+                shared.master.recording.set(false);
                 return;
             }
             Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
@@ -310,14 +345,14 @@ fn worker(
 
 impl Recorder {
     /// Spawn the writer thread.
-    pub fn spawn(shared: Arc<Shared>, source: Consumer<f32>) -> Self {
+    pub fn spawn(shared: Arc<Shared>, tap: TapHandle) -> Self {
         let (tx, rx) = crossbeam_channel::unbounded();
         let info = Arc::new(Mutex::new(RecorderInfo::default()));
         let i2 = info.clone();
         let s2 = shared.clone();
         let thread = std::thread::Builder::new()
             .name("cratedeck-recorder".into())
-            .spawn(move || worker(rx, source, i2, s2))
+            .spawn(move || worker(rx, tap, i2, s2))
             .ok();
         Self {
             tx,
@@ -339,11 +374,6 @@ impl Recorder {
     /// Stop and finalise the file.
     pub fn stop(&self) {
         let _ = self.tx.send(Msg::Stop);
-    }
-
-    /// Replace the sample source after the audio stream was rebuilt.
-    pub fn set_source(&self, c: Consumer<f32>) {
-        let _ = self.tx.send(Msg::NewSource(c));
     }
 
     /// Is a recording running?
@@ -372,8 +402,10 @@ mod tests {
 
     fn record(format: RecordFormat) -> PathBuf {
         let shared = Arc::new(Shared::new());
-        let (mut tx, rx) = rtrb::RingBuffer::new(1 << 18);
-        let rec = Recorder::spawn(shared.clone(), rx);
+        shared.master.sample_rate.set(44_100);
+        let (mut tx, rx) = rtrb::RingBuffer::new(crate::tap::TAP_RING);
+        let tap = crate::tap::MasterTap::spawn(shared.clone(), rx);
+        let rec = Recorder::spawn(shared.clone(), tap.handle());
         let dir = std::env::temp_dir().join("cratedeck_rec_test");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(format!("t.{}", format.extension()));

@@ -13,7 +13,8 @@
 //!                                             │  FX → faders → master    │
 //!  GUI ◀──────── atomics (position, meters) ─ │                          │
 //!  GUI ◀──────── old TrackBuffers (rtrb) ──── │                          │
-//!  recorder ◀─── master samples (rtrb) ────── └──────────────────────────┘
+//!  tap ◀──────── master samples (rtrb) ────── └──────────────────────────┘
+//!   └─▶ recorder, broadcast (their own queues)
 //! ```
 //!
 //! Tracks are decoded by loader threads (see [`track`]) into RAM and handed
@@ -33,6 +34,7 @@ pub mod params;
 pub mod preview;
 pub mod recorder;
 pub mod sampler;
+pub mod tap;
 pub mod timecode;
 pub mod track;
 
@@ -65,9 +67,6 @@ type PendingQueues = (
 
 const COMMAND_QUEUE: usize = 1024;
 const GARBAGE_QUEUE: usize = 64;
-/// Recorder ring: ~10 s of stereo audio at 48 kHz.
-const RECORD_QUEUE: usize = 48_000 * 2 * 10;
-
 /// Cheap, clonable handle for sending commands from any non-real-time thread
 /// (GUI, MIDI). The producer side is guarded by a mutex shared only between
 /// those threads – the audio thread never touches it.
@@ -96,6 +95,7 @@ pub struct Engine {
     garbage: Option<Consumer<track::Garbage>>,
     output: Option<RunningOutput>,
     recorder: Recorder,
+    tap: tap::MasterTap,
     /// Error message of the last start attempt.
     pub last_error: Option<String>,
     seen_xruns: u64,
@@ -121,13 +121,15 @@ impl Engine {
             shared: shared.clone(),
             tx: Arc::new(Mutex::new(tx)),
         };
-        let recorder = Recorder::spawn(shared.clone(), rrx);
+        let tap = tap::MasterTap::spawn(shared.clone(), rrx);
+        let recorder = Recorder::spawn(shared.clone(), tap.handle());
         let mut e = Self {
             shared,
             controller,
             garbage: None,
             output: None,
             recorder,
+            tap,
             last_error: None,
             seen_xruns: 0,
             seen_overloads: 0,
@@ -167,7 +169,7 @@ impl Engine {
         let mut make_core = |sr: u32| {
             let (tx, rx) = RingBuffer::<Command>::new(COMMAND_QUEUE);
             let (gtx, grx) = RingBuffer::<track::Garbage>::new(GARBAGE_QUEUE);
-            let (rtx, rrx) = RingBuffer::<f32>::new(RECORD_QUEUE);
+            let (rtx, rrx) = RingBuffer::<f32>::new(tap::TAP_RING);
             // Sample recordings: 60 s at the engine rate, allocated here.
             let (ctx_, crx) = RingBuffer::<f32>::new(sr as usize * 2 * capture::CAPTURE_SECONDS);
             pending.push((grx, rrx, tx, crx));
@@ -204,7 +206,7 @@ impl Engine {
         if let Some((grx, rrx, tx, crx)) = pending.pop() {
             self.garbage = Some(grx);
             self.capture_rx = Some(crx);
-            self.recorder.set_source(rrx);
+            self.tap.set_source(rrx);
             if let Ok(mut p) = self.controller.tx.lock() {
                 *p = tx;
             }
@@ -308,6 +310,11 @@ impl Engine {
     /// Info about the running output.
     pub fn output(&self) -> Option<&RunningOutput> {
         self.output.as_ref()
+    }
+
+    /// The master tap (subscribe for the master signal).
+    pub fn tap(&self) -> tap::TapHandle {
+        self.tap.handle()
     }
 
     /// The recorder.

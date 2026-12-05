@@ -367,9 +367,11 @@ pub struct MasterStatus {
     pub xruns: AtomicU64Cell,
     /// Callbacks whose processing took longer than the buffer duration.
     pub overloads: AtomicU64Cell,
-    /// Samples dropped because the recorder could not keep up.
+    /// Frames the recorder lost because the disk could not keep up.
     pub rec_dropped: AtomicU64Cell,
-    /// Recording is running (audio thread feeds the recorder).
+    /// Frames the callback could not hand to the master tap.
+    pub tap_dropped: AtomicU64Cell,
+    /// Recording is running (set by the recorder thread).
     pub recording: Flag,
     /// The audio thread runs with real-time priority.
     pub rt_priority: Flag,
