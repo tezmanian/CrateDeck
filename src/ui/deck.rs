@@ -316,6 +316,15 @@ impl DeckView {
                 theme::semibold(15.0),
                 theme::BG,
             );
+            // Cover of the loaded track (loaded in the background).
+            let cover_path = loaded
+                .as_ref()
+                .and_then(|t| app.library.get(t.id).map(|x| (x.id, x.path.clone())));
+            if let Some((id, path)) = cover_path {
+                if let Some(tex) = app.covers.get(ui.ctx(), id, &path) {
+                    ui.add(egui::Image::new((tex, vec2(24.0, 24.0))).corner_radius(3));
+                }
+            }
             let right_w = 266.0;
             let text_w = (ui.available_width() - right_w).max(60.0);
             ui.allocate_ui_with_layout(

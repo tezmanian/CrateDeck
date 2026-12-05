@@ -97,6 +97,10 @@ pub struct AppConfig {
     /// Mix Point Link runs the transition like Automix (faders and EQ
     /// automated); off: only the synced start.
     pub link_transition: bool,
+    /// Columns of the track table (shown, in order, with widths).
+    pub browser_columns: Vec<crate::ui::columns::ColumnCfg>,
+    /// The tag editor also writes into the audio files (off: library only).
+    pub write_tags: bool,
 }
 
 /// Brake lengths offered in the UI: (length, in beats).
@@ -175,6 +179,8 @@ impl Default for AppConfig {
             channel_fx: "filter".into(),
             eq_model: "isolator".into(),
             link_transition: false,
+            browser_columns: crate::ui::columns::default_columns(),
+            write_tags: false,
         }
     }
 }

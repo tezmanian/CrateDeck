@@ -75,7 +75,16 @@ pub struct DeckUi {
 /// Library browser state.
 /// Inputs that define the current browser view (source, query, sort,
 /// direction, filters, deck-A key).
-type ViewKey = (Source, String, SortColumn, bool, bool, bool, Option<String>);
+type ViewKey = (
+    Source,
+    String,
+    SortColumn,
+    bool,
+    bool,
+    bool,
+    Option<String>,
+    (bool, bool, u64),
+);
 
 /// Library browser state.
 pub struct BrowserState {
@@ -106,6 +115,20 @@ pub struct BrowserState {
     pub compat_deck: Option<usize>,
     /// Show only tracks with pre-computed stems.
     pub filter_stems: bool,
+    /// Show only tracks whose file is missing.
+    pub filter_missing: bool,
+    /// Hide tracks on drives that are not connected.
+    pub filter_online: bool,
+    /// Selected tracks (`selected` is the focused one of them).
+    pub selection: crate::selection::Selection,
+    /// Problems in the search text (unknown field, bad value).
+    pub search_warnings: Vec<String>,
+    /// Tracks to remove from the library (confirmation shown).
+    pub confirm_remove: Option<Vec<TrackId>>,
+    /// Header column being dragged (index in the shown columns).
+    pub drag_col: Option<usize>,
+    /// Search for moved files running in the background.
+    pub relink: Option<crossbeam_channel::Receiver<Vec<(TrackId, PathBuf)>>>,
 }
 
 impl Default for BrowserState {
@@ -126,6 +149,13 @@ impl Default for BrowserState {
             filter_compat: false,
             compat_deck: None,
             filter_stems: false,
+            filter_missing: false,
+            filter_online: false,
+            selection: Default::default(),
+            search_warnings: Vec::new(),
+            confirm_remove: None,
+            drag_col: None,
+            relink: None,
         }
     }
 }
@@ -264,6 +294,12 @@ pub struct CrateDeckApp {
     pub mix_link: Option<crate::mix_link::MixLink>,
     /// Library opening, backups, export.
     pub lib_io: crate::library_io::LibraryIo,
+    /// Cover pictures.
+    pub covers: crate::covers::Covers,
+    /// Which track files exist.
+    pub files: crate::file_state::FileState,
+    /// Open tag editor.
+    pub tag_editor: Option<crate::tag_editor::TagEditor>,
 }
 
 impl CrateDeckApp {
@@ -382,6 +418,9 @@ impl CrateDeckApp {
             model_downloads: Default::default(),
             automix: Default::default(),
             mix_link: None,
+            covers: crate::covers::Covers::new(cc.egui_ctx.clone()),
+            files: crate::file_state::FileState::new(cc.egui_ctx.clone()),
+            tag_editor: None,
             lib_io: crate::library_io::LibraryIo {
                 opening,
                 export_json: true,
@@ -1032,6 +1071,7 @@ impl CrateDeckApp {
                     (Some(i), _) => (i + 1).min(v.len() - 1),
                 };
                 self.browser.selected = Some(v[next]);
+                self.browser.selection.set_single(v[next]);
                 self.browser.scroll_to_selected = true;
             }
             Action::Deck(d, DeckAction::KeySync) => self.key_sync_status(d),
@@ -1520,6 +1560,11 @@ impl CrateDeckApp {
             self.browser.filter_compat,
             self.browser.filter_stems,
             ref_key.clone(),
+            (
+                self.browser.filter_missing,
+                self.browser.filter_online,
+                self.files.revision,
+            ),
         );
         let rev = self.library.revision();
         let key_changed = self.browser.view_key.as_ref() != Some(&key);
@@ -1537,12 +1582,29 @@ impl CrateDeckApp {
             } else {
                 self.browser.sort
             };
-            let mut view = self.library.query(
+            let parsed = library::search::parse(&self.browser.query);
+            self.browser.search_warnings = parsed.warnings.clone();
+            let files = self.files.now.clone();
+            let ctx = library::search::MatchCtx {
+                now_secs: library::now_secs(),
+                missing: Some(&files.missing),
+                offline: Some(&files.offline),
+            };
+            let mut view = self.library.query_parsed(
                 self.browser.source,
-                &self.browser.query,
+                &parsed,
+                &ctx,
                 sort,
                 self.browser.ascending,
             );
+            if self.browser.filter_missing {
+                view.retain(|id| files.missing.contains(id));
+            }
+            if self.browser.filter_online {
+                view.retain(|id| !files.offline.contains(id));
+            }
+            let lib = &self.library;
+            self.browser.selection.retain(|id| lib.get(id).is_some());
             // Filters: harmonically compatible with deck A / stems available.
             let reference = ref_key.as_deref().and_then(analysis::MusicalKey::parse);
             if self.browser.filter_stems || (self.browser.filter_compat && reference.is_some()) {
@@ -1807,6 +1869,9 @@ impl CrateDeckApp {
         }
         let _ = self.library.create_list("Closing", ListKind::Playlist);
         self.browser.selected = ids.get(2).copied();
+        if let Some(id) = self.browser.selected {
+            self.browser.selection.set_single(id);
+        }
         // Render and analyse the two demo tracks for the decks.
         let opts = self.bpm_options();
         let deck_n = self.cfg.decks();
@@ -1929,6 +1994,33 @@ impl CrateDeckApp {
         }
         // CRATEDECK_SHOT_PERFORM=1: deck A in FX pad mode with SLIP and a
         // running 1-beat loop (shadow line), deck B in loop mode.
+        // CRATEDECK_SHOT_LIBRARY=1: more columns, ratings, colours, a
+        // multiple selection and a field search (library screenshot).
+        if std::env::var("CRATEDECK_SHOT_LIBRARY").is_ok() {
+            use crate::ui::columns::{toggle, Col};
+            for c in [Col::Color, Col::Rating, Col::Year, Col::Format, Col::Plays] {
+                toggle(&mut self.cfg.browser_columns, c);
+            }
+            toggle(&mut self.cfg.browser_columns, Col::Stems);
+            let ids: Vec<TrackId> = self.library.tracks().iter().map(|t| t.id).collect();
+            for (k, id) in ids.iter().enumerate() {
+                let _ = self.library.update(*id, |t| {
+                    t.rating = (k % 6) as u8;
+                    t.year = 2015 + (k as u32 % 10);
+                    t.color = (k % 3 == 0).then(|| crate::ui::browser::TRACK_COLORS[k % 8]);
+                    t.file_format = if k % 2 == 0 {
+                        "MP3".into()
+                    } else {
+                        "FLAC".into()
+                    };
+                    t.bitrate = if k % 2 == 0 { 320 } else { 1411 };
+                });
+            }
+            self.browser.query = "bpm:118-130 -genre:techno".into();
+            let v: Vec<TrackId> = ids.iter().copied().take(6).collect();
+            self.browser.selection.click(&v, v[1], false, false);
+            self.browser.selection.click(&v, v[4], true, false);
+        }
         if std::env::var("CRATEDECK_SHOT_PERFORM").is_ok() {
             self.set_channel_fx(core_audio::color_fx::ChannelFx::DubEcho);
             self.engine.shared.decks[1].filter.set(0.45);
@@ -2112,6 +2204,7 @@ impl eframe::App for CrateDeckApp {
         self.automix_tick(ctx);
         self.mix_link_tick();
         self.library_io_tick();
+        self.library_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.update_midi_leds();
         self.update_display_positions(dt);

@@ -1,0 +1,167 @@
+//! Multiple selection in the track table (pure logic, tested): click,
+//! Shift-click (range from the anchor), Ctrl/Cmd-click (toggle one),
+//! Ctrl/Cmd+Shift-click (add a range), Ctrl/Cmd+A.
+
+use std::collections::HashSet;
+
+use library::TrackId;
+
+/// Selected tracks of the browser.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Selection {
+    ids: HashSet<TrackId>,
+    /// Start of Shift ranges (the last plain or Ctrl click).
+    pub anchor: Option<TrackId>,
+    /// Last clicked track (the one actions on "the" track use).
+    pub focus: Option<TrackId>,
+}
+
+impl Selection {
+    /// A click on `id` in `view` with the modifiers held.
+    pub fn click(&mut self, view: &[TrackId], id: TrackId, shift: bool, ctrl: bool) {
+        let anchor_pos = self.anchor.and_then(|a| view.iter().position(|x| *x == a));
+        match (shift, anchor_pos, view.iter().position(|x| *x == id)) {
+            (true, Some(a), Some(b)) => {
+                let (lo, hi) = (a.min(b), a.max(b));
+                if !ctrl {
+                    self.ids.clear();
+                }
+                self.ids.extend(view[lo..=hi].iter().copied());
+            }
+            _ if ctrl => {
+                if !self.ids.remove(&id) {
+                    self.ids.insert(id);
+                }
+                self.anchor = Some(id);
+            }
+            _ => {
+                self.ids.clear();
+                self.ids.insert(id);
+                self.anchor = Some(id);
+            }
+        }
+        self.focus = Some(id);
+    }
+
+    /// Only this track.
+    pub fn set_single(&mut self, id: TrackId) {
+        self.ids.clear();
+        self.ids.insert(id);
+        self.anchor = Some(id);
+        self.focus = Some(id);
+    }
+
+    /// Everything in the view.
+    pub fn select_all(&mut self, view: &[TrackId]) {
+        self.ids = view.iter().copied().collect();
+        if self.anchor.is_none() {
+            self.anchor = view.first().copied();
+        }
+    }
+
+    /// Is a track selected?
+    pub fn contains(&self, id: TrackId) -> bool {
+        self.ids.contains(&id)
+    }
+
+    /// Number of selected tracks.
+    pub fn len(&self) -> usize {
+        self.ids.len()
+    }
+
+    /// Nothing selected?
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
+    /// The selected tracks in view order (selected tracks no longer in the
+    /// view come last).
+    pub fn ordered(&self, view: &[TrackId]) -> Vec<TrackId> {
+        let mut out: Vec<TrackId> = view.iter().copied().filter(|i| self.contains(*i)).collect();
+        if out.len() < self.ids.len() {
+            let seen: HashSet<TrackId> = out.iter().copied().collect();
+            let mut rest: Vec<TrackId> = self
+                .ids
+                .iter()
+                .copied()
+                .filter(|i| !seen.contains(i))
+                .collect();
+            rest.sort_unstable();
+            out.extend(rest);
+        }
+        out
+    }
+
+    /// What an action on the row `id` acts on: the whole selection if the
+    /// row is part of it, else only that row.
+    pub fn targets(&self, view: &[TrackId], id: TrackId) -> Vec<TrackId> {
+        if self.contains(id) {
+            self.ordered(view)
+        } else {
+            vec![id]
+        }
+    }
+
+    /// Drop tracks that no longer exist.
+    pub fn retain(&mut self, exists: impl Fn(TrackId) -> bool) {
+        self.ids.retain(|i| exists(*i));
+        if self.focus.is_some_and(|f| !exists(f)) {
+            self.focus = None;
+        }
+        if self.anchor.is_some_and(|f| !exists(f)) {
+            self.anchor = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const V: [TrackId; 6] = [10, 11, 12, 13, 14, 15];
+
+    #[test]
+    fn plain_ctrl_and_shift_clicks() {
+        let mut s = Selection::default();
+        s.click(&V, 11, false, false);
+        assert_eq!(s.ordered(&V), vec![11]);
+        // Shift: range from the anchor, both directions.
+        s.click(&V, 14, true, false);
+        assert_eq!(s.ordered(&V), vec![11, 12, 13, 14]);
+        s.click(&V, 10, true, false);
+        assert_eq!(s.ordered(&V), vec![10, 11], "range replaced, anchor kept");
+        // Ctrl toggles single rows and moves the anchor.
+        s.click(&V, 13, false, true);
+        assert_eq!(s.ordered(&V), vec![10, 11, 13]);
+        s.click(&V, 10, false, true);
+        assert_eq!(s.ordered(&V), vec![11, 13]);
+        // Ctrl+Shift adds a range from the new anchor (12).
+        s.click(&V, 12, false, true);
+        s.click(&V, 15, true, true);
+        assert_eq!(s.ordered(&V), vec![11, 12, 13, 14, 15]);
+        assert_eq!(s.focus, Some(15));
+        // A plain click starts over.
+        s.click(&V, 12, false, false);
+        assert_eq!(s.ordered(&V), vec![12]);
+    }
+
+    #[test]
+    fn select_all_targets_and_retain() {
+        let mut s = Selection::default();
+        s.select_all(&V);
+        assert_eq!(s.len(), 6);
+        assert_eq!(s.targets(&V, 12), V.to_vec(), "action on the selection");
+        s.click(&V, 12, false, false);
+        assert_eq!(s.targets(&V, 14), vec![14], "row outside the selection");
+        // Shift without an anchor in the view selects just the row.
+        let mut t = Selection::default();
+        t.click(&V, 13, true, false);
+        assert_eq!(t.ordered(&V), vec![13]);
+        // Removed tracks leave the selection.
+        s.select_all(&V);
+        s.retain(|i| i % 2 == 0);
+        assert_eq!(s.ordered(&V), vec![10, 12, 14]);
+        // Selected tracks filtered out of the view come last.
+        assert_eq!(s.ordered(&[14]), vec![14, 10, 12]);
+    }
+}

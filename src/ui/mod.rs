@@ -3,6 +3,7 @@
 
 pub mod automix_ui;
 pub mod browser;
+pub mod columns;
 pub mod components_tab;
 pub mod deck;
 pub mod logo;
@@ -112,6 +113,8 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
 
     settings::settings_window(app, ctx);
     crate::library_io::windows(app, ctx);
+    crate::tag_editor::window(app, ctx);
+    browser::remove_dialog(app, ctx);
     sampler_extra::banks_window(app, ctx);
     sampler_extra::editor_window(app, ctx);
     about_window(app, ctx);

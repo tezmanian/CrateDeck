@@ -111,6 +111,13 @@ pub const MIGRATIONS: &[&str] = &[
         reason TEXT NOT NULL DEFAULT ''
     );
     ",
+    // 3: more track columns (year, colour, file format, bitrate).
+    "
+    ALTER TABLE tracks ADD COLUMN year        INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE tracks ADD COLUMN color       INTEGER;
+    ALTER TABLE tracks ADD COLUMN file_format TEXT    NOT NULL DEFAULT '';
+    ALTER TABLE tracks ADD COLUMN bitrate     INTEGER NOT NULL DEFAULT 0;
+    ",
 ];
 
 /// Current schema version of this build.
@@ -286,9 +293,11 @@ pub(crate) fn put_track(tx: &Transaction, t: &Track) -> Result<()> {
                 musical_key, duration, grid_offset, cue_point, analyzed, added, play_count,
                 last_played, file_size, rating, stems_cached, stems_source, loudness,
                 grid_source, grid_locked, auto_bpm, auto_grid_offset, audible_start,
-                audible_end, mix_in, mix_in_manual, mix_out, mix_out_manual)
+                audible_end, mix_in, mix_in_manual, mix_out, mix_out_manual, year, color,
+                file_format, bitrate)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31)
+                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31,
+                ?32, ?33, ?34, ?35)
              ON CONFLICT(id) DO UPDATE SET path = excluded.path, title = excluded.title,
                 artist = excluded.artist, album = excluded.album, genre = excluded.genre,
                 comment = excluded.comment, bpm = excluded.bpm,
@@ -303,7 +312,9 @@ pub(crate) fn put_track(tx: &Transaction, t: &Track) -> Result<()> {
                 auto_grid_offset = excluded.auto_grid_offset,
                 audible_start = excluded.audible_start, audible_end = excluded.audible_end,
                 mix_in = excluded.mix_in, mix_in_manual = excluded.mix_in_manual,
-                mix_out = excluded.mix_out, mix_out_manual = excluded.mix_out_manual",
+                mix_out = excluded.mix_out, mix_out_manual = excluded.mix_out_manual,
+                year = excluded.year, color = excluded.color,
+                file_format = excluded.file_format, bitrate = excluded.bitrate",
         )
         .map_err(sql_err)?;
     st.execute(params![
@@ -338,6 +349,10 @@ pub(crate) fn put_track(tx: &Transaction, t: &Track) -> Result<()> {
         t.mix_in_manual,
         t.mix_out,
         t.mix_out_manual,
+        t.year as i64,
+        t.color.map(|c| c as i64),
+        t.file_format,
+        t.bitrate as i64,
     ])
     .map_err(sql_err)?;
     let id = t.id as i64;
@@ -490,7 +505,8 @@ pub(crate) fn load_all(c: &Connection) -> Result<Loaded> {
                     duration, grid_offset, cue_point, analyzed, added, play_count, last_played,
                     file_size, rating, stems_cached, stems_source, loudness, grid_source,
                     grid_locked, auto_bpm, auto_grid_offset, audible_start, audible_end,
-                    mix_in, mix_in_manual, mix_out, mix_out_manual
+                    mix_in, mix_in_manual, mix_out, mix_out_manual, year, color, file_format,
+                    bitrate
                  FROM tracks ORDER BY id",
             )
             .map_err(sql_err)?;
@@ -527,6 +543,10 @@ pub(crate) fn load_all(c: &Connection) -> Result<Loaded> {
                     mix_in_manual: r.get(28)?,
                     mix_out: r.get(29)?,
                     mix_out_manual: r.get(30)?,
+                    year: r.get::<_, i64>(31)? as u32,
+                    color: r.get::<_, Option<i64>>(32)?.map(|c| c as u32),
+                    file_format: r.get(33)?,
+                    bitrate: r.get::<_, i64>(34)? as u32,
                     ..Default::default()
                 })
             })
@@ -851,6 +871,10 @@ mod tests {
         t.mix_in = Some(8.0);
         t.mix_in_manual = true;
         t.mix_out = Some(280.0);
+        t.year = 2024;
+        t.color = Some(0x00ff88);
+        t.file_format = "FLAC".into();
+        t.bitrate = 1411;
         t.auto_markers = t.grid.clone();
         s.apply(&[WriteOp::PutTracks(vec![t.clone()])]).unwrap();
         assert_eq!(s.load().unwrap().tracks, vec![t]);

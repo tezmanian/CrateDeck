@@ -108,6 +108,14 @@ pub struct Track {
     /// Variable grid found by our own analysis (for "reset"); empty when the
     /// analysis found a constant tempo.
     pub auto_markers: Vec<analysis::grid::GridMarker>,
+    /// Release year (0 = unknown).
+    pub year: u32,
+    /// Track colour as 0xRRGGBB (None = no colour).
+    pub color: Option<u32>,
+    /// File format ("MP3", "FLAC", …).
+    pub file_format: String,
+    /// Audio bitrate in kbit/s (0 = unknown).
+    pub bitrate: u32,
     /// Lower-cased search text (not stored).
     #[serde(skip)]
     pub search_text: String,
@@ -281,6 +289,20 @@ pub enum SortColumn {
     Added,
     /// Play count.
     Plays,
+    /// Release year.
+    Year,
+    /// Rating.
+    Rating,
+    /// Last played.
+    LastPlayed,
+    /// Loudness.
+    Loudness,
+    /// Bitrate.
+    Bitrate,
+    /// Comment.
+    Comment,
+    /// Track colour.
+    Color,
 }
 
 /// Current time as unix seconds.

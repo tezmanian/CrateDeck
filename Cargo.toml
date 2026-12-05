@@ -96,6 +96,7 @@ serde_json.workspace = true
 rfd = "0.15"
 dirs = "5"
 png = "0.17"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # AI stem separation (ONNX Runtime, prebuilt binaries are downloaded at build time)
 ort = { version = "=2.0.0-rc.10", default-features = false, features = ["std", "ndarray", "tracing", "download-binaries"] }
 # Model download from Hugging Face + integrity check

@@ -20,9 +20,12 @@ pub mod export;
 pub mod external;
 pub mod legacy;
 pub mod model;
+pub mod relink;
 pub mod scan;
+pub mod search;
 pub mod sqlite;
 pub mod store;
+pub mod tags;
 mod writer;
 
 use std::collections::HashMap;
@@ -710,7 +713,8 @@ impl Library {
     }
 
     /// Filter and sort. Every whitespace separated word of `query` must
-    /// appear in title, artist, album, genre, key, BPM, comment or file name.
+    /// appear in title, artist, album, genre, key, BPM, comment or file name;
+    /// field filters (`bpm:120-128`, …) see [`search`].
     pub fn query(
         &self,
         source: Source,
@@ -718,15 +722,27 @@ impl Library {
         sort: SortColumn,
         ascending: bool,
     ) -> Vec<TrackId> {
-        let terms: Vec<String> = query.split_whitespace().map(|s| s.to_lowercase()).collect();
+        let ctx = search::MatchCtx {
+            now_secs: now_secs(),
+            ..Default::default()
+        };
+        self.query_parsed(source, &search::parse(query), &ctx, sort, ascending)
+    }
+
+    /// [`Library::query`] with a parsed search and its context.
+    pub fn query_parsed(
+        &self,
+        source: Source,
+        q: &search::Query,
+        ctx: &search::MatchCtx,
+        sort: SortColumn,
+        ascending: bool,
+    ) -> Vec<TrackId> {
         let mut ids: Vec<(usize, TrackId)> = self
             .source_ids(source)
             .into_iter()
             .enumerate()
-            .filter(|(_, id)| {
-                self.get(*id)
-                    .is_some_and(|t| terms.iter().all(|q| t.search_text.contains(q.as_str())))
-            })
+            .filter(|(_, id)| self.get(*id).is_some_and(|t| q.matches(t, ctx)))
             .collect();
         if sort != SortColumn::Index {
             // Keys are computed once per track (lower-casing strings inside the
@@ -1271,5 +1287,12 @@ fn sort_key(t: &Track, sort: SortColumn) -> SortKey {
         SortColumn::Duration => SortKey::Num(f64_key(t.duration)),
         SortColumn::Added => SortKey::Num(t.added),
         SortColumn::Plays => SortKey::Num(t.play_count as u64),
+        SortColumn::Year => SortKey::Num(t.year as u64),
+        SortColumn::Rating => SortKey::Num(t.rating as u64),
+        SortColumn::LastPlayed => SortKey::Num(t.last_played.unwrap_or(0)),
+        SortColumn::Loudness => SortKey::Num(f64_key(t.loudness.unwrap_or(-99.0))),
+        SortColumn::Bitrate => SortKey::Num(t.bitrate as u64),
+        SortColumn::Comment => text(&t.comment, ""),
+        SortColumn::Color => SortKey::Num(t.color.map(|c| c as u64 + 1).unwrap_or(0)),
     }
 }

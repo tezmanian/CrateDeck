@@ -73,8 +73,13 @@ pub fn read_track(path: &Path) -> Track {
             lofty::error::ErrorKind::UnknownFormat,
         ))
     });
+    t.file_format = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_uppercase())
+        .unwrap_or_default();
     if let Ok(tagged) = tagged {
         t.duration = tagged.properties().duration().as_secs_f64();
+        t.bitrate = tagged.properties().audio_bitrate().unwrap_or(0);
         if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
             if let Some(v) = tag.title() {
                 if !v.trim().is_empty() {
@@ -106,6 +111,7 @@ pub fn read_track(path: &Path) -> Track {
             if let Some(k) = tag.get_string(&ItemKey::InitialKey) {
                 t.key = normalize_key(k);
             }
+            t.year = tag.year().unwrap_or(0);
         }
     }
     // "Artist - Title" file names without tags.
@@ -138,6 +144,26 @@ pub fn read_tracks(
         }
     }
     out
+}
+
+/// The cover picture stored in the tags (front cover, else the first
+/// picture): raw image bytes (JPEG/PNG …).
+pub fn read_cover(path: &Path) -> Option<Vec<u8>> {
+    let tagged = std::panic::catch_unwind(|| lofty::read_from_path(path))
+        .ok()?
+        .ok()?;
+    let mut best: Option<Vec<u8>> = None;
+    for tag in tagged.tags() {
+        for p in tag.pictures() {
+            if p.pic_type() == lofty::picture::PictureType::CoverFront {
+                return Some(p.data().to_vec());
+            }
+            if best.is_none() {
+                best = Some(p.data().to_vec());
+            }
+        }
+    }
+    best
 }
 
 #[cfg(test)]
