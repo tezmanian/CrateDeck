@@ -326,13 +326,13 @@ impl ColorFx {
                     self.crush_count += 1.0;
                     if self.crush_count >= hold {
                         self.crush_count -= hold;
-                        for ch in 0..2 {
-                            self.crush_hold[ch] = (y[ch] * steps).round() / steps;
+                        for (h, v) in self.crush_hold.iter_mut().zip(y.iter()) {
+                            *h = (*v * steps).round() / steps;
                         }
                     }
                     let mix = (a * 2.0).min(1.0);
-                    for ch in 0..2 {
-                        y[ch] += (self.crush_hold[ch] - y[ch]) * mix;
+                    for (v, h) in y.iter_mut().zip(self.crush_hold.iter()) {
+                        *v += (*h - *v) * mix;
                     }
                 }
                 ChannelFx::Pitch => {

@@ -112,6 +112,8 @@ fn run(w: Arc<Mutex<Watched>>, tx: Sender<DriveCheck>, every: Duration, wake: im
 /// Mounted drives (ids of slow lookups are cached per mount point).
 #[derive(Default)]
 struct MountCache {
+    // Only the macOS lookup (diskutil, slow) is cached; on other systems
+    // the field is unused.
     #[allow(dead_code)]
     ids: std::collections::HashMap<PathBuf, (u64, String)>,
 }
@@ -276,11 +278,11 @@ mod linux {
             let at = PathBuf::from(unescape(at));
             let dev = std::fs::canonicalize(dev).unwrap_or_else(|_| PathBuf::from(dev));
             let id = uuids.get(&dev).cloned().unwrap_or_default();
-            if id.is_empty() && at != PathBuf::from("/") {
-                // Network shares and pseudo file systems: by mount point.
-                if !line.contains(" nfs") && !line.contains(" cifs") && !line.contains(" fuse") {
-                    continue;
-                }
+            // Without a UUID only the root and network shares count (by mount
+            // point); pseudo file systems are skipped.
+            let network = line.contains(" nfs") || line.contains(" cifs") || line.contains(" fuse");
+            if id.is_empty() && at != std::path::Path::new("/") && !network {
+                continue;
             }
             let label = labels.get(&dev).cloned().unwrap_or_else(|| {
                 at.file_name()

@@ -16,16 +16,27 @@ See the build instructions for Windows, macOS and Linux in
 In short: Rust stable ≥ 1.88, on Windows the MSVC toolchain with the Visual
 Studio Build Tools, on Linux the packages listed in the README.
 
-## Before you open a pull request
+## Before you push (and before you open a pull request)
 
 All of these must pass – the CI runs them on Windows, macOS and Linux:
 
 ```sh
+rustup update stable
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo deny --workspace check licenses   # if you add or update dependencies
 ```
+
+`scripts/check.sh` (Linux/macOS) and `scripts/check.ps1` (Windows) run the
+first four steps in this order and stop at the first failure.
+
+Update the toolchain first: the CI always uses the newest stable Rust, and
+every new Clippy version brings new lints – code that was clean last month can
+fail now. Some code exists per operating system (e.g. `src/drives.rs`), so a
+clean Clippy run on one system does not cover the others; the CI does. Fix
+lints instead of silencing them; an `#[allow(...)]` needs a comment that says
+why.
 
 Tests marked `#[ignore]` need a real AI model and are not run in CI.
 
