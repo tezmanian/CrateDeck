@@ -35,6 +35,7 @@ pub fn browser(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     return;
                 }
                 toolbar(app, ui, ctx);
+                crate::preview_player::strip(app, ui, ctx);
                 ui.add_space(2.0);
                 if app.library.is_empty() {
                     welcome(app, ui, ctx);
@@ -596,7 +597,30 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 for (c, _) in &cols {
                     row.col(|ui| match c {
                         Col::Index => {
-                            ui.label(RichText::new(format!("{}", i + 1)).color(dim).size(11.5));
+                            // Preview: ▶ on the hovered row, ■ while it plays.
+                            let previewing = app.preview.track == Some(t.id);
+                            // The whole row counts (same height as this cell).
+                            let cell = ui.max_rect();
+                            let hovered = ui.ctx().pointer_hover_pos().is_some_and(|p| {
+                                p.y >= cell.top()
+                                    && p.y < cell.bottom()
+                                    && ui.clip_rect().x_range().contains(p.x)
+                            }) || app.browser.selected == Some(id);
+                            if previewing || hovered {
+                                let sym = if previewing { "■" } else { "▶" };
+                                let b = ui.add(
+                                    egui::Button::new(
+                                        RichText::new(sym).size(10.5).color(theme::CUE),
+                                    )
+                                    .frame(false)
+                                    .small(),
+                                );
+                                if b.on_hover_text(tr("Vorhören (Kopfhörer)")).clicked() {
+                                    app.preview_toggle(t.id, ctx);
+                                }
+                            } else {
+                                ui.label(RichText::new(format!("{}", i + 1)).color(dim).size(11.5));
+                            }
                         }
                         Col::Deck => {
                             if let Some(d) = loaded_on {

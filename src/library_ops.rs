@@ -40,6 +40,28 @@ impl CrateDeckApp {
         }
     }
 
+    /// Find the vocal regions of tracks from their cached vocal stems (in
+    /// the background; tracks on disconnected drives are skipped).
+    pub fn queue_vocals(&mut self, ids: &[TrackId], ctx: &egui::Context) {
+        let tracks: Vec<library::Track> = ids
+            .iter()
+            .filter(|id| self.vocals_jobs.insert(**id))
+            .filter_map(|id| self.library.get(*id).cloned())
+            .filter(|t| t.stems_cached && !crate::drives::is_offline(&t.path))
+            .collect();
+        crate::workers::spawn_vocals(tracks, self.tx.clone(), ctx.clone());
+    }
+
+    /// Once after the start: vocals of tracks that got stems before.
+    pub fn vocals_tick(&mut self, ctx: &egui::Context) {
+        if self.vocals_scanned || self.demo_mode {
+            return;
+        }
+        self.vocals_scanned = true;
+        let ids = self.library.vocals_missing();
+        self.queue_vocals(&ids, ctx);
+    }
+
     /// Music folders on drives that are not connected.
     pub fn offline_roots(&self) -> Vec<PathBuf> {
         self.drives.now.offline.clone()

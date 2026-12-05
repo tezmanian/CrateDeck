@@ -103,6 +103,8 @@ pub struct AppConfig {
     pub write_tags: bool,
     /// Last chosen import mode: 0 collection only, 1 folder view, 2 mirror as crates.
     pub import_mode: u8,
+    /// The analysis sets hot cues on phrase borders (only empty slots).
+    pub phrase_cues: bool,
 }
 
 impl AppConfig {
@@ -206,6 +208,7 @@ impl Default for AppConfig {
             browser_columns: crate::ui::columns::default_columns(),
             write_tags: false,
             import_mode: 1,
+            phrase_cues: false,
         }
     }
 }

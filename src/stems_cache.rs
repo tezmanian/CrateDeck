@@ -39,6 +39,11 @@ fn dir(track: &Track) -> PathBuf {
     root().join(track.id.to_string())
 }
 
+/// The cached vocal stem of a track (FLAC).
+pub fn vocals_path(track: &Track) -> PathBuf {
+    dir(track).join("vocals.flac")
+}
+
 fn read_meta(track: &Track) -> Option<Meta> {
     let text = std::fs::read_to_string(dir(track).join("meta.json")).ok()?;
     serde_json::from_str(&text).ok()

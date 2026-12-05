@@ -312,6 +312,12 @@ pub struct CrateDeckApp {
     pub files: crate::file_state::FileState,
     /// External drives: connected or not, moved, paused jobs.
     pub drives: crate::drives::Drives,
+    /// Library preview player (headphones only).
+    pub preview: crate::preview_player::PreviewPlayer,
+    /// Tracks whose vocal regions are being found.
+    pub vocals_jobs: std::collections::HashSet<TrackId>,
+    /// Tracks with stems but unknown vocals were queued once.
+    pub vocals_scanned: bool,
     /// Open tag editor.
     pub tag_editor: Option<crate::tag_editor::TagEditor>,
     /// Smart playlist editor, import mode, duplicates.
@@ -436,6 +442,9 @@ impl CrateDeckApp {
             mix_link: None,
             covers: crate::covers::Covers::new(cc.egui_ctx.clone()),
             files: crate::file_state::FileState::new(cc.egui_ctx.clone()),
+            preview: Default::default(),
+            vocals_jobs: Default::default(),
+            vocals_scanned: false,
             drives: {
                 let c = cc.egui_ctx.clone();
                 crate::drives::Drives::start(Duration::from_secs(3), move || c.request_repaint())
@@ -913,6 +922,8 @@ impl CrateDeckApp {
                         t.stems_cached = true;
                         t.stems_source = source;
                     });
+                    // New stems: find the vocals again.
+                    self.queue_vocals(&[track], ctx);
                 }
                 WorkerMsg::LoadFailed { deck, gen, error } => {
                     if self.decks[deck].gen == gen {
@@ -944,6 +955,22 @@ impl CrateDeckApp {
                     }
                     if let Err(e) = self.library.set_analysis_grid(track, result.grid.clone()) {
                         tracing::warn!("Raster konnte nicht gespeichert werden: {e}");
+                    }
+                    // Phrases (and hot cues on their borders, empty slots
+                    // only) before the mix points, which follow them.
+                    // A deck that has the track loaded keeps its cues; the
+                    // new ones come with the next load (never under a
+                    // playing track).
+                    let loaded = (0..NUM_DECKS)
+                        .any(|d| self.decks[d].loaded.as_ref().is_some_and(|l| l.id == track));
+                    if let Err(e) = self.library.set_phrases(
+                        track,
+                        result.phrases.clone(),
+                        result.overview.clone(),
+                        self.cfg.phrase_cues && !loaded,
+                        32,
+                    ) {
+                        tracing::warn!("Phrasen konnten nicht gespeichert werden: {e}");
                     }
                     if let Err(e) = self.library.set_audible(track, result.audible) {
                         tracing::warn!("Mix-Punkte konnten nicht gespeichert werden: {e}");
@@ -1073,6 +1100,12 @@ impl CrateDeckApp {
                     result,
                 } => self.sample_recorded(slot, beats, result),
                 WorkerMsg::FilesGone => self.files.dirty = true,
+                WorkerMsg::Vocals { track, regions } => {
+                    self.vocals_jobs.remove(&track);
+                    if let Some(r) = regions {
+                        let _ = self.library.set_vocals(track, r);
+                    }
+                }
                 WorkerMsg::AnalysisDeferred { track } => {
                     self.analyzer.finished(track);
                     self.drives.deferred_analysis.push(track);
@@ -1244,6 +1277,17 @@ impl CrateDeckApp {
                     } else {
                         continue;
                     }
+                }
+                // Space previews the selected track (unless Space is bound).
+                if pressed
+                    && k == Key::Space
+                    && modifiers.is_none()
+                    && !self.keymap.iter().any(|(c, _)| c.matches(k, modifiers))
+                {
+                    if let Some(id) = self.preview.track.or(self.browser.selected) {
+                        self.preview_toggle(id, ctx);
+                    }
+                    continue;
                 }
                 if pressed {
                     let found = self
@@ -2278,6 +2322,8 @@ impl eframe::App for CrateDeckApp {
         self.library_io_tick();
         self.library_tick();
         self.drives_tick(ctx);
+        self.vocals_tick(ctx);
+        self.preview_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.update_midi_leds();
         self.update_display_positions(dt);

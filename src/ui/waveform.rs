@@ -45,6 +45,10 @@ pub struct WaveState {
     pub slip: Option<f64>,
     /// Deck a Mix Point Link from this deck would start (menu entry).
     pub link_to: Option<usize>,
+    /// Phrases (start, end, colour 0xRRGGBB) shown as bands in the overview.
+    pub phrases: Vec<(f64, f64, u32)>,
+    /// Regions with vocals (from the vocal stem) marked in the overview.
+    pub vocals: Vec<(f64, f64)>,
 }
 
 /// What the user did on the detail waveform.
@@ -80,6 +84,8 @@ impl WaveState {
             scratch: false,
             slip: Some(st.slip_position.get()).filter(|p| *p >= 0.0),
             link_to: None,
+            phrases: Vec::new(),
+            vocals: Vec::new(),
         }
     }
 }
@@ -643,6 +649,38 @@ pub fn overview(
             0.0,
             theme::LOOP.gamma_multiply(if st.loop_active { 0.35 } else { 0.15 }),
         );
+    }
+    // Phrases: coloured bands along the bottom edge; vocals: a light
+    // strip along the top edge.
+    if t.duration > 0.0 {
+        let x_of = |s: f64| rect.left() + w * (s / t.duration).clamp(0.0, 1.0) as f32;
+        for (a, b, c) in &st.phrases {
+            let col = Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, *c as u8);
+            let (x0, x1) = (x_of(*a), x_of(*b));
+            painter.rect_filled(
+                Rect::from_min_max(pos2(x0, rect.top()), pos2(x1, rect.bottom())),
+                0.0,
+                col.gamma_multiply(0.10),
+            );
+            painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(x0 + 0.5, rect.bottom() - 4.0),
+                    pos2(x1 - 0.5, rect.bottom() - 1.0),
+                ),
+                1.0,
+                col.gamma_multiply(0.85),
+            );
+        }
+        for (a, b) in &st.vocals {
+            painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(x_of(*a), rect.top() + 1.0),
+                    pos2(x_of(*b), rect.top() + 3.0),
+                ),
+                1.0,
+                Color32::from_rgb(0xF2, 0x8C, 0xD8).gamma_multiply(0.8),
+            );
+        }
     }
     let mut mesh = Mesh::default();
     let cols = w.floor().max(1.0) as usize;

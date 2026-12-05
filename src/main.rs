@@ -41,6 +41,7 @@ mod mcp_tools;
 mod migrate;
 mod mix_link;
 mod playhead;
+mod preview_player;
 mod sample_rec;
 mod sampler;
 mod sampler_banks;

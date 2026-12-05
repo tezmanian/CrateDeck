@@ -718,4 +718,10 @@ pub const EN: &[(&str, &str)] = &[
     ("harmonisch kompatibel", "harmonically compatible"),
     ("Energie-Wechsel (+2)", "energy change (+2)"),
     ("Tonart unbekannt", "key unknown"),
+    ("Die Analyse erkennt Intro, Aufbau, Drop, Break und Outro und legt Hot Cues an deren Anfang – belegte Slots werden nie überschrieben", "The analysis finds intro, build-up, drop, break and outro and puts hot cues at their start – used slots are never overwritten"),
+    ("Hot Cues an Phrasengrenzen setzen (nur leere Slots)", "Hot cues on phrase borders (empty slots only)"),
+    ("Klicken: an diese Stelle springen", "Click: jump to this place"),
+    ("Vorhören (Kopfhörer)", "Preview (headphones)"),
+    ("Vorhören starten/stoppen (Leertaste)", "Start/stop the preview (Space)"),
+    ("Vorhören – nur auf dem Kopfhörer", "Preview – headphones only"),
 ];

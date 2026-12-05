@@ -152,6 +152,13 @@ pub enum WorkerMsg {
     NewFiles(Vec<PathBuf>),
     /// Files or folders were removed or renamed in a watched folder.
     FilesGone,
+    /// Vocal regions of a track found from its vocal stem.
+    Vocals {
+        /// Track id.
+        track: TrackId,
+        /// Regions (start, end) in seconds; `None` = stem unreadable.
+        regions: Option<Vec<(f64, f64)>>,
+    },
     /// Analysis stopped because the drive of the file went away.
     AnalysisDeferred {
         /// Track id.
@@ -773,4 +780,34 @@ impl StemBatch {
     pub fn pending(&self) -> usize {
         self.queued.load(Ordering::Relaxed)
     }
+}
+
+/// Find the vocal regions of tracks from their cached vocal stems (one
+/// background thread, one track after the other).
+pub fn spawn_vocals(tracks: Vec<Track>, tx: Sender<WorkerMsg>, ctx: eframe::egui::Context) {
+    if tracks.is_empty() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("cratedeck-vocals".into())
+        .spawn(move || {
+            for t in tracks {
+                let regions =
+                    core_audio::track::decode_native(&crate::stems_cache::vocals_path(&t), None)
+                        .ok()
+                        .map(|(s, sr)| {
+                            analysis::vocals::regions(&analysis::downmix_stereo(&s), sr)
+                        });
+                if tx
+                    .send(WorkerMsg::Vocals {
+                        track: t.id,
+                        regions,
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+                ctx.request_repaint();
+            }
+        });
 }

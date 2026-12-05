@@ -738,6 +738,13 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     }
     ui.separator();
     ui.label(RichText::new(tr("Analyse")).strong());
+    ui.checkbox(
+        &mut app.cfg.phrase_cues,
+        tr("Hot Cues an Phrasengrenzen setzen (nur leere Slots)"),
+    )
+    .on_hover_text(tr(
+        "Die Analyse erkennt Intro, Aufbau, Drop, Break und Outro und legt Hot Cues an deren Anfang – belegte Slots werden nie überschrieben",
+    ));
     ui.horizontal(|ui| {
         ui.label(tr("BPM-Bereich:"));
         for (min, label) in [

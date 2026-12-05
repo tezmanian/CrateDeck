@@ -609,6 +609,14 @@ impl DeckView {
         let mut wst = waveform::WaveState::from_status(st);
         wst.pos = app.decks[d].disp_pos;
         wst.mix = app.mix_marks(d);
+        if let Some(t) = loaded.as_ref().and_then(|l| app.library.get(l.id)) {
+            wst.phrases = t
+                .phrases
+                .iter()
+                .map(|p| (p.start, p.end, library::extras::phrase_color(p.kind)))
+                .collect();
+            wst.vocals = t.vocals.clone().unwrap_or_default();
+        }
         let colors = app.hot_colors[d];
         if let Some(s) = waveform::overview(
             ui,

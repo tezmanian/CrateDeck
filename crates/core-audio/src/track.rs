@@ -386,6 +386,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_segment_is_decoded_from_the_middle_quickly() {
+        let dir = std::env::temp_dir().join(format!("cratedeck_seg_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("six_minutes.wav");
+        let sr = 44_100u32;
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: sr,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut w = hound::WavWriter::create(&path, spec).unwrap();
+        // The value encodes the second, so the start can be checked.
+        for i in 0..(sr as usize * 360) {
+            let v = ((i / sr as usize) as i16) * 50;
+            w.write_sample(v).unwrap();
+            w.write_sample(v).unwrap();
+        }
+        w.finalize().unwrap();
+        let t = std::time::Instant::now();
+        let (s, rate, start) = decode_segment(&path, 108.0, 90.0).unwrap();
+        let ms = t.elapsed().as_millis();
+        assert_eq!(rate, sr);
+        assert!((start - 108.0).abs() < 1.0, "start {start}");
+        let frames = s.len() / 2;
+        assert!(
+            frames >= 90 * sr as usize && frames < 92 * sr as usize,
+            "{frames}"
+        );
+        let second = (s[0] * 32_768.0 / 50.0).round() as i64;
+        assert!(
+            (second - start.floor() as i64).abs() <= 1,
+            "{second} vs {start}"
+        );
+        if !cfg!(debug_assertions) {
+            assert!(ms < 150, "preview start {ms} ms");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn resample_keeps_length_and_pitch() {
         let from = 44_100;
         let to = 48_000;
