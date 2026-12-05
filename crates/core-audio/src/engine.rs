@@ -80,6 +80,7 @@ pub struct EngineCore {
     /// Deck whose Automix values are reset after its stop fade (blocks left).
     pending_reset: Option<(usize, u32)>,
     sampler: Sampler,
+    preview: crate::preview::PreviewVoice,
     sampler_buf: Vec<[f32; 2]>,
     capture: crate::capture::Capture,
     sampler_vol: Smoother,
@@ -124,6 +125,7 @@ impl EngineCore {
             plan: None,
             pending_reset: None,
             sampler: Sampler::new(sample_rate),
+            preview: Default::default(),
             capture: crate::capture::Capture::default(),
             sampler_buf: vec![[0.0; 2]; MAX_BLOCK],
             sampler_vol: Smoother::new(0.8, 8.0, srf),
@@ -404,6 +406,16 @@ impl EngineCore {
             Command::SamplerPreview(buf) => {
                 if let Some(old) = self.sampler.set_preview(buf) {
                     self.discard_any(Garbage::Sample(old));
+                }
+            }
+            Command::PreviewPlay(buf) => {
+                if let Some(old) = self.preview.play(buf) {
+                    self.discard_any(Garbage::Preview(old));
+                }
+            }
+            Command::PreviewStop => {
+                if let Some(old) = self.preview.stop() {
+                    self.discard_any(Garbage::Preview(old));
                 }
             }
             Command::SampleCaptureStart { source, beats } => {
@@ -822,6 +834,13 @@ impl EngineCore {
         // Sample preview: headphones only (sampler PFL path).
         if let Some(done) = self.sampler.render_preview(&mut self.cue_buf[..n]) {
             self.discard_any(Garbage::Sample(done));
+        }
+        // Library preview: headphones only, never on the master.
+        if let Some(done) = self
+            .preview
+            .render(&mut self.cue_buf[..n], self.sr, 1.0, &sh.preview)
+        {
+            self.discard_any(Garbage::Preview(done));
         }
         // Headphone bus: blend cue and master.
         let cm = mixer.cue_mix.get();
@@ -2025,6 +2044,36 @@ mod tests {
         let cue: f32 = out.chunks(4).map(|f| f[2].abs() + f[3].abs()).sum();
         assert!(master < 1e-3, "master {master}");
         assert!(cue > 1.0, "cue {cue}");
+    }
+
+    #[test]
+    fn library_preview_is_on_the_headphones_never_on_the_master() {
+        let (mut e, mut tx, sh) = setup();
+        sh.mixer.cue_channel.set(2);
+        sh.mixer.cue_mix.set(0.0);
+        let buf = Arc::new(crate::preview::PreviewBuffer {
+            track: 5,
+            samples: (0..96_000)
+                .flat_map(|i| {
+                    let v = (i as f32 * 0.05).sin() * 0.5;
+                    [v, v]
+                })
+                .collect(),
+            rate: 44_100,
+            offset_secs: 60.0,
+        });
+        assert!(tx.push(Command::PreviewPlay(buf)).is_ok());
+        let mut out = vec![0.0f32; 4 * 9600];
+        e.process(&mut out, 4);
+        let master: f32 = out.chunks(4).map(|f| f[0].abs() + f[1].abs()).sum();
+        let cue: f32 = out.chunks(4).map(|f| f[2].abs() + f[3].abs()).sum();
+        assert!(master < 1e-6, "master {master}");
+        assert!(cue > 1.0, "cue {cue}");
+        assert!(sh.preview.playing.get());
+        assert!(sh.preview.pos_secs.get() > 60.1);
+        assert!(tx.push(Command::PreviewStop).is_ok());
+        e.process(&mut out, 4);
+        assert!(!sh.preview.playing.get());
     }
 
     #[test]

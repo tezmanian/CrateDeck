@@ -116,7 +116,30 @@ pub fn decode_limited(
         return Err(DecodeError::Empty);
     }
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        decode_inner(path, cancel, max_secs)
+        decode_inner(path, cancel, max_secs, 0.0, None).map(|(s, r, _)| (s, r))
+    }))
+    .unwrap_or(Err(DecodeError::Crashed))
+}
+
+/// Decode `len_secs` seconds from about `start_secs` (seeking, so it is
+/// fast at any position – for the library preview). Returns `(samples,
+/// sample_rate, actual_start_secs)`.
+pub fn decode_segment(
+    path: &Path,
+    start_secs: f64,
+    len_secs: f64,
+) -> Result<(Vec<f32>, u32, f64), DecodeError> {
+    if std::fs::metadata(path)?.len() == 0 {
+        return Err(DecodeError::Empty);
+    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        decode_inner(
+            path,
+            None,
+            MAX_DURATION_SECS,
+            start_secs.max(0.0),
+            Some(len_secs),
+        )
     }))
     .unwrap_or(Err(DecodeError::Crashed))
 }
@@ -125,7 +148,9 @@ fn decode_inner(
     path: &Path,
     cancel: Option<&AtomicBool>,
     max_secs: f64,
-) -> Result<(Vec<f32>, u32), DecodeError> {
+    start_secs: f64,
+    len_secs: Option<f64>,
+) -> Result<(Vec<f32>, u32, f64), DecodeError> {
     let file = File::open(path)?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
@@ -148,7 +173,8 @@ fn decode_inner(
         .tracks()
         .iter()
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
-        .ok_or_else(|| DecodeError::Format("keine Audiospur gefunden".into()))?;
+        .ok_or_else(|| DecodeError::Format("keine Audiospur gefunden".into()))?
+        .clone();
     let track_id = track.id;
     let mut sample_rate = track.codec_params.sample_rate.unwrap_or(44_100);
     let mut decoder = symphonia::default::get_codecs()
@@ -161,11 +187,37 @@ fn decode_inner(
             return Err(DecodeError::TooLong(secs / 60.0));
         }
     }
+    // Segment: seek close to the start (coarse; the real start is returned).
+    let time_base = track.codec_params.time_base;
+    let mut actual_start = 0.0;
+    if start_secs > 0.0 {
+        let to = symphonia::core::formats::SeekTo::Time {
+            time: symphonia::core::units::Time::from(start_secs),
+            track_id: Some(track_id),
+        };
+        match format.seek(symphonia::core::formats::SeekMode::Coarse, to) {
+            Ok(s) => {
+                actual_start = match time_base {
+                    Some(tb) => {
+                        let t = tb.calc_time(s.actual_ts);
+                        t.seconds as f64 + t.frac
+                    }
+                    None => s.actual_ts as f64 / sample_rate.max(1) as f64,
+                };
+                decoder.reset();
+            }
+            Err(_) => actual_start = 0.0,
+        }
+    }
     let estimate = track
         .codec_params
         .n_frames
         .map(|n| n as usize * 2)
         .unwrap_or(0);
+    let estimate = match len_secs {
+        Some(l) => (l * sample_rate as f64) as usize * 2 + 8192,
+        None => estimate,
+    };
     let mut out: Vec<f32> = Vec::with_capacity(estimate);
     let mut sbuf: Option<SampleBuffer<f32>> = None;
     loop {
@@ -194,6 +246,11 @@ fn decode_inner(
         };
         let spec = *decoded.spec();
         sample_rate = spec.rate;
+        if let Some(l) = len_secs {
+            if out.len() as f64 / 2.0 >= l * sample_rate.max(1) as f64 {
+                break;
+            }
+        }
         if out.len() as f64 / 2.0 > max_secs * sample_rate.max(1) as f64 {
             return Err(DecodeError::TooLong(
                 out.len() as f64 / 2.0 / sample_rate.max(1) as f64 / 60.0,
@@ -229,7 +286,7 @@ fn decode_inner(
     if out.is_empty() {
         return Err(DecodeError::Format("keine Audiodaten".into()));
     }
-    Ok((out, sample_rate))
+    Ok((out, sample_rate, actual_start))
 }
 
 /// Resample interleaved stereo from `from` Hz to `to` Hz.
@@ -488,4 +545,6 @@ pub enum Garbage {
     Sample(Arc<crate::sampler::SampleBuffer>),
     /// A replaced beatgrid.
     Grid(Arc<analysis::grid::BeatGrid>),
+    /// A finished library preview.
+    Preview(Arc<crate::preview::PreviewBuffer>),
 }

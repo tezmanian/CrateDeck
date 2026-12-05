@@ -69,6 +69,10 @@ pub enum Command {
     SamplerStopAll,
     /// Play a sample on the headphones only (`None` stops the preview).
     SamplerPreview(Option<Arc<SampleBuffer>>),
+    /// Library preview: play a decoded segment on the headphones only.
+    PreviewPlay(Arc<crate::preview::PreviewBuffer>),
+    /// Stop the library preview.
+    PreviewStop,
     /// Arm a sample recording: source ([`crate::capture::source`]) and
     /// length in beats (0 = until stopped).
     SampleCaptureStart {

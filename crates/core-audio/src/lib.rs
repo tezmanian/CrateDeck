@@ -30,6 +30,7 @@ pub mod engine;
 pub mod fx;
 pub mod output;
 pub mod params;
+pub mod preview;
 pub mod recorder;
 pub mod sampler;
 pub mod timecode;

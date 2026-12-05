@@ -296,6 +296,21 @@ fn audio_callback_never_allocates() {
                 p.filter.set(0.0);
             }
         }
+        // Library preview: started, replaced by another track, stopped.
+        let preview = |id: u64| {
+            Arc::new(core_audio::preview::PreviewBuffer {
+                track: id,
+                samples: vec![0.1; 44_100 * 2],
+                rate: 44_100,
+                offset_secs: 30.0,
+            })
+        };
+        match b {
+            500 => tx.push(Command::PreviewPlay(preview(1))).unwrap(),
+            700 => tx.push(Command::PreviewPlay(preview(2))).unwrap(),
+            1100 => tx.push(Command::PreviewStop).unwrap(),
+            _ => {}
+        }
         // EQ models switched while playing (classic, two bands, isolator).
         match b {
             4000 => shared.mixer.eq_model.set(1),
