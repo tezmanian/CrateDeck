@@ -1,12 +1,14 @@
 name: Controller mapping
-description: Share a MIDI mapping for a DJ controller (TOML). / Ein Controller-Mapping beisteuern.
+description: Share or report a MIDI mapping for a DJ controller. / Ein Controller-Mapping beisteuern oder Probleme melden.
 labels: ["controller-mapping"]
 body:
   - type: markdown
     attributes:
       value: |
-        Create the mapping under *Settings → MIDI* (Learn), then *Save mapping* / *Export …*.
-        See CONTRIBUTING.md → "Contributing a controller mapping".
+        Create the mapping under *Settings → MIDI* (Learn or *Guided learning*), then *Save mapping* / *Export …*.
+        Please attach a MIDI monitor recording (*Settings → MIDI → Monitor → Save recording*) –
+        it lets us test the mapping without the device. See docs/mappings.md.
+        Gerät, System, was funktioniert, was nicht – auf Deutsch oder Englisch.
   - type: input
     id: device
     attributes:
@@ -21,7 +23,7 @@ body:
       label: Firmware version
       placeholder: "e.g. 1.20"
     validations:
-      required: true
+      required: false
   - type: input
     id: version
     attributes:
@@ -32,8 +34,8 @@ body:
   - type: textarea
     id: file
     attributes:
-      label: Mapping file (TOML)
-      description: Attach the .toml file (drag and drop into this field) or paste its content.
+      label: Mapping file (TOML) and monitor recording
+      description: Attach the .toml file and, if you can, the recording .txt from the MIDI monitor (drag and drop into this field).
     validations:
       required: true
   - type: textarea

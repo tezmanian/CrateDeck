@@ -8,6 +8,28 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Controllers plug and play:** ports are watched in the background; a
+  device is recognised by name patterns in its mapping (own mappings first,
+  then bundled ones in `mappings/`, else MIDI learn), LEDs are set on
+  connect and switched off on quit, unplugging and plugging in again work
+  without a restart, *Reconnect input* in Settings → MIDI.
+- **Mapping format:** Shift layer (release stays on the layer of the press),
+  `side1.`/`side2.` targets that follow the A/C, B/D switch, soft takeover
+  (±3 %), 14-bit pairs, `ignore` for controls the device handles itself,
+  pads as the pad mode says (`sideN.pad_k`, `sideN.pad_mode.*`), `sideN.load`,
+  `library.browse`, LED kinds on/off, level and colour (device palette),
+  blink, Shift variants; targets are parsed once per mapping. Old mapping
+  files load unchanged.
+- **Guided learning:** a mapping can list a device's controls; CrateDeck
+  asks for one after the other, takes the numbers from the device and
+  checks each light.
+- **MIDI monitor:** last 200 messages with what they did, pause, copy,
+  save as a recording; recordings replay through a mapping in the tests.
+- **Hercules DJControl Starlight:** bundled mapping (recognition, control
+  list for guided learning, built-in sound card offered after asking),
+  `docs/controllers/hercules-djcontrol-starlight.md`, `docs/mappings.md`.
+- **Preview:** shows "No headphone output set" instead of playing silently.
+
 - **Library backups:** once a day at start a consistent copy of the library
   goes to `backups/library-<date>.sqlite` (the last 5 are kept). *Settings →
   Library → Restore a backup …* lists them with date and number of tracks

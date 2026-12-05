@@ -265,6 +265,32 @@ ohne Tags, eine 0-Byte-Datei und eine absichtlich beschädigte Datei.
 - [ ] **Seitenumschaltung** (4 Decks): Dieselbe Taste steuert nach dem
   Umschalten Deck C. LEDs folgen, wenn das Mapping `[[outputs]]` hat.
 
+## 9a. Controller einstecken (Hercules DJControl Starlight)
+
+Unter Windows, macOS und Linux jeweils:
+
+- [ ] **Einstecken bei laufendem CrateDeck:** nach höchstens 2 s Statuszeile
+  „Hercules DJControl Starlight erkannt …“; Einstellungen → MIDI zeigt Gerät und Mapping.
+- [ ] **Geführt anlernen** einmal komplett: jede Taste, jeder Regler, beide Jogräder;
+  jede Lampe blinkt beim Prüfen. Danach „Speichern und verwenden“.
+- [ ] **Jedes Bedienelement einmal** (Tabelle in docs/controllers/hercules-djcontrol-starlight.md):
+  Play, Cue, Sync, Shift+Sync (Keylock), PFL, Lautstärke, Pitch, Bass, Filter, Crossfader,
+  Jog oben (Scratch) und am Rand (Bend), Pad-Modi, Pads 1–4 in jedem Modus, Shift+Pad
+  löscht den Hot Cue, Browser-Encoder, Load.
+- [ ] **LEDs:** Play/Cue/Sync/PFL folgen dem Zustand, Play blinkt in der Pause; Pads
+  leuchten im Hot-Cue-Modus nur auf gesetzten Cues. Beim Beenden gehen alle aus.
+- [ ] **Soft Takeover:** Lautstärke am Bildschirm ändern – der Fader am Gerät wirkt erst,
+  wenn er den Wert erreicht.
+- [ ] **Master- und Kopfhörer-Regler** am Gerät: CrateDecks Master bleibt unverändert.
+- [ ] **Audio-Angebot:** „Eingebaute Soundkarte verwenden?“ → Ja: Master aus den
+  Lautsprechern, Kopfhörer am Kopfhörerausgang (sonst Kanäle notieren und melden).
+- [ ] **Abziehen während der Wiedergabe:** nichts hängt, Statuszeile meldet es;
+  Einstecken verbindet neu, LEDs stimmen wieder.
+- [ ] **Vorhören ohne Kopfhörer-Ausgang:** Hinweis „Kein Kopfhörer-Ausgang eingestellt“.
+- [ ] **MIDI-Monitor:** „Aufnahme speichern …“ beim einmaligen Bedienen aller Elemente;
+  Datei als `tests/midi/hercules-djcontrol-starlight.rec` beisteuern.
+- [ ] **Altes Mapping** (`midi/mapping.toml` aus 0.5) lädt und funktioniert unverändert.
+
 ## 10. DVS (Timecode)
 
 - [ ] **Einstellungen → Timecode, Eingang und Kanäle wählen, VINYL an:**

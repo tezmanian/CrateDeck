@@ -281,6 +281,22 @@ format), playlist folders with a smart playlist and the suggestions panel.*
   `vocals:intro` (intro without vocals), `vocals:none` (instrumental) or
   `vocals:yes`; tracks without stems never match.
 
+### Controllers
+
+Plug a controller in and CrateDeck looks for a mapping by its port name
+(own mappings first, then the bundled ones), loads it, sets its LEDs and
+reconnects after unplugging – no restart. Mappings know a Shift layer,
+controls that follow the side switch (A/C, B/D), soft takeover, 14-bit
+faders, pad modes, coloured LEDs and controls the device handles itself.
+
+| Bundled mapping | Status |
+|---|---|
+| Hercules DJControl Starlight | recognised; controls are set up once with *Settings → MIDI → Guided learning* (numbers come from the device, see [docs/controllers/hercules-djcontrol-starlight.md](docs/controllers/hercules-djcontrol-starlight.md)) |
+
+Any other controller works with MIDI learn or an own mapping file;
+*Settings → MIDI → Monitor* shows what the device sends. Format, targets,
+LED states and how to contribute a mapping: [docs/mappings.md](docs/mappings.md).
+
 ### Four decks
 
 ![Four decks](shots/four-decks.png)
