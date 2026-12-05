@@ -39,6 +39,8 @@ pub struct WaveState {
     pub rate: f64,
     /// Grid toggle (the GRID pad mode shows the grid anyway).
     pub show_grid: bool,
+    /// Holding the mouse scratches (deck playing, mouse scratch on).
+    pub scratch: bool,
 }
 
 /// What the user did on the detail waveform.
@@ -50,6 +52,9 @@ pub enum WaveInput {
     ShiftGrid { seconds: f64, done: bool },
     /// Set a mix point by hand (`out` = mix-out); `None` = automatic again.
     MixPoint { out: bool, at: Option<f64> },
+    /// Mouse held on a playing deck: scratch; `delta` = platter movement in
+    /// track seconds since the last frame.
+    Scratch { delta: f64 },
 }
 
 impl WaveState {
@@ -66,6 +71,7 @@ impl WaveState {
             mix: None,
             rate: 1.0,
             show_grid: true,
+            scratch: false,
         }
     }
 }
@@ -529,6 +535,17 @@ pub fn detail(
             }
         }
         return None;
+    }
+    if st.scratch && resp.is_pointer_button_down_on() {
+        // The record follows the mouse: dragging right pulls it back.
+        let dx = if resp.dragged() {
+            resp.drag_delta().x
+        } else {
+            0.0
+        };
+        return Some(WaveInput::Scratch {
+            delta: -axis.dt(dx),
+        });
     }
     if resp.dragged() {
         let dx = resp.drag_delta().x;

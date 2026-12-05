@@ -6,7 +6,8 @@
 //! high-quality keylock, effects (also on single stems), the sampler with a
 //! synced loop, a sample recording, master recording and a running Automix
 //! transition with echo-out and tempo return, a deck with a variable beatgrid
-//! (several tempo markers, synced) and a grid replaced while playing – and expects zero.
+//! (several tempo markers, synced) and a grid replaced while playing, a jog
+//! scratch with spin-up – and expects zero.
 //!
 //! Note: memory taken by C/C++ code (Signalsmith Stretch) does not go through
 //! Rust's allocator; the stretcher only allocates when it is created.
@@ -235,6 +236,14 @@ fn audio_callback_never_allocates() {
                 grid: Arc::new(variable_grid(121.0)),
             })
             .unwrap();
+        }
+        // Jog: deck D is scratched back and forth for a while, then let go.
+        let jog = &shared.decks[3];
+        if (1200..1500).contains(&b) {
+            jog.jog_touch.set(true);
+            jog.jog_delta.add(if b % 40 < 20 { 0.004 } else { -0.006 });
+        } else if b == 1500 {
+            jog.jog_touch.set(false);
         }
         ARMED.with(|a| a.set(true));
         core.process(&mut out, 2);

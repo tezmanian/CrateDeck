@@ -141,6 +141,51 @@ pub enum ControlMode {
     Relative,
 }
 
+/// How a relative encoder (jog wheel) codes its steps in the 7-bit value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum RelEncoding {
+    /// Two's complement: 1..63 = +1..+63, 127..65 = −1..−63 (most devices).
+    #[default]
+    TwosComplement,
+    /// Offset binary: 64 = no movement, 65 = +1, 63 = −1.
+    Offset64,
+    /// Sign bit: bit 6 set = negative, bits 0–5 = steps (65 = −1).
+    SignBit,
+}
+
+impl RelEncoding {
+    /// All encodings in display order.
+    pub const ALL: [RelEncoding; 3] = [
+        RelEncoding::TwosComplement,
+        RelEncoding::Offset64,
+        RelEncoding::SignBit,
+    ];
+
+    /// Steps of a raw 7-bit value (positive = clockwise).
+    pub fn decode(self, raw: u8) -> i32 {
+        let r = (raw & 0x7F) as i32;
+        match self {
+            RelEncoding::TwosComplement => {
+                if r == 0 || r == 64 {
+                    0
+                } else if r < 64 {
+                    r
+                } else {
+                    r - 128
+                }
+            }
+            RelEncoding::Offset64 => r - 64,
+            RelEncoding::SignBit => {
+                if r & 0x40 != 0 {
+                    -(r & 0x3F)
+                } else {
+                    r & 0x3F
+                }
+            }
+        }
+    }
+}
+
 /// One control → target assignment.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Binding {
@@ -150,6 +195,45 @@ pub struct Binding {
     pub target: String,
     /// Interpretation.
     pub mode: ControlMode,
+    /// Step coding of relative encoders (ignored for other modes).
+    #[serde(default)]
+    pub encoding: RelEncoding,
+}
+
+/// Jog wheel resolution and feel of a mapping.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct JogSettings {
+    /// Steps the controller sends per full turn of the wheel.
+    #[serde(default = "default_ticks_per_rev")]
+    pub ticks_per_rev: f32,
+    /// Seconds of audio one turn moves while scratching (1.8 s = a record
+    /// at 33⅓ rpm).
+    #[serde(default = "default_secs_per_rev")]
+    pub secs_per_rev: f32,
+}
+
+fn default_ticks_per_rev() -> f32 {
+    512.0
+}
+
+fn default_secs_per_rev() -> f32 {
+    1.8
+}
+
+impl Default for JogSettings {
+    fn default() -> Self {
+        Self {
+            ticks_per_rev: default_ticks_per_rev(),
+            secs_per_rev: default_secs_per_rev(),
+        }
+    }
+}
+
+impl JogSettings {
+    /// Seconds of audio per jog step.
+    pub fn secs_per_tick(&self) -> f64 {
+        self.secs_per_rev.clamp(0.1, 20.0) as f64 / self.ticks_per_rev.clamp(16.0, 16_384.0) as f64
+    }
 }
 
 /// A message CrateDeck sends to the controller when a state changes.
@@ -200,6 +284,9 @@ pub struct Mapping {
     /// Feedback to the controller (LEDs), e.g. which deck a side controls.
     #[serde(default)]
     pub outputs: Vec<OutputBinding>,
+    /// Jog wheel resolution and scratch sensitivity.
+    #[serde(default)]
+    pub jog: JogSettings,
 }
 
 /// Errors loading or saving mappings.
@@ -226,12 +313,27 @@ impl Mapping {
     /// MIDI learn: bind `key` to `target` (replacing earlier bindings of the
     /// same target and of the same control).
     pub fn learn(&mut self, key: MidiKey, target: &str, mode: ControlMode) {
+        // A relearned encoder keeps its step coding.
+        let encoding = self
+            .bindings
+            .iter()
+            .find(|b| b.target == target)
+            .map(|b| b.encoding)
+            .unwrap_or_default();
         self.bindings.retain(|b| b.target != target && b.key != key);
         self.bindings.push(Binding {
             key,
             target: target.to_string(),
             mode,
+            encoding,
         });
+    }
+
+    /// Set the step coding of a target's binding.
+    pub fn set_encoding(&mut self, target: &str, encoding: RelEncoding) {
+        for b in self.bindings.iter_mut().filter(|b| b.target == target) {
+            b.encoding = encoding;
+        }
     }
 
     /// Remove all bindings of a target.
@@ -267,6 +369,7 @@ impl Mapping {
             name: "Generic 2-Deck".into(),
             bindings: Vec::new(),
             outputs: Vec::new(),
+            jog: JogSettings::default(),
         };
         let note = |ch: u8, n: u8| MidiKey {
             kind: MidiKind::Note,
@@ -327,6 +430,11 @@ impl Mapping {
                 ControlMode::Absolute,
             );
             m.learn(cc(ch, 0x22), &format!("{deck}.jog"), ControlMode::Relative);
+            m.learn(
+                note(ch, 0x36),
+                &format!("{deck}.jog_touch"),
+                ControlMode::Button,
+            );
         }
         m.learn(cc(6, 0x1F), "mixer.crossfader", ControlMode::Absolute);
         m.learn(cc(6, 0x08), "mixer.master", ControlMode::Absolute);
@@ -486,6 +594,37 @@ number = 11
         assert_eq!(e.relative(), -1);
         e.raw = 64;
         assert_eq!(e.relative(), 0);
+    }
+
+    #[test]
+    fn jog_encodings_decode_steps() {
+        use RelEncoding::*;
+        // (raw, two's complement, offset 64, sign bit)
+        for (raw, tc, off, sb) in [
+            (1u8, 1, -63, 1),
+            (5, 5, -59, 5),
+            (127, -1, 63, -63),
+            (123, -5, 59, -59),
+            (64, 0, 0, 0),
+            (65, -63, 1, -1),
+            (69, -59, 5, -5),
+            (63, 63, -1, 63),
+            (59, 59, -5, 59),
+        ] {
+            assert_eq!(TwosComplement.decode(raw), tc, "tc {raw}");
+            assert_eq!(Offset64.decode(raw), off, "offset {raw}");
+            assert_eq!(SignBit.decode(raw), sb, "sign bit {raw}");
+        }
+        // A 33⅓ rpm record: one turn of 512 steps = 1.8 s of audio.
+        let j = JogSettings::default();
+        assert!((j.secs_per_tick() * 512.0 - 1.8).abs() < 1e-6);
+        // Old mappings without the new fields still load.
+        let m: Mapping = toml::from_str(
+            "name = \"x\"\n[[bindings]]\ntarget = \"deck1.jog\"\nmode = \"Relative\"\n[bindings.key]\nkind = \"Cc\"\nchannel = 0\nnumber = 34\n",
+        )
+        .unwrap();
+        assert_eq!(m.bindings[0].encoding, TwosComplement);
+        assert_eq!(m.jog, JogSettings::default());
     }
 
     #[test]

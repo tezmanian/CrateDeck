@@ -68,6 +68,26 @@ impl AtomicF64 {
     pub fn set(&self, v: f64) {
         self.0.store(v.to_bits(), Ordering::Relaxed)
     }
+    /// Add `v` (lock-free compare-and-swap loop; producers on other threads).
+    #[inline]
+    pub fn add(&self, v: f64) {
+        let mut cur = self.0.load(Ordering::Relaxed);
+        loop {
+            let new = (f64::from_bits(cur) + v).to_bits();
+            match self
+                .0
+                .compare_exchange_weak(cur, new, Ordering::Relaxed, Ordering::Relaxed)
+            {
+                Ok(_) => break,
+                Err(x) => cur = x,
+            }
+        }
+    }
+    /// Read the value and reset it to zero (accumulators).
+    #[inline]
+    pub fn take(&self) -> f64 {
+        f64::from_bits(self.0.swap(0f64.to_bits(), Ordering::Relaxed))
+    }
 }
 
 /// Convenience wrapper around `AtomicBool` with relaxed ordering.

@@ -83,6 +83,9 @@ pub struct AppConfig {
     pub camelot: bool,
     /// Interface language; None = follow the operating system.
     pub language: Option<crate::i18n::Lang>,
+    /// Holding and dragging the big waveform of a playing deck scratches
+    /// (off: dragging always seeks).
+    pub mouse_scratch: bool,
 }
 
 impl Default for AppConfig {
@@ -123,6 +126,7 @@ impl Default for AppConfig {
             sample_folders: Vec::new(),
             timecode: Default::default(),
             mcp_port: crate::mcp::DEFAULT_PORT,
+            mouse_scratch: true,
         }
     }
 }

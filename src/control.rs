@@ -53,6 +53,8 @@ pub struct ControlState {
     pub four_decks: core_audio::atomic::Flag,
     /// The deck's key shift was set by KEY SYNC (pressing again resets it).
     pub key_synced: [core_audio::atomic::Flag; NUM_DECKS],
+    /// Seconds of audio per jog step while scratching (from the mapping).
+    pub jog_secs_per_tick: AtomicF64,
 }
 
 impl Default for ControlState {
@@ -65,6 +67,7 @@ impl Default for ControlState {
             four_decks: core_audio::atomic::Flag::new(false),
             key_synced: std::array::from_fn(|_| core_audio::atomic::Flag::new(false)),
             stem_prev: std::array::from_fn(|_| std::array::from_fn(|_| AtomicF32::new(1.0))),
+            jog_secs_per_tick: AtomicF64::new(midi::JogSettings::default().secs_per_tick()),
         }
     }
 }
@@ -112,6 +115,14 @@ impl Ctl {
                     }
                     DeckAction::BendUp => p.bend.set(if pressed { BEND_AMOUNT } else { 0.0 }),
                     DeckAction::BendDown => p.bend.set(if pressed { -BEND_AMOUNT } else { 0.0 }),
+                    DeckAction::JogTouch => {
+                        p.jog_touch.set(pressed);
+                        if pressed {
+                            // Touching ends a running jog pitch bend.
+                            self.state.jog_bend[d].set(0.0);
+                            p.bend.set(0.0);
+                        }
+                    }
                     _ if !pressed => {}
                     DeckAction::Play => {
                         self.engine.send(Command::TogglePlay(d));
@@ -306,7 +317,13 @@ impl Ctl {
                         p.pitch.set(value * 2.0 - 1.0);
                     }
                     "jog" => {
-                        if sh.deck_status[d].playing.get() {
+                        if p.jog_touch.get() {
+                            // Top of the wheel touched: scratch, the record
+                            // follows the platter (also on a stopped deck).
+                            p.jog_delta
+                                .add(relative as f64 * self.state.jog_secs_per_tick.get());
+                        } else if sh.deck_status[d].playing.get() {
+                            // Turned at the edge: pitch bend that decays.
                             let b = &self.state.jog_bend[d];
                             b.set((b.get() + relative as f32 * 0.004).clamp(-0.3, 0.3));
                         } else {
@@ -340,7 +357,7 @@ pub fn continuous_targets() -> Vec<(String, String)> {
             ("eq_low", tr("EQ Bass")),
             ("filter", tr("Filter")),
             ("pitch", tr("Pitch-Fader")),
-            ("jog", tr("Jogwheel (relativ)")),
+            ("jog", tr("Jog drehen (relativ)")),
         ] {
             v.push((format!("deck{n}.{k}"), format!("Deck {l} – {label}")));
         }
@@ -437,6 +454,29 @@ mod side_tests {
             engine: engine.controller(),
             state: Arc::new(ControlState::default()),
         }
+    }
+
+    #[test]
+    fn jog_touch_scratches_and_the_edge_bends() {
+        let c = ctl();
+        let p = &c.engine.shared.decks[0];
+        let enc = midi::RelEncoding::Offset64;
+        // Touched: steps move the record by the mapping's seconds per step.
+        assert!(c.perform(Action::Deck(0, DeckAction::JogTouch), true));
+        assert!(p.jog_touch.get());
+        c.state.jog_secs_per_tick.set(1.8 / 512.0);
+        assert!(c.continuous("deck1.jog", 0.0, enc.decode(64 + 8)));
+        assert!(c.continuous("deck1.jog", 0.0, enc.decode(64 - 2)));
+        assert!((p.jog_delta.take() - 6.0 * 1.8 / 512.0).abs() < 1e-12);
+        // Let go: turning no longer scratches.
+        c.perform(Action::Deck(0, DeckAction::JogTouch), false);
+        assert!(!p.jog_touch.get());
+        c.engine.shared.deck_status[0].playing.set(true);
+        c.continuous("deck1.jog", 0.0, 5);
+        assert_eq!(p.jog_delta.take(), 0.0);
+        assert!(c.state.jog_bend[0].get() > 0.0, "edge turn = pitch bend");
+        // The jog touch is a momentary MIDI action.
+        assert!(Action::Deck(0, DeckAction::JogTouch).is_momentary());
     }
 
     #[test]

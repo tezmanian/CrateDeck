@@ -465,6 +465,8 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         }
     });
     ui.separator();
+    jog_settings(app, ui);
+    ui.separator();
     let mut targets: Vec<(String, String, midi::ControlMode)> = Action::all()
         .into_iter()
         .map(|a| (a.id(), a.label(), midi::ControlMode::Button))
@@ -495,6 +497,25 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     .unwrap_or_else(|| "—".into());
                 ui.label(RichText::new(b).monospace().color(theme::CUE));
                 ui.horizontal(|ui| {
+                    // Relative encoders: how the controller codes its steps.
+                    if mode == midi::ControlMode::Relative {
+                        if let Some(enc) = mapping.binding_for(&id).map(|b| b.encoding) {
+                            let mut e = enc;
+                            egui::ComboBox::from_id_salt(("enc", &id))
+                                .width(150.0)
+                                .selected_text(encoding_label(e))
+                                .show_ui(ui, |ui| {
+                                    for x in midi::RelEncoding::ALL {
+                                        ui.selectable_value(&mut e, x, encoding_label(x));
+                                    }
+                                });
+                            if e != enc {
+                                if let Ok(mut m) = app.midi.mapping.lock() {
+                                    m.set_encoding(&id, e);
+                                }
+                            }
+                        }
+                    }
                     let is_learning = learning.as_ref().is_some_and(|(t, _)| t == &id);
                     if ui.selectable_label(is_learning, tr("Lernen")).clicked() {
                         if let Ok(mut l) = app.midi.learn.lock() {
@@ -518,6 +539,77 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 ui.end_row();
             }
         });
+}
+
+/// Name of a jog step coding.
+fn encoding_label(e: midi::RelEncoding) -> &'static str {
+    match e {
+        midi::RelEncoding::TwosComplement => tr("Zweierkomplement (1 / 127)"),
+        midi::RelEncoding::Offset64 => tr("64 ± n (65 / 63)"),
+        midi::RelEncoding::SignBit => tr("Vorzeichen-Bit (1 / 65)"),
+    }
+}
+
+/// Jog wheel: resolution, scratch sensitivity, mouse scratch.
+fn jog_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+    ui.label(RichText::new(tr("Jogwheel und Scratchen")).strong());
+    let mut jog = app.midi.mapping.lock().map(|m| m.jog).unwrap_or_default();
+    let before = jog;
+    egui::Grid::new("jog_grid")
+        .num_columns(2)
+        .spacing([12.0, 6.0])
+        .show(ui, |ui| {
+            ui.label(tr("Schritte pro Umdrehung"));
+            ui.add(
+                egui::DragValue::new(&mut jog.ticks_per_rev)
+                    .range(16.0..=16_384.0)
+                    .speed(4.0),
+            )
+            .on_hover_text(tr(
+                "Wie viele Impulse der Controller bei einer ganzen Umdrehung sendet (siehe Handbuch, oft 128 … 2048)",
+            ));
+            ui.end_row();
+            ui.label(tr("Eine Umdrehung = Sekunden Audio"));
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::DragValue::new(&mut jog.secs_per_rev)
+                        .range(0.2..=10.0)
+                        .speed(0.02)
+                        .fixed_decimals(2),
+                );
+                if ui
+                    .small_button(tr("33⅓ U/min"))
+                    .on_hover_text(tr("Wie eine Schallplatte: 1,8 s pro Umdrehung"))
+                    .clicked()
+                {
+                    jog.secs_per_rev = 1.8;
+                }
+            });
+            ui.end_row();
+        });
+    if jog != before {
+        if let Ok(mut m) = app.midi.mapping.lock() {
+            m.jog = jog;
+        }
+        app.ctl.state.jog_secs_per_tick.set(jog.secs_per_tick());
+    }
+    ui.label(
+        RichText::new(tr(
+            "„Jog berühren“ (Note) schaltet auf Scratch, „Jog drehen“ (relativer Regler) bewegt dann die Platte; ohne Berührung ist Drehen Pitch Bend.",
+        ))
+        .size(11.0)
+        .color(theme::TEXT_DIM),
+    );
+    if ui
+        .checkbox(
+            &mut app.cfg.mouse_scratch,
+            tr("Mit der Maus scratchen: große Waveform eines laufenden Decks gedrückt halten und ziehen"),
+        )
+        .changed()
+        && !app.demo_mode
+    {
+        app.cfg.save();
+    }
 }
 
 fn keys_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {

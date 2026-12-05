@@ -14,6 +14,26 @@ use crate::{HOT_CUES, NUM_FX_UNITS};
 /// Frames used to crossfade jumps (hot cues, loops, seeks) to avoid clicks.
 const JUMP_FADE: u32 = 96;
 
+/// Time constant (s) with which a scratch follows the platter: short enough
+/// to feel direct, long enough to smooth the bursts of jog messages.
+const SCRATCH_TAU: f64 = 0.012;
+/// Fastest scratch speed (× normal).
+const SCRATCH_MAX: f64 = 8.0;
+/// Motor torque after letting go of the platter: rate change per second
+/// (0 → normal speed in 0.2 s, like a direct-drive turntable).
+const SPIN_UP: f64 = 5.0;
+
+/// How the playhead moves apart from normal playback.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Motion {
+    /// Normal playback at the tempo (or stopped).
+    Normal,
+    /// Hand on the platter: the speed follows the jog wheel / mouse.
+    Scratch,
+    /// Platter let go: the motor brings it back to the normal speed.
+    SpinUp,
+}
+
 /// The deck as seen by the audio thread.
 pub struct Deck {
     /// Loaded track.
@@ -75,6 +95,19 @@ pub struct Deck {
     cue_rev: u64,
     /// Playback rate used in the last render (for GUI extrapolation).
     last_rate: f64,
+    /// Transport motion (scratch, spin-up).
+    motion: Motion,
+    /// Playback rate of the last sample (varispeed motions start from it).
+    cur_rate: f64,
+    /// Scratch: platter movement (frames) not played yet.
+    jog_left: f64,
+    /// Scratch: rate at the start and end of this block (linear ramp).
+    scratch_ramp: (f64, f64),
+    /// Scratch began on a stopped deck (it stays stopped when let go).
+    scratch_from_stop: bool,
+    /// A stopped deck was let go after a scratch: it does not drift on
+    /// while its sound fades out.
+    hold_still: bool,
 }
 
 impl Deck {
@@ -126,7 +159,94 @@ impl Deck {
             fade_left: 0,
             cue_rev: 0,
             last_rate: 1.0,
+            motion: Motion::Normal,
+            cur_rate: 0.0,
+            jog_left: 0.0,
+            scratch_ramp: (0.0, 0.0),
+            scratch_from_stop: false,
+            hold_still: false,
         }
+    }
+
+    /// Current transport motion.
+    pub fn motion(&self) -> Motion {
+        self.motion
+    }
+
+    /// Is the playhead moving (playing, or scratched on a stopped deck)?
+    #[inline]
+    pub fn moving(&self) -> bool {
+        self.playing || self.motion == Motion::Scratch
+    }
+
+    /// Per block: jog touch and platter movement → scratch state.
+    fn update_motion(&mut self, params: &DeckParams, normal: f64, n: usize, vinyl: bool) {
+        let delta = params.jog_delta.take() * self.sr;
+        let touch = params.jog_touch.get() && !vinyl && self.track.is_some();
+        let scratching = self.motion == Motion::Scratch;
+        if touch && !scratching {
+            // Hand on the platter: start from the speed it has now.
+            if self.motion == Motion::Normal {
+                self.cur_rate = if self.playing { normal } else { 0.0 };
+            }
+            self.motion = Motion::Scratch;
+            self.hold_still = false;
+            self.scratch_from_stop = !self.playing;
+            self.jog_left = 0.0;
+        } else if !touch && scratching {
+            self.release_platter();
+        }
+        if self.motion == Motion::Scratch {
+            self.jog_left += delta;
+            // Follow the hand with a short lag (no overshoot): play a share
+            // of the remaining movement in this block.
+            let g = 1.0 - (-(n as f64) / (SCRATCH_TAU * self.sr)).exp();
+            let want = (self.jog_left * g / n.max(1) as f64).clamp(-SCRATCH_MAX, SCRATCH_MAX);
+            self.scratch_ramp = (self.cur_rate, want);
+        }
+    }
+
+    /// Hand off the platter.
+    fn release_platter(&mut self) {
+        self.jog_left = 0.0;
+        if self.scratch_from_stop && !self.playing {
+            // A stopped record stays stopped.
+            self.motion = Motion::Normal;
+            self.cur_rate = 0.0;
+            self.hold_still = true;
+        } else {
+            self.motion = Motion::SpinUp;
+        }
+    }
+
+    /// Playback rate of sample `i` of an `n`-frame block (`normal` = tempo
+    /// × bend). Normal playback is exactly `normal` (sync stays exact); the
+    /// varispeed motions change the rate per sample, so nothing steps.
+    #[inline]
+    fn next_rate(&mut self, normal: f64, i: usize, n: usize) -> f64 {
+        let r = match self.motion {
+            Motion::Normal if self.hold_still && !self.playing => 0.0,
+            Motion::Normal => normal,
+            Motion::Scratch => {
+                let (a, b) = self.scratch_ramp;
+                a + (b - a) * (i + 1) as f64 / n as f64
+            }
+            Motion::SpinUp => {
+                let target = if self.playing { normal } else { 0.0 };
+                let step = SPIN_UP / self.sr;
+                let r = if self.cur_rate < target {
+                    (self.cur_rate + step).min(target)
+                } else {
+                    (self.cur_rate - step).max(target)
+                };
+                if r == target {
+                    self.motion = Motion::Normal;
+                }
+                r
+            }
+        };
+        self.cur_rate = r;
+        r
     }
 
     fn frames(&self) -> f64 {
@@ -280,6 +400,7 @@ impl Deck {
         self.run.reset(if play { 1.0 } else { 0.0 });
         self.shifter.reset();
         self.ps_active = false;
+        self.reset_motion();
         self.bump_cues();
         self.refresh_bpm();
         (old, old_grid)
@@ -295,7 +416,16 @@ impl Deck {
         self.hot_cues = [-1.0; HOT_CUES];
         self.bump_cues();
         self.run.reset(0.0);
+        self.reset_motion();
         self.track.take()
+    }
+
+    /// Back to plain playback (new track, eject).
+    fn reset_motion(&mut self) {
+        self.motion = Motion::Normal;
+        self.cur_rate = 0.0;
+        self.jog_left = 0.0;
+        self.hold_still = false;
     }
 
     /// Update the beatgrid.
@@ -319,6 +449,7 @@ impl Deck {
 
     /// Start playback.
     pub fn play(&mut self) {
+        self.hold_still = false;
         if self.track.is_some() {
             if self.cue_held {
                 self.cue_latched = true;
@@ -597,10 +728,15 @@ impl Deck {
             self.ps_active = false;
             return;
         }
+        let n_block = out.len();
+        self.update_motion(params, rate, n_block, params.vinyl.get());
+        // Scratching, spinning up, braking: the pitch follows the speed
+        // like on vinyl (no keylock, no key shift until normal again).
+        let varispeed = self.motion != Motion::Normal;
         // High-quality keylock (Signalsmith Stretch) works on blocks and has
         // a latency. To stay on the beat, the track is read ahead by that
         // latency (× rate), so the stretched output lines up with `pos`.
-        let keylock_on = params.keylock.get() && rate > 0.5;
+        let keylock_on = params.keylock.get() && rate > 0.5 && !varispeed;
         // Key shift: smoothed per block (≈ 20 ms) so changes don't click.
         let shift_target = 2f32.powf(params.key_shift.get().clamp(-12.0, 12.0) / 12.0);
         let k = 1.0 - (-(out.len() as f32) / (0.02 * self.sr as f32)).exp();
@@ -612,7 +748,7 @@ impl Deck {
         // Transposition: keylock undoes the speed change, key shift adds on top.
         let transpose = if keylock_on { (1.0 / rate) as f32 } else { 1.0 } * self.key_factor;
         // No key shift while scratching / playing slowly or backwards.
-        let pitch_on = keylock_on || (shifting && rate > 0.5);
+        let pitch_on = keylock_on || (shifting && rate > 0.5 && !varispeed);
         let use_hq = hq_keylock && pitch_on && out.len() * 2 <= self.st_in.len();
         // Simple keylock: runs whenever keylock/key shift is on (also at
         // ratio 1, so its constant latency never switches on and off).
@@ -721,8 +857,10 @@ impl Deck {
             .zip(&self.stem_fx)
             .any(|(r, s)| !s.idle(r.enabled && r.mask != 0));
         let stem_busy = filters_active || fx_active;
-        for f in out.iter_mut() {
-            let run = self.run.next(if self.playing { 1.0 } else { 0.0 });
+        let mut moved = 0.0;
+        for (i, f) in out.iter_mut().enumerate() {
+            let rate = self.next_rate(rate, i, n_block);
+            let run = self.run.next(if self.moving() { 1.0 } else { 0.0 });
             // Smoothed stem gains (click-free muting).
             let mut g = [1.0f32; 4];
             for (i, gi) in g.iter_mut().enumerate() {
@@ -792,19 +930,31 @@ impl Deck {
                     self.fade_pos += rate;
                     self.fade_left -= 1;
                 }
+                let before = self.pos;
                 self.pos += rate;
-                if self.loop_active && self.pos >= self.loop_out && self.loop_out > self.loop_in {
+                moved += rate;
+                if self.loop_active && self.loop_out > self.loop_in {
                     let len = self.loop_out - self.loop_in;
-                    // Seamless wrap: no fade needed inside a loop.
-                    self.pos -= len * ((self.pos - self.loop_in) / len).floor();
+                    if self.pos >= self.loop_out {
+                        // Seamless wrap: no fade needed inside a loop.
+                        self.pos -= len * ((self.pos - self.loop_in) / len).floor();
+                    } else if rate < 0.0 && self.pos < self.loop_in && before >= self.loop_in {
+                        // Backwards (scratch, reverse) wraps to the loop end.
+                        self.pos += len * ((self.loop_in - self.pos) / len).ceil();
+                    }
                 }
                 if self.pos >= frames {
                     self.pos = frames;
-                    self.playing = false;
-                    self.cue_held = false;
+                    if self.motion == Motion::Scratch {
+                        self.jog_left = self.jog_left.min(0.0);
+                    } else {
+                        self.playing = false;
+                        self.cue_held = false;
+                    }
                 }
                 if self.pos < 0.0 {
                     self.pos = 0.0;
+                    self.jog_left = self.jog_left.max(0.0);
                 }
             }
             if st.is_some() {
@@ -858,6 +1008,10 @@ impl Deck {
             }
             *f = s;
         }
+        if self.motion == Motion::Scratch {
+            self.jog_left -= moved;
+        }
+        self.last_rate = self.cur_rate;
         // High-quality keylock: transpose the whole block by 1/rate.
         if use_hq {
             let n = out.len();
@@ -905,7 +1059,7 @@ impl Deck {
         let sr = self.sr;
         st.track_id
             .set(self.track.as_ref().map(|t| t.id).unwrap_or(0));
-        let speed = if self.playing { self.last_rate } else { 0.0 };
+        let speed = if self.moving() { self.last_rate } else { 0.0 };
         st.write_position(self.pos / sr, stamp_ns, speed);
         st.duration.set(self.frames() / sr);
         st.playing.set(self.playing);
@@ -1236,6 +1390,161 @@ mod tests {
         d.play();
         run(&mut d, 10_000);
         assert!(!d.playing);
+    }
+
+    /// Render `blocks` blocks of `n` frames at normal rate 1, moving the
+    /// platter by `per_block` seconds each block while touched. Returns
+    /// (positions after each sample, rate of each sample, output).
+    fn scratch_run(
+        d: &mut Deck,
+        p: &DeckParams,
+        blocks: usize,
+        n: usize,
+        per_block: f64,
+    ) -> (Vec<f64>, Vec<f64>, Vec<f32>) {
+        let mut pos = Vec::new();
+        let mut rates = Vec::new();
+        let mut out = Vec::new();
+        let mut buf = vec![[0.0f32; 2]; 1];
+        for _ in 0..blocks {
+            if p.jog_touch.get() {
+                p.jog_delta.add(per_block);
+            }
+            // One frame per render call would bypass the block ramp, so render
+            // the block in one go and sample the trajectory from it.
+            buf.resize(n, [0.0; 2]);
+            let before = d.pos;
+            d.render(&mut buf, p, 1.0, false, &[], 0);
+            pos.push(d.pos);
+            rates.push((d.pos - before) / n as f64);
+            out.extend(buf.iter().map(|f| f[0]));
+        }
+        (pos, rates, out)
+    }
+
+    #[test]
+    fn jog_touch_scratches_at_the_platter_speed_and_spins_back_up() {
+        let mut d = deck_with_track(20.0, 120.0);
+        d.pos = 5.0 * 48_000.0;
+        d.play();
+        let p = DeckParams::default();
+        let n = 256;
+        let (_, _, _) = scratch_run(&mut d, &p, 20, n, 0.0);
+        // Touch: the hand holds the platter → the record stops.
+        p.jog_touch.set(true);
+        let (_, rates, _) = scratch_run(&mut d, &p, 20, n, 0.0);
+        assert!(
+            rates.last().unwrap().abs() < 0.01,
+            "held: {:?}",
+            rates.last()
+        );
+        assert_eq!(d.motion(), Motion::Scratch);
+        // Backwards at half speed (−0.5 × 256 frames per block).
+        let per = -0.5 * n as f64 / 48_000.0;
+        let start = d.pos;
+        let (_, rates, _) = scratch_run(&mut d, &p, 60, n, per);
+        let r = *rates.last().unwrap();
+        assert!((r + 0.5).abs() < 0.02, "backwards rate {r}");
+        // The deck played exactly the platter movement (minus the lag).
+        let played = d.pos - start;
+        let want = per * 60.0 * 48_000.0;
+        assert!(
+            (played - want).abs() < 0.03 * 48_000.0,
+            "{played} vs {want}"
+        );
+        // Let go: back to the normal speed without a jump.
+        p.jog_touch.set(false);
+        let mut last = d.cur_rate;
+        let mut max_step = 0.0f64;
+        let mut buf = vec![[0.0f32; 2]; 1];
+        for _ in 0..(48_000 / 2) {
+            d.render(&mut buf, &p, 1.0, false, &[], 0);
+            max_step = max_step.max((d.cur_rate - last).abs());
+            last = d.cur_rate;
+        }
+        assert_eq!(d.motion(), Motion::Normal);
+        assert!((d.cur_rate - 1.0).abs() < 1e-12);
+        assert!(
+            max_step <= SPIN_UP / 48_000.0 + 1e-9,
+            "rate step {max_step}"
+        );
+        assert!(d.playing);
+    }
+
+    #[test]
+    fn scratching_a_stopped_deck_plays_and_stays_stopped_after() {
+        let mut d = deck_with_track(10.0, 120.0);
+        d.pos = 48_000.0;
+        let p = DeckParams::default();
+        p.jog_touch.set(true);
+        let (_, _, out) = scratch_run(&mut d, &p, 40, 256, 0.004);
+        assert!(d.pos > 48_000.0 + 0.1 * 48_000.0, "moved {}", d.pos);
+        assert!(
+            out.iter().any(|v| v.abs() > 0.1),
+            "audible while scratching"
+        );
+        p.jog_touch.set(false);
+        let at = d.pos;
+        let (_, _, _) = scratch_run(&mut d, &p, 20, 256, 0.0);
+        assert!(!d.playing && (d.pos - at).abs() < 1.0);
+    }
+
+    #[test]
+    fn slow_and_backward_scratches_do_not_click() {
+        // A 220 Hz sine changes by at most 0.0144 per sample at rate 1; back
+        // and forth around 0 the steps must stay below that (no clicks).
+        let sr = 48_000;
+        let n = sr as usize * 6;
+        let s: Vec<f32> = (0..n * 2)
+            .map(|i| (std::f32::consts::TAU * 220.0 * (i / 2) as f32 / sr as f32).sin() * 0.5)
+            .collect();
+        let mut d = Deck::new(sr);
+        d.load(
+            Arc::new(TrackBuffer::new(3, s, sr)),
+            Arc::new(analysis::grid::BeatGrid::constant(120.0, 0.0)),
+            0.0,
+            [None; HOT_CUES],
+            3.0,
+            true,
+        );
+        let p = DeckParams::default();
+        let mut out = Vec::new();
+        for k in 0..400 {
+            p.jog_touch.set(true);
+            // Slow sine-shaped back-and-forth movement (±0.8 × speed).
+            let v = 0.8 * (k as f64 * 0.05).sin();
+            p.jog_delta.add(v * 256.0 / sr as f64);
+            let mut buf = vec![[0.0f32; 2]; 256];
+            d.render(&mut buf, &p, 1.0, false, &[], 0);
+            out.extend(buf.iter().map(|f| f[0]));
+        }
+        let max_step = out
+            .windows(2)
+            .skip(512)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(max_step < 0.0144, "jump of {max_step}");
+        assert!(out.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn keylock_is_off_while_scratching_and_back_afterwards() {
+        let mut d = deck_with_track(10.0, 120.0);
+        d.play();
+        let p = DeckParams::default();
+        p.keylock.set(true);
+        let mut buf = vec![[0.0f32; 2]; 256];
+        d.render(&mut buf, &p, 1.05, false, &[], 0);
+        assert!(d.ps_active, "keylock running");
+        p.jog_touch.set(true);
+        d.render(&mut buf, &p, 1.05, false, &[], 0);
+        assert!(!d.ps_active, "no keylock while scratching");
+        p.jog_touch.set(false);
+        for _ in 0..100 {
+            d.render(&mut buf, &p, 1.05, false, &[], 0);
+        }
+        assert_eq!(d.motion(), Motion::Normal);
+        assert!(d.ps_active, "keylock back after the spin-up");
     }
 
     #[test]

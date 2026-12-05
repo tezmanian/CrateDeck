@@ -331,6 +331,10 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
         st.mix = app.mix_marks(d);
         st.rate = app.display_rate(d);
         st.show_grid = app.cfg.show_grid;
+        let p = &app.engine.shared.decks[d];
+        st.scratch = app.cfg.mouse_scratch
+            && !p.vinyl.get()
+            && (app.decks[d].scratch_mouse || app.engine.shared.deck_status[d].playing.get());
         let loading = app.decks[d].loading.clone();
         let colors = app.hot_colors[d];
         let seek = waveform::detail(
@@ -344,7 +348,26 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
             loading.as_deref(),
             app.cfg.waveform_style,
         );
+        // Mouse scratch: touch while held, let go when no longer held.
+        let p = &app.engine.shared.decks[d];
         match seek {
+            Some(waveform::WaveInput::Scratch { delta }) => {
+                if !app.decks[d].scratch_mouse {
+                    app.decks[d].scratch_mouse = true;
+                    p.jog_touch.set(true);
+                }
+                if delta != 0.0 {
+                    p.jog_delta.add(delta);
+                }
+            }
+            _ if app.decks[d].scratch_mouse => {
+                app.decks[d].scratch_mouse = false;
+                p.jog_touch.set(false);
+            }
+            _ => {}
+        }
+        match seek {
+            Some(waveform::WaveInput::Scratch { .. }) => {}
             Some(waveform::WaveInput::Seek(s)) => {
                 app.engine.send(core_audio::Command::Seek {
                     deck: d,

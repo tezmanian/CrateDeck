@@ -75,6 +75,11 @@ pub struct DeckParams {
     pub auto_eq: [AtomicF32; 3],
     /// Automix high-pass added to the filter (0 = none).
     pub auto_hpf: AtomicF32,
+    /// Jog wheel touched (or the mouse holds the waveform): scratch mode.
+    pub jog_touch: Flag,
+    /// Platter movement in seconds of track that the engine has not played
+    /// yet (added by MIDI/GUI while touched, taken by the audio thread).
+    pub jog_delta: AtomicF64,
 }
 
 impl Default for DeckParams {
@@ -104,6 +109,8 @@ impl Default for DeckParams {
             auto_vol: AtomicF32::new(1.0),
             auto_eq: std::array::from_fn(|_| AtomicF32::new(1.0)),
             auto_hpf: AtomicF32::new(0.0),
+            jog_touch: Flag::new(false),
+            jog_delta: AtomicF64::new(0.0),
         }
     }
 }

@@ -63,6 +63,8 @@ pub struct DeckUi {
     pub stem_preset_undo: Option<[f32; 4]>,
     /// Stem channels show the filter knobs instead of the volume bars.
     pub stem_view_filter: bool,
+    /// The mouse holds the big waveform (scratch).
+    pub scratch_mouse: bool,
 }
 
 /// Library browser state.
@@ -1181,10 +1183,11 @@ impl CrateDeckApp {
             if let Ok(mut l) = last.lock() {
                 *l = Some(ev.key.to_string());
             }
-            let bindings: Vec<midi::Binding> = mapping
+            let (bindings, jog): (Vec<midi::Binding>, midi::JogSettings) = mapping
                 .lock()
-                .map(|m| m.lookup(&ev.key).cloned().collect())
+                .map(|m| (m.lookup(&ev.key).cloned().collect(), m.jog))
                 .unwrap_or_default();
+            ctl.state.jog_secs_per_tick.set(jog.secs_per_tick());
             for b in bindings {
                 match b.mode {
                     midi::ControlMode::Button => {
@@ -1195,7 +1198,8 @@ impl CrateDeckApp {
                         }
                     }
                     midi::ControlMode::Absolute | midi::ControlMode::Relative => {
-                        ctl.continuous(&ctl.route_target(&b.target), ev.value, ev.relative());
+                        let steps = b.encoding.decode(ev.raw);
+                        ctl.continuous(&ctl.route_target(&b.target), ev.value, steps);
                     }
                 }
             }

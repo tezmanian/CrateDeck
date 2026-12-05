@@ -81,6 +81,8 @@ pub enum DeckAction {
     GridMarkerPrev,
     /// Jump to the next grid marker.
     GridMarkerNext,
+    /// Jog wheel top touched (held): scratch mode.
+    JogTouch,
 }
 
 /// Every action that can be bound to a key or MIDI button.
@@ -124,7 +126,7 @@ pub enum Action {
     GridToggle,
 }
 
-const DECK_ACTIONS: [DeckAction; 46] = [
+const DECK_ACTIONS: [DeckAction; 47] = [
     DeckAction::Play,
     DeckAction::Cue,
     DeckAction::Sync,
@@ -171,6 +173,7 @@ const DECK_ACTIONS: [DeckAction; 46] = [
     DeckAction::GridMarkerRemove,
     DeckAction::GridMarkerPrev,
     DeckAction::GridMarkerNext,
+    DeckAction::JogTouch,
 ];
 
 impl DeckAction {
@@ -214,6 +217,7 @@ impl DeckAction {
             DeckAction::GridMarkerRemove => "grid_marker_remove".into(),
             DeckAction::GridMarkerPrev => "grid_marker_prev".into(),
             DeckAction::GridMarkerNext => "grid_marker_next".into(),
+            DeckAction::JogTouch => "jog_touch".into(),
         }
     }
 
@@ -259,6 +263,7 @@ impl DeckAction {
             DeckAction::GridMarkerRemove => tr("Grid: Marker löschen").into(),
             DeckAction::GridMarkerPrev => tr("Grid: zum vorherigen Marker").into(),
             DeckAction::GridMarkerNext => tr("Grid: zum nächsten Marker").into(),
+            DeckAction::JogTouch => tr("Jog berühren (Scratch)").into(),
         }
     }
 
@@ -266,7 +271,7 @@ impl DeckAction {
     pub fn is_momentary(self) -> bool {
         matches!(
             self,
-            DeckAction::Cue | DeckAction::BendUp | DeckAction::BendDown
+            DeckAction::Cue | DeckAction::BendUp | DeckAction::BendDown | DeckAction::JogTouch
         )
     }
 }
