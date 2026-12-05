@@ -49,6 +49,51 @@ and the project follows [Semantic Versioning](https://semver.org/).
   - double-click the BPM to type a target BPM, with a hint to switch to
     ±16 % / ±50 % if the pitch range is too small;
   - ◀◀ / ▶▶ pitch-bend buttons.
+- **Jog wheel and mouse scratching without timecode:**
+  - MIDI actions “Jog touch” (note) and “Jog turn” (relative control) per
+    deck. Touched, the record follows the platter with a short smoothing,
+    also backwards and on a stopped deck; let go, it spins back up to the
+    tempo in about 0.2 s. Turned at the edge, the jog bends the pitch.
+  - The step coding is chosen per binding (two's complement, 64 ± n, sign
+    bit); steps and seconds per turn per mapping (default 33⅓ rpm = 1.8 s).
+  - Holding and dragging the big waveform of a playing deck scratches (can
+    be switched off); dragging a paused deck still seeks.
+  - Keylock and key shift pause while scratching; slow and backward
+    scratches are interpolated without clicks.
+- **Slip, loop roll, reverse, censor, brake, spinback:**
+  - SLIP: scratches, loops, held hot cues and reverse leave a shadow
+    position running at normal speed (in the local tempo of variable
+    grids); the deck continues there afterwards, in phase with the sync
+    master. The waveform shows the shadow as a thin line.
+  - Loop rolls (held) and CENSOR (held, backwards) always return in time.
+  - REVERSE plays backwards at the tempo; BRAKE slows to a stop like a
+    turntable, SPINBACK spins backwards first. Length 1–4 beats or 0.5–4 s.
+  - New pad mode *FX* (Slip, Reverse, Censor, Brake, Spinback, rolls
+    1/16–1/4); the LOOP pad mode gets a row of rolls 1/8–1; hot cues play
+    while held when SLIP is on. Keyboard/MIDI actions for all of them, MCP
+    `deck_control` slip/reverse/brake/spinback.
+- **Channel FX with one knob:** Filter, Dub Echo (¼ / ¾ beat, filtered
+  repeats), Space (dark / bright reverb), Noise (sweeping filter),
+  Gate/Crush (16th gate / bitcrusher) and Pitch (wobble / vibrato). The
+  effect is chosen for all channels with a bar in the mixer; centre = off
+  and bit-identical to the dry channel, echo and reverb ring out. MIDI
+  actions for the choice, MCP `set_master channel_fx` and a status field.
+  Cost with four decks: at most +0.5 % of one core (Space).
+- **EQ models** (*Settings → Audio*): isolator, classic DJ-mixer EQ
+  (+6 … −26 dB) and two bands. Kills stay real kills; switching while
+  playing does not click. MCP `set_master eq_model`.
+- **Mix Point Link:** links the mix-out of the playing deck with the mix-in
+  of the track on another deck; that deck starts on the bar, synced,
+  without touching faders or EQ (optional: transition like Automix). Link
+  symbol and countdown in beats on both decks, keyboard/MIDI action, MCP
+  `link_mix_points`.
+
+### Changed
+
+- **Mixer:** the PFL button sits next to the channel knob, and the channel
+  knob is labelled after the chosen channel effect.
+- **Keyboard:** a momentary key now releases exactly the action it pressed
+  (before, `1` and `Shift+1` could release the other deck's hot cue).
 
 ### Fixed
 

@@ -76,6 +76,43 @@ ohne Tags, eine 0-Byte-Datei und eine absichtlich beschädigte Datei.
 - [ ] **rekordbox-XML / Traktor-NML mit mehreren Tempo-Markern importieren:**
   Die Marker erscheinen im GRID-Modus.
 
+## 3a. Performance: Jog, Slip, Kanal-FX, EQ, Link
+
+- [ ] **Jog per MIDI:** „Jog berühren“ und „Jog drehen“ lernen, die Kodierung
+  passend wählen (Einstellungen → MIDI). Berühren stoppt die Platte, Drehen
+  scratcht vor und zurück, Loslassen läuft in etwa 0,2 s wieder auf Tempo an.
+  Am Rand gedreht: Pitch Bend.
+- [ ] **Empfindlichkeit:** „33⅓ U/min“ – eine Umdrehung bewegt 1,8 s Audio.
+  Falsche „Schritte pro Umdrehung“ machen es merklich zu schnell/langsam.
+- [ ] **Maus-Scratch:** Große Waveform eines laufenden Decks halten und ziehen
+  scratcht, ohne Knacken; bei pausiertem Deck spult Ziehen. Einstellung aus →
+  Ziehen spult immer.
+- [ ] **Keylock beim Scratchen:** Mit KEYLOCK folgt die Tonhöhe beim Scratchen
+  der Geschwindigkeit; danach klingt der Track wieder in seiner Tonart.
+- [ ] **SLIP + Loop 1 Beat für 2 Takte, dann beenden:** Der Track läuft im Takt
+  weiter (SLIP-Linie in der Waveform), mit SYNC bleibt die Phasenanzeige grün.
+- [ ] **SLIP + Scratch / Hot Cue halten / Reverse:** nach dem Loslassen im Takt.
+- [ ] **Roll 1/8 … 1 (Loop-Modus, zweite Reihe) und Censor:** Loslassen springt
+  immer im Takt zurück, auch ohne SLIP; ein vorher gesetzter Loop bleibt.
+- [ ] **Brake / Spinback** mit 1 Beat, 2 s, 4 s: bremst über die eingestellte
+  Zeit bis zum Stopp; Play während des Bremsens läuft wieder an.
+- [ ] **Kanal-FX:** Jeden Effekt der Leiste wählen und den Kanalregler links
+  und rechts drehen: hörbar, Mitte = unverändert. Dub Echo und Space klingen
+  nach dem Zurückdrehen aus. Regler-Beschriftung folgt dem Effekt.
+- [ ] **Automix mit Kanal-FX ≠ Filter:** Der Hochpass beim Übergang wirkt,
+  der Kanalregler wird dabei nicht verstellt.
+- [ ] **EQ-Modelle** (Einstellungen → Audio) während der Wiedergabe
+  umschalten: kein Knacken. Klassisch: linker Anschlag ≈ −26 dB (Band hörbar
+  leiser, nicht weg); Isolator: Band ganz weg; 2 Bänder: MID wirkungslos.
+  Kill-Tasten löschen das Band in allen Modellen.
+- [ ] **Mix Point Link:** A läuft, auf B liegt ein Track. *LINK B* an A: beide
+  Decks zeigen Link und Countdown, B steht am Mix-In. Am Mix-Out startet B
+  taktgenau und gesynct, Fader/EQ bleiben, wie sie waren.
+- [ ] **Link abbrechen** (nochmal klicken, Play/Cue an B, A stoppen): B startet
+  nicht. Rechtsklick → „Übergang wie Automix“: der Übergang läuft automatisch.
+- [ ] **MCP:** `link_mix_points`, `set_master` mit `channel_fx`/`eq_model`,
+  `deck_control` `slip_on`/`brake`: wirken, `get_status` zeigt die Werte.
+
 ## 4. Stems
 
 - [ ] **Track laden:** Die Stems werden getrennt (Fortschritt sichtbar), danach

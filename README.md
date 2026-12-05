@@ -84,6 +84,8 @@ Manual test run before a release: [docs/QA.md](docs/QA.md).
 | | Interface languages German / English | ✅ |
 | | Manual beatgrid and BPM correction (constant grid): downbeat/beat here, grid ±1/10 ms, BPM ±0.01/0.1 around the play position, ×2/÷2, tap tempo, typed BPM, reset, lock – saved in the library, never overwritten by analysis or import | ✅ |
 | | Flexible grids with tempo changes: markers from the analysis (beat following), from rekordbox/Traktor or set by hand; sync, loops, quantize and Automix follow the local tempo | ✅ |
+| | Jog wheel and mouse scratching without timecode, slip mode, loop rolls, reverse, censor, brake, spinback | ✅ |
+| | One-knob channel effects (filter, dub echo, space, noise, gate/crush, pitch), EQ models (isolator, classic, two bands), Mix Point Link | ✅ |
 | | Phrase detection for better Automix mix points | open |
 | | Signed packages (macOS notarisation, Windows code signing) | open |
 
@@ -256,6 +258,44 @@ background music, warm-up, or when the DJ has to step away.
 * **Mix points:** found by the analysis (silence at the start and end is
   skipped). You can set them yourself with *MIX IN* / *MIX OUT* in the GRID pad
   mode or by right-clicking the waveform.
+
+### Performance: jog, slip, channel FX, EQ models, Mix Point Link
+
+![Performance controls](shots/perform.png)
+
+*Deck A in the FX pad mode with SLIP on and a loop running (the thin SLIP line
+in the waveform is where the track would be), the mixer with Dub Echo as channel
+effect, and a Mix Point Link from A to B with the countdown in beats.*
+
+* **Scratching without timecode:** map “Jog touch” (note) and “Jog turn”
+  (relative control) per deck under *Settings → MIDI*. Touched, the record
+  follows the platter, also backwards and on a stopped deck; let go, it spins
+  back up to the tempo like a turntable. Turned at the edge, the jog bends the
+  pitch. The step coding (two's complement, 64 ± n, sign bit) is chosen per
+  binding, steps per turn and seconds per turn per mapping (default: a record
+  at 33⅓ rpm, 1.8 s). With the mouse: hold and drag the big waveform of a
+  playing deck (switch off under *Settings → MIDI*); paused decks still seek.
+  Keylock pauses while scratching.
+* **FX pad mode:** *SLIP*, *REVERSE*, *CENSOR* (held), *BRAKE*, *SPINBACK*
+  and loop rolls 1/16, 1/8, 1/4; the brake/spinback length (1–4 beats or
+  0.5–4 s) is set below the pads. A pad mode keeps the deck height unchanged –
+  an extra row would push the stems out of view at 1440×900.
+* **Slip:** while SLIP is on, a scratch, a loop, a held hot cue or reverse leave
+  the track running on in the background; afterwards the deck continues there
+  – in time, also with SYNC and variable grids. Loop rolls (second row of the
+  LOOP pad mode: 1/8 … 1, Shift halves) and censor always work like this.
+* **Channel FX:** the bar above the crossfader chooses what all channel
+  knobs do: *Filter*, *Dub Echo* (¼ / ¾ beat), *Space* (dark / bright
+  reverb), *Noise*, *Gate/Crush*, *Pitch* (wobble / vibrato). Centre = off;
+  echo and reverb ring out after turning back.
+* **EQ models** (*Settings → Audio*): isolator (full kill per band), classic
+  DJ-mixer EQ (+6 … −26 dB, shelves and a bell) or two bands. The kill buttons
+  are a real kill in every model; switching while playing does not click.
+* **Mix Point Link:** *LINK* next to the bar counter of a playing deck (or the
+  right-click menu of its waveform) starts the other deck on the bar of this
+  track's mix-out, synced and on its own mix-in. Faders and EQ stay with you –
+  right-click *LINK* for “transition like Automix”. Both decks show the link
+  and the beats until the start; click again to cancel. MCP: `link_mix_points`.
 
 ## Stem separation (DSP and AI)
 

@@ -82,6 +82,8 @@ Manueller Testdurchlauf vor einem Release: [docs/QA.md](docs/QA.md).
 | | Oberflächensprachen Deutsch / Englisch (`tr(…)` + `src/i18n_en.rs`, Test meldet fehlende Übersetzungen) | ✅ |
 | | Beatgrid und BPM manuell korrigieren (konstantes Raster): Downbeat/Beat hier, Raster ±1/10 ms, BPM ±0,01/0,1 um die Abspielposition, ×2/÷2, Tap Tempo, BPM eintippen, Zurücksetzen, Sperren – gespeichert in der Bibliothek, von Analyse und Import nicht überschrieben | ✅ |
 | | Flexible Raster mit Tempowechseln: Marker aus der Analyse (Beat-Verfolgung), aus rekordbox/Traktor oder von Hand; Sync, Loops, Quantize und Automix folgen dem lokalen Tempo | ✅ |
+| | Jogwheel- und Maus-Scratchen ohne Timecode, Slip-Modus, Loop-Rolls, Reverse, Censor, Brake, Spinback | ✅ |
+| | Kanal-FX mit einem Regler (Filter, Dub Echo, Space, Noise, Gate/Crush, Pitch), EQ-Modelle (Isolator, klassisch, 2 Bänder), Mix Point Link | ✅ |
 | | Phrasen-Erkennung für bessere Automix-Mix-Punkte | offen |
 | | Signierte Pakete (macOS-Notarisierung, Windows-Codesignatur) | offen |
 
@@ -261,6 +263,47 @@ für Pausen, Hintergrundmusik, die Aufwärmphase oder wenn der DJ kurz weg muss.
 * **Mix-Punkte:** Die Analyse findet sie und überspringt dabei Stille am Anfang
   und Ende. Du kannst sie selbst setzen, mit *MIX IN* / *MIX OUT* im
   GRID-Pad-Modus oder per Rechtsklick in die Waveform.
+
+### Performance: Jog, Slip, Kanal-FX, EQ-Modelle, Mix Point Link
+
+![Performance-Bedienelemente](shots/perform.png)
+
+*Deck A im Pad-Modus FX mit SLIP und laufendem Loop (die dünne SLIP-Linie in der
+Waveform zeigt, wo der Track jetzt wäre), der Mixer mit Dub Echo als Kanal-FX
+und ein Mix Point Link von A nach B mit Countdown in Beats.*
+
+* **Scratchen ohne Timecode:** Unter *Einstellungen → MIDI* pro Deck „Jog
+  berühren“ (Note) und „Jog drehen“ (relativer Regler) lernen. Berührt folgt
+  die Platte dem Teller, auch rückwärts und bei gestopptem Deck; losgelassen
+  läuft sie wie ein Plattenspieler wieder auf Tempo an. Am Rand gedreht ist
+  der Jog Pitch Bend. Die Kodierung (Zweierkomplement, 64 ± n, Vorzeichen-Bit)
+  wird pro Zuordnung gewählt, Schritte und Sekunden pro Umdrehung pro Mapping
+  (Standard: Schallplatte mit 33⅓ U/min, 1,8 s). Mit der Maus: große Waveform
+  eines laufenden Decks gedrückt halten und ziehen (abschaltbar unter
+  *Einstellungen → MIDI*); bei pausiertem Deck spult Ziehen wie bisher.
+  Keylock pausiert beim Scratchen.
+* **Pad-Modus FX:** *SLIP*, *REVERSE*, *CENSOR* (halten), *BRAKE*, *SPINBACK*
+  und Loop-Rolls 1/16, 1/8, 1/4; die Länge von Brake/Spinback (1–4 Beats oder
+  0,5–4 s) steht unter den Pads. Ein Pad-Modus lässt die Deck-Höhe gleich –
+  eine zusätzliche Reihe würde bei 1440×900 die Stems aus dem Bild schieben.
+* **Slip:** Solange SLIP an ist, laufen Scratch, Loop, gehaltener Hot Cue und
+  Reverse im Hintergrund weiter; danach geht es dort weiter – im Takt, auch mit
+  SYNC und variablem Raster. Loop-Rolls (zweite Reihe im LOOP-Pad-Modus:
+  1/8 … 1, Shift halbiert) und Censor verhalten sich immer so.
+* **Kanal-FX:** Die Leiste über dem Crossfader wählt, was alle Kanalregler tun:
+  *Filter*, *Dub Echo* (¼ / ¾ Beat), *Space* (Hall dunkel / hell), *Noise*,
+  *Gate/Crush*, *Pitch* (Wobble / Vibrato). Mitte = aus; Echo und Hall klingen
+  nach dem Zurückdrehen aus.
+* **EQ-Modelle** (*Einstellungen → Audio*): Isolator (voller Kill pro Band),
+  klassischer DJ-Mixer-EQ (+6 … −26 dB, Kuhschwanz und Glocke) oder 2 Bänder.
+  Die Kill-Tasten sind in jedem Modell ein echter Kill; Umschalten während der
+  Wiedergabe knackt nicht.
+* **Mix Point Link:** *LINK* neben dem Taktzähler eines laufenden Decks (oder
+  das Rechtsklick-Menü seiner Waveform) startet das andere Deck auf dem Takt
+  des Mix-Outs, gesynct und auf seinem Mix-In. Fader und EQ bleiben bei dir –
+  Rechtsklick auf *LINK* für „Übergang wie Automix“. Beide Decks zeigen den
+  Link und die Beats bis zum Start; nochmal klicken hebt ihn auf. MCP:
+  `link_mix_points`.
 
 ## Stem-Trennung (DSP und KI)
 
