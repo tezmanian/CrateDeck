@@ -190,6 +190,8 @@ pub struct MixerParams {
     /// Channel effect of the channel knobs ([`crate::color_fx::ChannelFx`]
     /// as integer, the same for all channels).
     pub channel_fx: AtomicU32Cell,
+    /// EQ model of all channels ([`crate::dsp::EqModel`] as integer).
+    pub eq_model: AtomicU32Cell,
 }
 
 impl Default for MixerParams {
@@ -209,6 +211,7 @@ impl Default for MixerParams {
             brake_len: AtomicF32::new(1.0),
             brake_in_beats: Flag::new(false),
             channel_fx: AtomicU32Cell::new(0),
+            eq_model: AtomicU32Cell::new(0),
         }
     }
 }

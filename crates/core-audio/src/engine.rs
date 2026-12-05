@@ -851,6 +851,7 @@ impl EngineCore {
         };
         let hq = sh.mixer.keylock_hq.get();
         self.decks[d].channel_fx = sh.mixer.channel_fx.get();
+        self.decks[d].eq_model = sh.mixer.eq_model.get();
         let buf = &mut self.deck_buf[d][from..to];
         self.decks[d].render(buf, p, rate, hq, &sh.fx[..], d);
     }

@@ -8,7 +8,8 @@
 //! transition with echo-out and tempo return, a deck with a variable beatgrid
 //! (several tempo markers, synced) and a grid replaced while playing, a jog
 //! scratch with spin-up, slip with loop roll, censor, reverse and a held hot
-//! cue, brake and spinback, every channel effect – and expects zero.
+//! cue, brake and spinback, every channel effect, EQ models switched while
+//! playing – and expects zero.
 //!
 //! Note: memory taken by C/C++ code (Signalsmith Stretch) does not go through
 //! Rust's allocator; the stretcher only allocates when it is created.
@@ -294,6 +295,13 @@ fn audio_callback_never_allocates() {
             for p in &shared.decks {
                 p.filter.set(0.0);
             }
+        }
+        // EQ models switched while playing (classic, two bands, isolator).
+        match b {
+            4000 => shared.mixer.eq_model.set(1),
+            4300 => shared.mixer.eq_model.set(2),
+            4600 => shared.mixer.eq_model.set(0),
+            _ => {}
         }
         ARMED.with(|a| a.set(true));
         core.process(&mut out, 2);

@@ -569,4 +569,15 @@ pub const EN: &[(&str, &str)] = &[
     ("Links: Gate im Takt (16tel), rechts: Bitcrusher", "Left: beat-synced gate (16ths), right: bitcrusher"),
     ("Pitch-Wobble: links langsam und tief, rechts schnelles Vibrato", "Pitch wobble: left slow and deep, right fast vibrato"),
     ("Kanal-FX für alle Kanalregler", "Channel FX for all channel knobs"),
+    // EQ models.
+    ("Band ganz aus (Isolator)", "Band fully off (isolator)"),
+    ("2-Band-EQ: Mitten-Regler ohne Wirkung (Kill-Taste wirkt)", "2-band EQ: the mid knob does nothing (the kill button works)"),
+    ("Mixer: EQ-Modell", "Mixer: EQ model"),
+    ("Isolator", "Isolator"),
+    ("Drei Bänder mit steilen Weichen, linker Anschlag = Band ganz weg (+6 dB rechts)", "Three bands with steep crossovers, left stop = band gone completely (+6 dB right)"),
+    ("Klassischer DJ-Mixer-EQ", "Classic DJ mixer EQ"),
+    ("Kuhschwanz/Glocke wie an Club-Mixern: +6 dB bis −26 dB, sanftere Kurven", "Shelves and a bell like on club mixers: +6 dB to −26 dB, gentler curves"),
+    ("2 Bänder", "2 bands"),
+    ("Nur Bass und Höhen (+6 dB bis −26 dB), der Mitten-Regler hat keine Wirkung", "Bass and treble only (+6 dB to −26 dB), the mid knob does nothing"),
+    ("Gilt für alle Kanäle und wirkt sofort. Die Kill-Tasten (K) schalten in jedem Modell das Band ganz ab.", "Applies to all channels at once. The kill buttons (K) switch the band off completely in every model."),
 ];

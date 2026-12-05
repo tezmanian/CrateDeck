@@ -1,7 +1,7 @@
 //! MCP tool definitions and their execution on the GUI thread.
 
 use core_audio::color_fx::ChannelFx;
-use core_audio::dsp::{db_to_gain, gain_to_db, trim_gain_to_knob, trim_knob_to_gain};
+use core_audio::dsp::{db_to_gain, gain_to_db, trim_gain_to_knob, trim_knob_to_gain, EqModel};
 use core_audio::fx::FxKind;
 use core_audio::{Command, NUM_DECKS, NUM_FX_UNITS};
 use eframe::egui;
@@ -90,9 +90,10 @@ pub fn definitions() -> Vec<Value> {
                    "eq_mid_db": {"type": "number", "minimum": -60, "maximum": 6},
                    "eq_high_db": {"type": "number", "minimum": -60, "maximum": 6},
                    "filter": {"type": "number", "minimum": -1, "maximum": 1}}), &["deck"]),
-        tool("set_master", "Master einstellen", "Crossfader −1 (A) … 1 (B), Master-Lautstärke 0–1.25, Crossfader-Kurve 0 (weich) … 1 (scharf), Kopfhörer-Mix 0 (Cue) … 1 (Master), Kopfhörer-Lautstärke 0–1.25, channel_fx: Effekt der Kanalregler für alle Kanäle (filter, dub_echo, space, noise, gate_crush, pitch – der Regler selbst ist \"filter\" in set_channel: −1 … 0 aus … +1).",
+        tool("set_master", "Master einstellen", "Crossfader −1 (A) … 1 (B), Master-Lautstärke 0–1.25, Crossfader-Kurve 0 (weich) … 1 (scharf), Kopfhörer-Mix 0 (Cue) … 1 (Master), Kopfhörer-Lautstärke 0–1.25, eq_model: EQ aller Kanäle (isolator = voller Kill pro Band, classic = DJ-Mixer-EQ +6 … −26 dB, two_band = nur Bass/Höhen), channel_fx: Effekt der Kanalregler für alle Kanäle (filter, dub_echo, space, noise, gate_crush, pitch – der Regler selbst ist \"filter\" in set_channel: −1 … 0 aus … +1).",
             json!({"crossfader": {"type": "number", "minimum": -1, "maximum": 1},
                    "channel_fx": {"type": "string", "enum": channel_fx_ids},
+                   "eq_model": {"type": "string", "enum": ["isolator", "classic", "two_band"]},
                    "master_volume": {"type": "number", "minimum": 0, "maximum": 1.25},
                    "crossfader_curve": {"type": "number", "minimum": 0, "maximum": 1},
                    "headphone_mix": {"type": "number", "minimum": 0, "maximum": 1},
@@ -304,7 +305,8 @@ fn status(app: &CrateDeckApp) -> Value {
             "headphone_mix": r2(m.cue_mix.get() as f64),
             "headphone_volume": r2(m.cue_volume.get() as f64),
             "quantize": m.quantize.get(),
-            "channel_fx": ChannelFx::from_u32(m.channel_fx.get()).id()
+            "channel_fx": ChannelFx::from_u32(m.channel_fx.get()).id(),
+            "eq_model": EqModel::from_u32(m.eq_model.get()).id()
         },
         "effects": fx,
         "recording": app.engine.recorder().is_recording(),
@@ -705,13 +707,17 @@ pub fn execute(
             if let Some(v) = num(args, "headphone_volume") {
                 m.cue_volume.set(v.clamp(0.0, 1.25) as f32);
             }
+            if let Some(id) = args.get("eq_model").and_then(Value::as_str) {
+                let m = EqModel::from_id(id).ok_or(format!("Unbekanntes EQ-Modell: {id}"))?;
+                app.set_eq_model(m);
+            }
             if let Some(id) = args.get("channel_fx").and_then(Value::as_str) {
                 let k = ChannelFx::from_id(id).ok_or(format!("Unbekannter Kanal-FX: {id}"))?;
                 app.set_channel_fx(k);
             }
-            Ok(
-                json!({"ok": true, "channel_fx": ChannelFx::from_u32(sh.mixer.channel_fx.get()).id()}),
-            )
+            Ok(json!({"ok": true,
+                "channel_fx": ChannelFx::from_u32(sh.mixer.channel_fx.get()).id(),
+                "eq_model": EqModel::from_u32(sh.mixer.eq_model.get()).id()}))
         }
         "set_effect" => {
             let u = num(args, "unit").ok_or("unit fehlt")? as usize;

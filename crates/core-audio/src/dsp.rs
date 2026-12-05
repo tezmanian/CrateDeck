@@ -189,6 +189,53 @@ impl BiquadCoefs {
             1.0 - alpha,
         )
     }
+    /// RBJ low shelf (`db` gain below `fc`, slope 1).
+    pub fn low_shelf(fc: f32, db: f32, sr: f32) -> Self {
+        let a = 10f32.powf(db / 40.0);
+        let w = TAU * fc / sr;
+        let (s, c) = w.sin_cos();
+        let alpha = s / 2.0 * 2f32.sqrt();
+        let sa = 2.0 * a.sqrt() * alpha;
+        Self::from_raw(
+            a * ((a + 1.0) - (a - 1.0) * c + sa),
+            2.0 * a * ((a - 1.0) - (a + 1.0) * c),
+            a * ((a + 1.0) - (a - 1.0) * c - sa),
+            (a + 1.0) + (a - 1.0) * c + sa,
+            -2.0 * ((a - 1.0) + (a + 1.0) * c),
+            (a + 1.0) + (a - 1.0) * c - sa,
+        )
+    }
+    /// RBJ high shelf (`db` gain above `fc`, slope 1).
+    pub fn high_shelf(fc: f32, db: f32, sr: f32) -> Self {
+        let a = 10f32.powf(db / 40.0);
+        let w = TAU * fc / sr;
+        let (s, c) = w.sin_cos();
+        let alpha = s / 2.0 * 2f32.sqrt();
+        let sa = 2.0 * a.sqrt() * alpha;
+        Self::from_raw(
+            a * ((a + 1.0) + (a - 1.0) * c + sa),
+            -2.0 * a * ((a - 1.0) + (a + 1.0) * c),
+            a * ((a + 1.0) + (a - 1.0) * c - sa),
+            (a + 1.0) - (a - 1.0) * c + sa,
+            2.0 * ((a - 1.0) - (a + 1.0) * c),
+            (a + 1.0) - (a - 1.0) * c - sa,
+        )
+    }
+    /// RBJ peaking EQ (`db` at `fc`, quality `q`).
+    pub fn peaking(fc: f32, q: f32, db: f32, sr: f32) -> Self {
+        let a = 10f32.powf(db / 40.0);
+        let w = TAU * fc / sr;
+        let (s, c) = w.sin_cos();
+        let alpha = s / (2.0 * q);
+        Self::from_raw(
+            1.0 + alpha * a,
+            -2.0 * c,
+            1.0 - alpha * a,
+            1.0 + alpha / a,
+            -2.0 * c,
+            1.0 - alpha / a,
+        )
+    }
     /// RBJ all-pass.
     pub fn allpass(fc: f32, q: f32, sr: f32) -> Self {
         let w = TAU * fc / sr;
@@ -234,6 +281,163 @@ impl Biquad {
     pub fn reset(&mut self) {
         self.z1 = [0.0; 2];
         self.z2 = [0.0; 2];
+    }
+    /// New coefficients, keeping the state (for slowly changing filters).
+    pub fn set_coefs(&mut self, c: BiquadCoefs) {
+        self.c = c;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// EQ models
+// ---------------------------------------------------------------------------
+
+/// How the three EQ knobs of a channel sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EqModel {
+    /// Isolator: three bands split by Linkwitz-Riley crossovers, each down
+    /// to a full kill at the left stop (+6 dB at the right stop).
+    #[default]
+    Isolator = 0,
+    /// Classic DJ-mixer EQ: low shelf, mid peak, high shelf with gentle
+    /// curves, +6 dB … −26 dB.
+    Classic = 1,
+    /// Two bands (bass and treble shelves, the mid knob does nothing),
+    /// +6 dB … −26 dB.
+    TwoBand = 2,
+}
+
+impl EqModel {
+    /// All models in display order.
+    pub const ALL: [EqModel; 3] = [EqModel::Isolator, EqModel::Classic, EqModel::TwoBand];
+
+    /// Decode from the stored integer.
+    pub fn from_u32(v: u32) -> Self {
+        Self::ALL.get(v as usize).copied().unwrap_or_default()
+    }
+
+    /// Stable id (config, MCP).
+    pub fn id(self) -> &'static str {
+        match self {
+            EqModel::Isolator => "isolator",
+            EqModel::Classic => "classic",
+            EqModel::TwoBand => "two_band",
+        }
+    }
+
+    /// Parse an id.
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.id() == id)
+    }
+}
+
+/// Cut at the left stop of the shelving models (dB).
+pub const SHELF_MIN_DB: f32 = -26.0;
+/// Boost at the right stop (dB).
+pub const SHELF_MAX_DB: f32 = 6.0;
+
+/// Knob position 0..1 (0.5 = flat) → gain of a shelving model in dB.
+pub fn shelf_knob_to_db(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if v >= 0.5 {
+        (v - 0.5) / 0.5 * SHELF_MAX_DB
+    } else {
+        (0.5 - v) / 0.5 * SHELF_MIN_DB
+    }
+}
+
+/// Shelf/peak EQ of the classic and two-band models. Coefficients follow
+/// smoothed dB values (recomputed every 16 samples while they move); with
+/// every band at 0 dB and settled it is bypassed exactly.
+#[derive(Debug, Clone)]
+pub struct ShelfEq {
+    sr: f32,
+    /// Corner frequencies: low shelf, mid peak, high shelf.
+    freqs: [f32; 3],
+    /// Quality of the mid peak.
+    q: f32,
+    bands: [Biquad; 3],
+    cur_db: [f32; 3],
+    coef_db: [f32; 3],
+    /// Smoothing per 16-sample step.
+    k: f32,
+    counter: u32,
+}
+
+impl ShelfEq {
+    /// Classic club-mixer curves (low 80 Hz, mid 1 kHz, high 12 kHz).
+    pub fn classic(sr: f32) -> Self {
+        Self::new(sr, [80.0, 1_000.0, 12_000.0], 0.6)
+    }
+
+    /// Two-band curves (bass below 250 Hz, treble above 3 kHz).
+    pub fn two_band(sr: f32) -> Self {
+        Self::new(sr, [250.0, 1_000.0, 3_000.0], 0.6)
+    }
+
+    fn new(sr: f32, freqs: [f32; 3], q: f32) -> Self {
+        let mut s = Self {
+            sr,
+            freqs,
+            q,
+            bands: [Biquad::default(); 3],
+            cur_db: [0.0; 3],
+            coef_db: [f32::NAN; 3],
+            // ≈ 15 ms time constant at 16-sample steps.
+            k: 1.0 - (-16.0 / (0.015 * sr)).exp(),
+            counter: 0,
+        };
+        s.update();
+        s
+    }
+
+    fn update(&mut self) {
+        for i in 0..3 {
+            if (self.cur_db[i] - self.coef_db[i]).abs() > 1e-4 || self.coef_db[i].is_nan() {
+                let (f, db, sr) = (self.freqs[i], self.cur_db[i], self.sr);
+                let c = match i {
+                    0 => BiquadCoefs::low_shelf(f, db, sr),
+                    1 => BiquadCoefs::peaking(f, self.q, db, sr),
+                    _ => BiquadCoefs::high_shelf(f, db, sr),
+                };
+                self.bands[i].set_coefs(c);
+                self.coef_db[i] = db;
+            }
+        }
+    }
+
+    /// Flat and settled: nothing to do.
+    pub fn is_flat(&self) -> bool {
+        self.cur_db == [0.0; 3]
+    }
+
+    /// Process one frame towards the band gains `target_db`.
+    #[inline]
+    pub fn process(&mut self, frame: &mut [f32; 2], target_db: [f32; 3]) {
+        if self.counter == 0 {
+            for (c, t) in self.cur_db.iter_mut().zip(target_db) {
+                *c += (t - *c) * self.k;
+                if (*c - t).abs() < 0.005 {
+                    *c = t;
+                }
+            }
+            self.update();
+        }
+        self.counter = (self.counter + 1) % 16;
+        if self.is_flat() && target_db == [0.0; 3] {
+            // Keep the state quiet so a later start is clean.
+            for b in &mut self.bands {
+                b.reset();
+            }
+            return;
+        }
+        for (ch, s) in frame.iter_mut().enumerate() {
+            let mut x = *s;
+            for b in &mut self.bands {
+                x = b.process(ch, x);
+            }
+            *s = x;
+        }
     }
 }
 

@@ -353,6 +353,8 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         );
     }
     ui.add_space(6.0);
+    eq_model_settings(app, ui);
+    ui.add_space(6.0);
     ui.label(RichText::new(tr("AirPlay / Sonos")).strong());
     ui.label(
         RichText::new(if cfg!(target_os = "macos") {
@@ -539,6 +541,44 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 ui.end_row();
             }
         });
+}
+
+/// Mixer: EQ model of all channels (applies at once, without a click).
+fn eq_model_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+    use core_audio::dsp::EqModel;
+    ui.label(RichText::new(tr("Mixer: EQ-Modell")).strong());
+    let cur = EqModel::from_u32(app.engine.shared.mixer.eq_model.get());
+    for (m, name, hint) in [
+        (
+            EqModel::Isolator,
+            tr("Isolator"),
+            tr("Drei Bänder mit steilen Weichen, linker Anschlag = Band ganz weg (+6 dB rechts)"),
+        ),
+        (
+            EqModel::Classic,
+            tr("Klassischer DJ-Mixer-EQ"),
+            tr("Kuhschwanz/Glocke wie an Club-Mixern: +6 dB bis −26 dB, sanftere Kurven"),
+        ),
+        (
+            EqModel::TwoBand,
+            tr("2 Bänder"),
+            tr("Nur Bass und Höhen (+6 dB bis −26 dB), der Mitten-Regler hat keine Wirkung"),
+        ),
+    ] {
+        ui.horizontal(|ui| {
+            if ui.radio(cur == m, name).clicked() && cur != m {
+                app.set_eq_model(m);
+            }
+            ui.label(RichText::new(hint).size(11.0).color(theme::TEXT_DIM));
+        });
+    }
+    ui.label(
+        RichText::new(tr(
+            "Gilt für alle Kanäle und wirkt sofort. Die Kill-Tasten (K) schalten in jedem Modell das Band ganz ab.",
+        ))
+        .size(11.0)
+        .color(theme::TEXT_DIM),
+    );
 }
 
 /// Name of a jog step coding.

@@ -5,6 +5,7 @@ use crate::i18n::tr;
 use eframe::egui::{self, vec2, Align, Align2, FontId, Layout, RichText, Sense, Stroke};
 
 use core_audio::color_fx::ChannelFx;
+use core_audio::dsp::EqModel;
 use core_audio::dsp::{eq_gain_to_knob, eq_knob_to_gain, trim_gain_to_knob, trim_knob_to_gain};
 use core_audio::fx::FxKind;
 use core_audio::{NUM_DECKS, NUM_FX_UNITS};
@@ -31,7 +32,7 @@ pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             ui.set_min_size(ui.available_size());
             let full_h = ui.available_height();
             let w = ui.available_width();
-            let xfader_h = 54.0;
+            let xfader_h = 38.0;
             // Two decks: A | master | B. Four decks: C A | master | B D
             // (the usual order on four-channel DJ mixers).
             let four = app.cfg.decks() == 4;
@@ -98,7 +99,7 @@ fn channel_strip(
     let sh = app.engine.shared.clone();
     let p = &sh.decks[d];
     // Four channels: slightly smaller knobs so the strip fits the same height.
-    let knob_d = if show_xfader { KNOB - 4.0 } else { KNOB };
+    let knob_d = if show_xfader { KNOB - 4.0 } else { KNOB - 2.0 };
     let color = theme::deck_color(d);
     ui.allocate_ui_with_layout(vec2(w, h), Layout::top_down(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
@@ -143,15 +144,25 @@ fn channel_strip(
                     p.kill[band].toggle();
                 }
                 let mut v = eq_gain_to_knob(p.eq[band].get());
+                let model = EqModel::from_u32(sh.mixer.eq_model.get());
+                // Two bands: the mid knob does nothing (dimmed).
+                let idle = model == EqModel::TwoBand && band == 1;
                 let resp = widgets::knob(
                     ui,
                     &mut v,
                     0.5,
                     label,
                     true,
-                    if kill { theme::RED } else { color },
+                    if kill {
+                        theme::RED
+                    } else if idle {
+                        theme::TEXT_DIM
+                    } else {
+                        color
+                    },
                     knob_d,
-                );
+                )
+                .on_hover_text(eq_hint(model, band, v));
                 if resp.changed() {
                     p.eq[band].set(eq_knob_to_gain(v));
                 }
@@ -173,29 +184,33 @@ fn channel_strip(
         } else {
             theme::LOOP
         };
-        if widgets::knob(ui, &mut f, 0.5, txt, true, color, knob_d)
-            .on_hover_text(channel_fx_hint(cfx))
-            .changed()
-        {
-            p.filter.set(f * 2.0 - 1.0);
-        }
-        // PFL.
-        let pfl = p.pfl.get();
-        if widgets::dj_button(
-            ui,
-            "🎧",
-            vec2(40.0, 20.0),
-            ButtonStyle {
-                color: theme::CUE,
-                active: pfl,
-                text_size: 12.0,
-            },
-        )
-        .on_hover_text(tr("Vorhören (PFL)"))
-        .clicked()
-        {
-            p.pfl.toggle();
-        }
+        // PFL in the column of the kill buttons, next to the channel knob
+        // (keeps the strip short enough for the effect bar).
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let pfl = p.pfl.get();
+            if widgets::dj_button(
+                ui,
+                "🎧",
+                vec2(16.0, 16.0),
+                ButtonStyle {
+                    color: theme::CUE,
+                    active: pfl,
+                    text_size: 9.5,
+                },
+            )
+            .on_hover_text(tr("Vorhören (PFL)"))
+            .clicked()
+            {
+                p.pfl.toggle();
+            }
+            if widgets::knob(ui, &mut f, 0.5, txt, true, color, knob_d)
+                .on_hover_text(channel_fx_hint(cfx))
+                .changed()
+            {
+                p.filter.set(f * 2.0 - 1.0);
+            }
+        });
         if show_xfader {
             xfader_assign(ui, p, d);
         }
@@ -212,6 +227,24 @@ fn channel_strip(
             }
         });
     });
+}
+
+/// Tooltip of an EQ knob: its gain in the current model.
+fn eq_hint(model: EqModel, band: usize, knob: f32) -> String {
+    let db = match model {
+        EqModel::Isolator => {
+            let g = eq_knob_to_gain(knob);
+            if g <= 0.0 {
+                return tr("Band ganz aus (Isolator)").to_string();
+            }
+            core_audio::dsp::gain_to_db(g)
+        }
+        EqModel::TwoBand if band == 1 => {
+            return tr("2-Band-EQ: Mitten-Regler ohne Wirkung (Kill-Taste wirkt)").to_string()
+        }
+        _ => core_audio::dsp::shelf_knob_to_db(knob),
+    };
+    format!("{db:+.1} dB")
 }
 
 /// What the channel knob does with an effect.
@@ -283,7 +316,8 @@ fn master_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, h: f32) {
     if widgets::knob(ui, &mut mv, 0.64, "LEVEL", false, theme::TEXT, KNOB).changed() {
         m.master_volume.set(mv * 1.25);
     }
-    let meter_h = (h - 250.0).clamp(60.0, 220.0);
+    // The meter gives way to the channel effect bar below the strips.
+    let meter_h = (h - 276.0).clamp(60.0, 194.0);
     let (r, _) = ui.allocate_exact_size(vec2(30.0, meter_h), Sense::hover());
     widgets::meter(ui, r, &app.master_meter);
     ui.add_space(2.0);

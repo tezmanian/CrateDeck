@@ -6,7 +6,10 @@ use std::sync::Arc;
 use analysis::grid::BeatGrid;
 
 use crate::color_fx::{ChannelFx, ColorFx};
-use crate::dsp::{hermite, PitchShifter, Smoother, SweepFilter, ThreeBandEq};
+use crate::dsp::{
+    eq_gain_to_knob, hermite, shelf_knob_to_db, EqModel, PitchShifter, ShelfEq, Smoother,
+    SweepFilter, ThreeBandEq,
+};
 use crate::fx::{FxKind, FxState};
 use crate::params::{DeckParams, DeckStatus, FxParams};
 use crate::track::{StemBuffers, TrackBuffer};
@@ -104,6 +107,12 @@ pub struct Deck {
     /// Current tempo ratio.
     pub tempo: f64,
     eq: ThreeBandEq,
+    /// Shelving EQs of the classic and two-band models (bypassed when flat).
+    classic_eq: ShelfEq,
+    two_band_eq: ShelfEq,
+    /// EQ model chosen in the settings ([`EqModel`] as integer, set by the
+    /// engine every block).
+    pub eq_model: u32,
     /// One-knob channel effect (mixer "colour" effect).
     color: ColorFx,
     /// Channel effect chosen in the mixer ([`ChannelFx`] as integer, set
@@ -194,6 +203,9 @@ impl Deck {
             started: 0,
             tempo: 1.0,
             eq: ThreeBandEq::new(srf),
+            classic_eq: ShelfEq::classic(srf),
+            two_band_eq: ShelfEq::two_band(srf),
+            eq_model: 0,
             color: ColorFx::new(srf),
             channel_fx: 0,
             filter: SweepFilter::new(srf),
@@ -1114,23 +1126,31 @@ impl Deck {
             params.kill[1].get(),
             params.kill[2].get(),
         ];
-        let eq_targets = [
-            if kills[0] {
-                0.0
-            } else {
-                params.eq[0].get() * params.auto_eq[0].get()
-            },
-            if kills[1] {
-                0.0
-            } else {
-                params.eq[1].get() * params.auto_eq[1].get()
-            },
-            if kills[2] {
-                0.0
-            } else {
-                params.eq[2].get() * params.auto_eq[2].get()
-            },
-        ];
+        // Band gains of the knobs (Automix multiplies in).
+        let band: [f32; 3] = std::array::from_fn(|b| params.eq[b].get() * params.auto_eq[b].get());
+        // EQ model: the isolator works on the gains directly; the shelving
+        // models turn the knob positions into dB and leave the isolator to
+        // the kill switches (a kill is a real kill in every model).
+        let model = EqModel::from_u32(self.eq_model);
+        let kill_gain = |b: usize| if kills[b] { 0.0 } else { 1.0 };
+        let shelf_db = |b: usize| shelf_knob_to_db(eq_gain_to_knob(band[b]));
+        let (eq_targets, classic_db, two_db) = match model {
+            EqModel::Isolator => (
+                std::array::from_fn(|b| if kills[b] { 0.0 } else { band[b] }),
+                [0.0; 3],
+                [0.0; 3],
+            ),
+            EqModel::Classic => (
+                std::array::from_fn(kill_gain),
+                std::array::from_fn(shelf_db),
+                [0.0; 3],
+            ),
+            EqModel::TwoBand => (
+                std::array::from_fn(kill_gain),
+                [0.0; 3],
+                [shelf_db(0), 0.0, shelf_db(2)],
+            ),
+        };
         // Automix may add a high-pass on top of the user's filter.
         // The channel knob drives the chosen channel effect; with "Filter"
         // it is the sweep filter. Automix's high-pass always goes to the
@@ -1351,6 +1371,8 @@ impl Deck {
             let g = self.gain.next(gain_target);
             s[0] *= g;
             s[1] *= g;
+            self.classic_eq.process(&mut s, classic_db);
+            self.two_band_eq.process(&mut s, two_db);
             self.eq.process(&mut s, eq_targets);
             self.filter.process(&mut s, filter);
             *f = s;
@@ -2030,6 +2052,114 @@ mod tests {
             (48_000.0, 96_000.0, false)
         );
         assert!(d.slip_position().is_none());
+    }
+
+    #[test]
+    fn eq_models_have_their_curves_and_kills_are_real() {
+        use crate::dsp::eq_knob_to_gain;
+        /// Gain (dB) of the channel strip for a tone with these settings.
+        fn gain_db(model: EqModel, hz: f32, knobs: [f32; 3], kills: [bool; 3]) -> f32 {
+            let sr = 48_000;
+            let n = sr as usize * 2;
+            let s: Vec<f32> = (0..n * 2)
+                .map(|i| (std::f32::consts::TAU * hz * (i / 2) as f32 / sr as f32).sin() * 0.5)
+                .collect();
+            let mut d = Deck::new(sr);
+            d.load(
+                Arc::new(TrackBuffer::new(4, s, sr)),
+                Arc::new(analysis::grid::BeatGrid::constant(120.0, 0.0)),
+                0.0,
+                [None; HOT_CUES],
+                0.0,
+                true,
+            );
+            d.eq_model = model as u32;
+            let p = DeckParams::default();
+            for b in 0..3 {
+                p.eq[b].set(eq_knob_to_gain(knobs[b]));
+                p.kill[b].set(kills[b]);
+            }
+            let out = play_for(&mut d, &p, 72_000);
+            let tail = &out[48_000..];
+            let rms = (tail.iter().map(|v| v * v).sum::<f32>() / tail.len() as f32).sqrt();
+            20.0 * (rms / (0.5 / 2f32.sqrt())).max(1e-6).log10()
+        }
+        let flat = [0.5; 3];
+        let no = [false; 3];
+        for m in EqModel::ALL {
+            for hz in [50.0, 1_000.0, 10_000.0] {
+                let g = gain_db(m, hz, flat, no);
+                assert!(g.abs() < 0.3, "{m:?} flat at {hz} Hz: {g} dB");
+            }
+            // Kills are real kills in every model.
+            for (band, hz) in [(0usize, 50.0f32), (1, 800.0), (2, 12_000.0)] {
+                let mut k = no;
+                k[band] = true;
+                let g = gain_db(m, hz, flat, k);
+                assert!(g <= -30.0, "{m:?} kill {band} at {hz} Hz: {g} dB");
+            }
+        }
+        // Isolator: the left stop cuts the band completely.
+        assert!(gain_db(EqModel::Isolator, 50.0, [0.0, 0.5, 0.5], no) <= -30.0);
+        // Classic: −26 dB at the left stop, +6 at the right, gentle curves.
+        let c = |hz, k| gain_db(EqModel::Classic, hz, k, no);
+        let low = c(30.0, [0.0, 0.5, 0.5]);
+        assert!((-27.0..=-19.0).contains(&low), "classic low cut {low}");
+        let low_up = c(30.0, [1.0, 0.5, 0.5]);
+        assert!((4.5..=6.5).contains(&low_up), "classic low boost {low_up}");
+        let mids_kept = c(5_000.0, [0.0, 0.5, 0.5]);
+        assert!(mids_kept.abs() < 1.0, "low cut leaves 5 kHz ({mids_kept})");
+        let mid = c(1_000.0, [0.5, 0.0, 0.5]);
+        assert!((-27.0..=-22.0).contains(&mid), "classic mid cut {mid}");
+        let high = c(16_000.0, [0.5, 0.5, 0.0]);
+        assert!((-27.0..=-15.0).contains(&high), "classic high cut {high}");
+        // Two bands: bass and treble, the mid knob does nothing.
+        let t = |hz, k| gain_db(EqModel::TwoBand, hz, k, no);
+        let low = t(40.0, [0.0, 0.5, 0.5]);
+        assert!((-27.0..=-18.0).contains(&low), "two-band low cut {low}");
+        let mid = t(1_000.0, [0.5, 0.0, 0.5]);
+        assert!(mid.abs() < 1.0, "two-band ignores the mid knob ({mid})");
+        let high = t(12_000.0, [0.5, 0.5, 0.0]);
+        assert!((-27.0..=-18.0).contains(&high), "two-band high cut {high}");
+    }
+
+    #[test]
+    fn switching_the_eq_model_while_playing_does_not_click() {
+        use crate::dsp::eq_knob_to_gain;
+        let sr = 48_000;
+        let n = sr as usize * 3;
+        let s: Vec<f32> = (0..n * 2)
+            .map(|i| {
+                let t = (i / 2) as f32 / sr as f32;
+                (std::f32::consts::TAU * 100.0 * t).sin() * 0.4
+                    + (std::f32::consts::TAU * 3_000.0 * t).sin() * 0.1
+            })
+            .collect();
+        let mut d = Deck::new(sr);
+        d.load(
+            Arc::new(TrackBuffer::new(4, s, sr)),
+            Arc::new(analysis::grid::BeatGrid::constant(120.0, 0.0)),
+            0.0,
+            [None; HOT_CUES],
+            0.0,
+            true,
+        );
+        let p = DeckParams::default();
+        p.eq[0].set(eq_knob_to_gain(0.25));
+        p.eq[2].set(eq_knob_to_gain(0.8));
+        let mut out = play_for(&mut d, &p, 12_000);
+        for m in [
+            EqModel::Classic,
+            EqModel::TwoBand,
+            EqModel::Isolator,
+            EqModel::TwoBand,
+        ] {
+            d.eq_model = m as u32;
+            out.extend(play_for(&mut d, &p, 12_000));
+        }
+        // The signal itself steps by up to ≈ 0.044 per sample.
+        let step = max_step(&out[2_000..]);
+        assert!(step < 0.08, "jump of {step} when switching");
     }
 
     #[test]

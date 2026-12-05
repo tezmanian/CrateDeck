@@ -425,6 +425,9 @@ impl CrateDeckApp {
         sh.mixer.keylock_hq.set(self.cfg.keylock_hq);
         sh.mixer.xfader_curve.set(self.cfg.crossfader_curve);
         self.apply_mixer_settings_brake();
+        sh.mixer
+            .eq_model
+            .set(core_audio::dsp::EqModel::from_id(&self.cfg.eq_model).unwrap_or_default() as u32);
         sh.mixer.channel_fx.set(
             core_audio::color_fx::ChannelFx::from_id(&self.cfg.channel_fx).unwrap_or_default()
                 as u32,
@@ -432,6 +435,15 @@ impl CrateDeckApp {
         for deck in &sh.decks {
             deck.pitch_range.set(self.cfg.pitch_range);
             deck.keylock.set(self.cfg.keylock_default);
+        }
+    }
+
+    /// Choose the EQ model of all channels (saved; switches without a click).
+    pub fn set_eq_model(&mut self, m: core_audio::dsp::EqModel) {
+        self.engine.shared.mixer.eq_model.set(m as u32);
+        self.cfg.eq_model = m.id().to_string();
+        if !self.demo_mode {
+            self.cfg.save();
         }
     }
 

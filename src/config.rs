@@ -92,6 +92,8 @@ pub struct AppConfig {
     pub brake_in_beats: bool,
     /// Channel effect of the channel knobs (id, e.g. "filter", "dub_echo").
     pub channel_fx: String,
+    /// EQ model of all channels (id: "isolator", "classic", "two_band").
+    pub eq_model: String,
 }
 
 /// Brake lengths offered in the UI: (length, in beats).
@@ -168,6 +170,7 @@ impl Default for AppConfig {
             brake_len: 1.0,
             brake_in_beats: false,
             channel_fx: "filter".into(),
+            eq_model: "isolator".into(),
         }
     }
 }
