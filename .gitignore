@@ -11,6 +11,7 @@
 !/shots/vargrid.png
 !/shots/perform.png
 !/shots/library.png
+!/shots/broadcast.png
 
 # AI models are downloaded at runtime into the user data folder – never commit them
 *.onnx

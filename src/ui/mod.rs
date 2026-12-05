@@ -44,7 +44,6 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
                 .inner_margin(egui::Margin::symmetric(8, 4)),
         )
         .show(ctx, |ui| top_bar(app, ui, ctx));
-    sandbox_ui::banner(app, ctx);
 
     egui::TopBottomPanel::top("waves")
         .frame(
@@ -128,6 +127,7 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
     midi_ui::windows(app, ctx);
     broadcast_ui::password_dialog(app, ctx);
     sandbox_ui::dialog(app, ctx);
+    sandbox_ui::banner(app, ctx);
     browser::remove_dialog(app, ctx);
     sampler_extra::banks_window(app, ctx);
     sampler_extra::editor_window(app, ctx);
@@ -394,6 +394,7 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
             let master = &app.engine.master_view().deck_status[d];
             if master.track_id.get() == app.engine.shared.deck_status[d].track_id.get() {
                 st.slip = Some(master.position.get());
+                st.shadow_is_master = true;
             }
         }
         st.link_to = app

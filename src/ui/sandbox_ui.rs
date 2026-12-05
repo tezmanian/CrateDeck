@@ -33,22 +33,31 @@ pub fn button(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     }
 }
 
-/// The banner under the top bar while the sandbox is on.
+/// The banner over the top of the waveforms while the sandbox is on (an
+/// overlay, so nothing moves or gets cut off).
 pub fn banner(app: &mut CrateDeckApp, ctx: &egui::Context) {
     if !app.sandbox_on() {
         return;
     }
-    egui::TopBottomPanel::top("sandbox_banner")
-        .exact_height(22.0)
-        .frame(egui::Frame::new().fill(SANDBOX.gamma_multiply(0.85)))
+    egui::Area::new(egui::Id::new("sandbox_banner"))
+        .order(egui::Order::Foreground)
+        .interactable(false)
+        .anchor(egui::Align2::CENTER_TOP, [0.0, 36.0])
         .show(ctx, |ui| {
-            ui.centered_and_justified(|ui| {
-                ui.label(
-                    RichText::new(tr("SANDBOX – nur im Kopfhörer"))
-                        .strong()
-                        .color(theme::BG),
-                );
-            });
+            egui::Frame::new()
+                .fill(SANDBOX)
+                .corner_radius(4)
+                .inner_margin(egui::Margin::symmetric(24, 3))
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(tr("SANDBOX – nur im Kopfhörer"))
+                                .strong()
+                                .color(theme::BG),
+                        )
+                        .extend(),
+                    );
+                });
         });
 }
 

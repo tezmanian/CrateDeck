@@ -8,6 +8,18 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Live broadcast:** ON AIR sends the master to Icecast 2 (Ogg Opus or MP3,
+  PUT with SOURCE fallback, optional TLS) or Shoutcast v1 (MP3). Server
+  profiles in *Settings → Broadcast*, passwords only in the system keyring,
+  connection test, reconnect after 1/2/5/10/30 s, titles of the track that is
+  really heard (chained Ogg streams, admin interface for MP3), record while
+  broadcasting, MCP `start_broadcast`/`stop_broadcast` (profiles read-only,
+  no passwords). See `docs/broadcast.md`.
+- **Sandbox:** try anything in the headphones while the audience hears the mix
+  unchanged; button, `Ctrl+B`, MIDI target `sandbox`, banner and frame, a
+  MASTER shadow line, cue and grid changes kept or discarded on leaving.
+- **Master tap:** one copy of the master for recording and broadcast (and
+  later AirPlay), each with its own queue; recording works as before.
 - **Controllers plug and play:** ports are watched in the background; a
   device is recognised by name patterns in its mapping (own mappings first,
   then bundled ones in `mappings/`, else MIDI learn), LEDs are set on

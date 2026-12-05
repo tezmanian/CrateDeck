@@ -2200,6 +2200,12 @@ impl CrateDeckApp {
             self.browser.selection.click(&v, v[1], false, false);
             self.browser.selection.click(&v, v[4], true, false);
         }
+        // CRATEDECK_SHOT_LIVE=1: on air to a local receiver, sandbox on.
+        if std::env::var("CRATEDECK_SHOT_LIVE").is_ok() {
+            self.start_demo_broadcast();
+            self.cfg.audio.cue_split = true;
+            self.toggle_sandbox();
+        }
         if std::env::var("CRATEDECK_SHOT_PERFORM").is_ok() {
             self.set_channel_fx(core_audio::color_fx::ChannelFx::DubEcho);
             self.engine.shared.decks[1].filter.set(0.45);

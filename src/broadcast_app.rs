@@ -125,6 +125,36 @@ impl CrateDeckApp {
         true
     }
 
+    /// For screenshots: a receiver on this machine that accepts and drops
+    /// the stream, so ON AIR is real without any server.
+    pub fn start_demo_broadcast(&mut self) {
+        use std::io::{Read, Write};
+        let Ok(l) = std::net::TcpListener::bind("127.0.0.1:0") else {
+            return;
+        };
+        let port = l.local_addr().map(|a| a.port()).unwrap_or(0);
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = l.accept() {
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf);
+                let _ = s.write_all(b"HTTP/1.1 100 Continue\r\n\r\n");
+                while matches!(s.read(&mut buf), Ok(n) if n > 0) {}
+            }
+        });
+        let p = crate::broadcast::profiles::Profile {
+            name: "Demo".into(),
+            host: "127.0.0.1".into(),
+            port,
+            ..Default::default()
+        };
+        self.broadcast
+            .passwords
+            .insert(p.name.clone(), "demo".into());
+        self.cfg.broadcast.profiles = vec![p];
+        self.cfg.broadcast.selected = 0;
+        self.start_broadcast();
+    }
+
     /// Stop broadcasting.
     pub fn stop_broadcast(&mut self) {
         let Some(b) = self.broadcast.running.take() else {

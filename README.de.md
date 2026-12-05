@@ -285,6 +285,24 @@ Format), Playlist-Ordner mit einer Smart Playlist und die Vorschläge.*
   `vocals:intro` (Intro ohne Gesang), `vocals:none` (instrumental) oder
   `vocals:yes`; Tracks ohne Stems passen nie.
 
+### Live senden und Sandbox
+
+![Auf Sendung, Sandbox an](shots/broadcast.png)
+
+* **ON AIR** (neben REC) sendet den Master an Icecast 2 (Ogg Opus oder MP3,
+  optional TLS) oder Shoutcast v1 (MP3), mit dem Titel des wirklich hörbaren
+  Tracks, und verbindet sich nach Netzabbrüchen neu. Server legst du unter
+  *Einstellungen → Senden* an; Passwörter liegen nur im Schlüsselbund des
+  Systems. Details (Englisch): [docs/broadcast.md](docs/broadcast.md).
+* **SANDBOX** (Taste, `Strg+B`, MIDI-Ziel `sandbox`): Das Publikum hört den
+  Mix unverändert weiter, während du im Kopfhörer frei probierst – springen,
+  loopen, Effekte, sogar einen anderen Track laden. CUE/MST mischt Sandbox
+  und echten Master, die Linie MASTER zeigt, wo das Publikum ist. Beim
+  Verlassen ist alles wie vorher; Cue- und Grid-Änderungen kannst du behalten
+  oder verwerfen. Braucht einen Kopfhörer-Ausgang; kostet während der Sandbox
+  etwa die doppelte Rechenleistung. Automix beginnt solange keinen neuen
+  Übergang.
+
 ### Controller
 
 Controller einstecken – CrateDeck sucht ein Mapping über den Portnamen

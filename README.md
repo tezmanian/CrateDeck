@@ -281,6 +281,23 @@ format), playlist folders with a smart playlist and the suggestions panel.*
   `vocals:intro` (intro without vocals), `vocals:none` (instrumental) or
   `vocals:yes`; tracks without stems never match.
 
+### Live broadcast and sandbox
+
+![On air with the sandbox on](shots/broadcast.png)
+
+* **ON AIR** (next to REC) sends the master to Icecast 2 (Ogg Opus or MP3,
+  optionally TLS) or Shoutcast v1 (MP3), with the title of the track that is
+  really heard, reconnecting after network breaks. Servers are set up in
+  *Settings → Broadcast*; passwords stay in the system keyring. Details:
+  [docs/broadcast.md](docs/broadcast.md).
+* **SANDBOX** (button, `Ctrl+B`, MIDI target `sandbox`): the audience keeps
+  hearing the mix unchanged while you try things out in the headphones – jump,
+  loop, effects, even load another track. CUE/MST blends sandbox and real
+  master, a MASTER line shows where the audience is. Leaving it, everything is
+  as if nothing had happened; cue and grid changes can be kept or discarded.
+  Needs a headphone output; computing costs about double while on. Automix
+  starts no new transition while it is on.
+
 ### Controllers
 
 Plug a controller in and CrateDeck looks for a mapping by its port name

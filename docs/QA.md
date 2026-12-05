@@ -303,6 +303,40 @@ Unter Windows, macOS und Linux jeweils:
 - [ ] **REC (Strg+R), 1 Minute mixen, stoppen:** Die WAV/FLAC-Datei spielt
   ohne Lücken und enthält Decks und Sampler.
 
+## 11a. Live senden (Icecast / Shoutcast)
+
+Testserver unter Linux (Paket `icecast2` oder ein Docker-Image), siehe
+[broadcast.md](broadcast.md#setting-up-a-test-server). Mountpoint `/live`.
+
+- [ ] **Profil anlegen** (Ogg Opus 128 kbit/s), „Verbindung testen“ → „Verbindung klappt“.
+- [ ] **ON AIR:** Status „auf Sendung“, in VLC die Stream-Adresse hören – ohne
+  Aussetzer, Pegel wie der Master.
+- [ ] **Titel:** zwei Tracks mischen – der Titel wechselt erst, wenn der neue 10 s führt;
+  kurzes Vorhören ändert nichts. Automix: Titel wechselt mit dem Übergang.
+- [ ] **MP3** (Icecast) und **Shoutcast v1** (Port + 1): hören, Titelanzeige prüfen.
+- [ ] **TLS:** Icecast hinter HTTPS mit gültigem Zertifikat.
+- [ ] **Netzabbruch:** WLAN 10 s aus – Anzeige „Verbindung getrennt – neuer Versuch in …“,
+  Wiedergabe und Aufnahme laufen weiter, danach wieder auf Sendung.
+- [ ] **Falsches Passwort / belegter Mountpoint:** verständliche Meldung.
+- [ ] **Passwort** liegt im Schlüsselbund, nicht in `config.toml`; ohne Schlüsselbund wird gefragt.
+- [ ] **Aufnehmen und Senden gleichzeitig**, „Beim Senden auch aufnehmen“.
+- [ ] **Dauerlauf:** eine Stunde Automix auf Sendung (Opus an Icecast, MP3 an Shoutcast),
+  keine Abbrüche, Titel wechseln richtig.
+
+## 11b. Sandbox
+
+- [ ] **Mit Kopfhörer:** SANDBOX an – auf dem Master ändert sich nichts, auch bei
+  Springen, Loops, Fader, EQ, FX und Laden eines anderen Tracks; Kopfhörer folgt.
+- [ ] CUE/MST mischt Sandbox und echten Master; Ein-/Ausschalten ohne Klick.
+- [ ] **Verlassen:** Regler und Decks zeigen wieder den echten Zustand, Tracks im Takt am
+  richtigen Platz; MIDI-Fader wirken erst, wenn sie den Wert erreichen (Soft Takeover).
+- [ ] Hot Cue in der Sandbox setzen, verlassen: Abfrage; „Behalten“ bzw. „Verwerfen“.
+- [ ] Aufnahme und Sendung enthalten nur den echten Master.
+- [ ] **Rechenzeit:** `cargo test --release -p core-audio --lib sandbox_cost -- --ignored --nocapture`
+  (Entwicklungsrechner, 4 Decks mit HQ-Keylock: 4,9 % eines Kerns ohne, 9,7 % mit
+  Sandbox). Auf schwachen Rechnern mit 4 Decks und Stems prüfen, dass keine
+  Dropouts entstehen.
+
 ## 12. Sprachen
 
 - [ ] **Ansicht → Sprache → English:** Alle Menüs, Tooltips und Meldungen sind

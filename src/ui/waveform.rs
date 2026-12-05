@@ -43,6 +43,8 @@ pub struct WaveState {
     pub scratch: bool,
     /// Slip: where the track would be without the scratch/loop/reverse (s).
     pub slip: Option<f64>,
+    /// The shadow is the master during the sandbox (not slip).
+    pub shadow_is_master: bool,
     /// Deck a Mix Point Link from this deck would start (menu entry).
     pub link_to: Option<usize>,
     /// Phrases (start, end, colour 0xRRGGBB) shown as bands in the overview.
@@ -83,6 +85,7 @@ impl WaveState {
             show_grid: true,
             scratch: false,
             slip: Some(st.slip_position.get()).filter(|p| *p >= 0.0),
+            shadow_is_master: false,
             link_to: None,
             phrases: Vec::new(),
             vocals: Vec::new(),
@@ -467,20 +470,26 @@ pub fn detail(
             );
         }
     }
-    // Slip shadow: a thin line where the track would be now.
+    // Slip shadow: a thin line where the track would be now (in the
+    // sandbox: where the master is).
     if let Some(sp) = st.slip {
         let x = axis.x(sp);
         if x >= rect.left() && x <= rect.right() {
+            let (label, col) = if st.shadow_is_master {
+                ("MASTER", super::sandbox_ui::SANDBOX)
+            } else {
+                ("SLIP", theme::CUE)
+            };
             painter.line_segment(
                 [pos2(x, rect.top()), pos2(x, rect.bottom())],
-                Stroke::new(1.0_f32, theme::CUE),
+                Stroke::new(1.0_f32, col),
             );
             painter.text(
                 pos2(x + 3.0, rect.top() + 2.0),
                 Align2::LEFT_TOP,
-                "SLIP",
+                label,
                 FontId::proportional(9.0),
-                theme::CUE,
+                col,
             );
         }
     }
