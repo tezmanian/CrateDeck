@@ -8,6 +8,19 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Library backups:** once a day at start a consistent copy of the library
+  goes to `backups/library-<date>.sqlite` (the last 5 are kept). *Settings →
+  Library → Restore a backup …* lists them with date and number of tracks
+  and restores one after a confirmation – the current state is saved first.
+- **Full backup as ZIP:** *File → Back up CrateDeck …* (library, `config.toml`,
+  MIDI mappings, sampler banks – no music, no stems, with a `manifest.json`)
+  and *File → Restore a backup …* (confirmation, the current state is backed
+  up first; entry names and sizes are checked like for sampler ZIPs).
+- **Library export:** *File → Export library …* as JSON (every track field,
+  cues, grid markers, mix points, playlists and crates in order, history;
+  versioned format described in `docs/export-format.md`) or CSV (track
+  columns), for the whole library or the current view. Paths are written
+  absolute and relative to the music folder.
 - **Flexible beatgrid (tempo changes inside a track):**
   - **Markers:** a grid can consist of several markers with a constant
     tempo between them. It is continuous at every marker. A grid with one
@@ -90,6 +103,25 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The library is stored in SQLite** (`library.sqlite`) instead of redb:
+  real tables for tracks, hot cues, grid markers, lists with their entries,
+  history, folders and settings, foreign keys with cascades, WAL mode, a
+  numbered schema migration list in `PRAGMA user_version` (a database of a
+  newer version is only read, never changed). Changes are written by a
+  background writer – single changes at once in short transactions (under
+  1 ms), bulk changes together. Loading 50 000 tracks takes about 0.15 s.
+- **Takeover of the old library:** at the first start an existing
+  `library.redb` is copied into SQLite in one transaction and the counts of
+  tracks, lists, entries, cues, markers and history are compared before it is
+  committed (50 000 tracks: about 0.5 s; a progress window appears after one
+  second). The old file stays as `library.redb.bak`. Entries that cannot be
+  read are kept in the table `unreadable` instead of being dropped. If the
+  takeover fails nothing is changed: CrateDeck keeps working with the old
+  file, shows a notice with the log path and tries again at the next start.
+  The redb code is only kept for this takeover and will be removed two
+  releases after 0.6.
+- **Minimum Rust version 1.89** (needed by `rusqlite` 0.43, whose bundled
+  SQLite 3.54 fixes RUSTSEC-2026-0459).
 - **Mixer:** the PFL button sits next to the channel knob, and the channel
   knob is labelled after the chosen channel effect.
 - **Keyboard:** a momentary key now releases exactly the action it pressed

@@ -45,6 +45,24 @@ ohne Tags, eine 0-Byte-Datei und eine absichtlich beschädigte Datei.
   werden übernommen.
 - [ ] **Neue Datei in einen beobachteten Ordner kopieren:** Sie erscheint
   automatisch.
+- [ ] **Übernahme einer echten alten Bibliothek:** Datenordner einer 0.5-Installation
+  (mit `library.redb`) verwenden. Beim ersten Start erscheint ab einer Sekunde ein
+  Fortschrittsfenster, danach meldet die Statuszeile Tracks, Listen und Verlauf.
+  Tracks, Hot Cues, Grid-Marker, Mix-Punkte, Playlists (Reihenfolge, Mehrfacheinträge),
+  Crates und Verlauf sind vollständig da; `library.sqlite` existiert, `library.redb.bak`
+  liegt daneben.
+- [ ] **`library.sqlite` mit DB Browser for SQLite öffnen** (CrateDeck beendet):
+  Tabellen `tracks`, `hot_cues`, `grid_markers`, `lists`, `list_items`, `history`
+  sind lesbar.
+- [ ] **Sicherung:** Nach dem Start liegt `backups/library-<Datum>.sqlite` im
+  Datenordner. Einstellungen → Bibliothek → „Sicherung wiederherstellen …“ zeigt sie
+  mit Anzahl Tracks; Wiederherstellen fragt nach und legt vorher eine Sicherung an.
+- [ ] **Datei → CrateDeck sichern …, dann Sicherung einspielen …** (am besten auf
+  einem zweiten Rechner): Bibliothek, Einstellungen, MIDI-Mapping und Sampler-Banken
+  sind wieder da.
+- [ ] **Datei → Bibliothek exportieren …** als JSON und als CSV, einmal ganz, einmal
+  nur eine Playlist: Die CSV öffnet sich mit Umlauten korrekt in einer
+  Tabellenkalkulation.
 
 ## 3. Decks, Sync und Grid
 

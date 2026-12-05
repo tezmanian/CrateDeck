@@ -262,6 +262,8 @@ pub struct CrateDeckApp {
     pub crash_notice: Option<crate::crash::CrashNotice>,
     /// Running Mix Point Link.
     pub mix_link: Option<crate::mix_link::MixLink>,
+    /// Library opening, backups, export.
+    pub lib_io: crate::library_io::LibraryIo,
 }
 
 impl CrateDeckApp {
@@ -284,10 +286,20 @@ impl CrateDeckApp {
         let (tx, rx) = workers::channel();
         let stem_batch = workers::StemBatch::new(tx.clone(), cc.egui_ctx.clone());
         let mut status = None;
+        let lib_path = crate::library_io::library_path();
+        let mut opening = None;
         let library = if demo_mode {
             Library::in_memory()
+        } else if Library::needs_takeover(&lib_path) {
+            // First start after the switch to SQLite: take the old library
+            // over in the background, with a progress window if it takes long.
+            opening = Some(crate::library_io::LibraryOpening::start(
+                lib_path,
+                cc.egui_ctx.clone(),
+            ));
+            Library::in_memory()
         } else {
-            match Library::open(&config::data_dir().join("library.redb")) {
+            match Library::open(&lib_path) {
                 Ok(mut l) => {
                     crate::migrate::fix_library(&mut l);
                     l
@@ -370,6 +382,11 @@ impl CrateDeckApp {
             model_downloads: Default::default(),
             automix: Default::default(),
             mix_link: None,
+            lib_io: crate::library_io::LibraryIo {
+                opening,
+                export_json: true,
+                ..Default::default()
+            },
             audio_lost_reported: false,
             crash_notice: if demo_mode {
                 None
@@ -380,6 +397,9 @@ impl CrateDeckApp {
         app.apply_mixer_settings();
         app.automix_apply_settings();
         app.automix.queue = app.library.setting("automix_queue").unwrap_or_default();
+        if !demo_mode && app.lib_io.opening.is_none() {
+            app.after_library_open();
+        }
         app.rebuild_keymap();
         if let Some(e) = app.engine.last_error.clone() {
             app.set_status(
@@ -2091,6 +2111,7 @@ impl eframe::App for CrateDeckApp {
         self.sample_rec_poll();
         self.automix_tick(ctx);
         self.mix_link_tick();
+        self.library_io_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.update_midi_leds();
         self.update_display_positions(dt);

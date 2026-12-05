@@ -30,6 +30,7 @@ mod demo;
 mod grid_edit;
 mod i18n_en;
 mod key_shift;
+mod library_io;
 mod mcp;
 mod mcp_tools;
 mod migrate;

@@ -840,14 +840,64 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.separator();
     ui.label(RichText::new(tr("Ansicht")).strong());
     super::wave_style::style_picker(ui, &mut app.cfg.waveform_style);
+    library_storage(app, ui);
+}
+
+/// Where the library is, its backups and "restore a backup".
+fn library_storage(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+    ui.separator();
+    ui.label(RichText::new(tr("Bibliothek und Sicherungen")).strong());
+    let db = app
+        .library
+        .storage_path()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| tr("(nicht auf der Festplatte)").to_string());
     ui.label(
         RichText::new(tf!(
-            "Datenbank: {}",
-            "Database: {}",
-            config::data_dir().join("library.redb").display()
+            "Datenbank (SQLite): {db} – {} Tracks",
+            "Database (SQLite): {db} – {} tracks",
+            app.library.len()
         ))
         .color(theme::TEXT_DIM),
     );
+    ui.label(
+        RichText::new(tf!(
+            "Täglich beim Start eine Sicherung nach {} (die letzten 5 bleiben).",
+            "Once a day at start a backup to {} (the last 5 are kept).",
+            crate::library_io::backups_dir().display()
+        ))
+        .size(11.0)
+        .color(theme::TEXT_DIM),
+    );
+    ui.collapsing(tr("Sicherung wiederherstellen …"), |ui| {
+        let list = library::backup::list_backups(&crate::library_io::backups_dir());
+        if list.is_empty() {
+            ui.label(RichText::new(tr("Noch keine Sicherungen")).color(theme::TEXT_DIM));
+        }
+        for b in list {
+            ui.horizontal(|ui| {
+                let tracks = b
+                    .tracks
+                    .map(|n| tf!("{n} Tracks", "{n} tracks"))
+                    .unwrap_or_else(|| tr("nicht lesbar").to_string());
+                let what = if b.before_restore {
+                    tr("vor Wiederherstellung")
+                } else {
+                    tr("täglich")
+                };
+                ui.label(format!("{}  ·  {tracks}  ·  {what}", b.label));
+                if ui
+                    .add_enabled(
+                        b.tracks.is_some(),
+                        egui::Button::new(tr("Wiederherstellen …")),
+                    )
+                    .clicked()
+                {
+                    app.lib_io.confirm_restore = Some(b.path.clone());
+                }
+            });
+        }
+    });
 }
 
 fn record_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {

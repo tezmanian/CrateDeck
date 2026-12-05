@@ -9,6 +9,8 @@ repository.workspace = true
 
 [dependencies]
 redb.workspace = true
+rusqlite.workspace = true
+tracing.workspace = true
 lofty.workspace = true
 walkdir.workspace = true
 serde.workspace = true

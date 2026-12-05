@@ -91,7 +91,7 @@ Manual test run before a release: [docs/QA.md](docs/QA.md).
 
 ## Building
 
-Requirement: **Rust stable ≥ 1.88** (`rustup`, <https://rustup.rs>).
+Requirement: **Rust stable ≥ 1.89** (`rustup`, <https://rustup.rs>).
 
 ```sh
 cargo build --release        # build the program
@@ -420,15 +420,30 @@ memory (replaced track buffers go back to the GUI thread through a second ring b
 |-----------|-----------|-------|
 | Decoder thread fills a ring buffer | Loader thread decodes the whole track into RAM (`Arc<TrackBuffer>`) | Instant jumps for hot cues, loops, beat jumps and sync without reload latency; the callback only reads memory. The big DJ programs work this way too. |
 | `signalsmith-stretch` | Signalsmith Stretch (MIT) through a small own binding in `crates/stretch` (cc, without bindgen/LLVM), latency compensated by reading ahead; own pitch shifter as a light fallback (setting “High-quality keylock”) | The ready-made crate needs libclang for bindgen; the own binding builds with any C++ compiler. |
-| `rusqlite` (SQLite) | `redb` (embedded, transactional pure-Rust database) + in-memory index | Builds without a C compiler on every platform; search/sorting run in memory anyway (50,000 tracks in milliseconds, test `large_collection_search_is_fast`). |
+| `rusqlite` (SQLite) | `rusqlite` with bundled SQLite (since 0.6; before: `redb`) + in-memory index, background writer | Plain tables that standard tools can read, schema migrations via `user_version`, consistent backups with `VACUUM INTO`. Search and sorting still run in memory (50,000 tracks load in about 0.15 s). Old `redb` libraries are taken over once at start. |
 | `aubio` | own analysis | No C dependency, tested with synthetic signals. |
 
 More details are in the doc comments of the modules (`cargo doc --open`).
 
 ## Files
 
-* Library: `<data>/CrateDeck/library.redb`, log: `<data>/CrateDeck/cratedeck.log`
+* Library: `<data>/CrateDeck/library.sqlite` (SQLite, readable with e.g. DB Browser for
+  SQLite – read only while CrateDeck runs), log: `<data>/CrateDeck/cratedeck.log`
   (audio dropouts are logged there as `WARN`)
+* Library backups: `<data>/CrateDeck/backups/` – one per day at start, the last 5 are
+  kept; restore under *Settings → Library → Restore a backup …* (the current state is
+  backed up first)
+* Old library: an older `library.redb` is taken over into SQLite once at start (all
+  counts are compared); it stays as `library.redb.bak`. Entries that could not be read
+  are kept in the table `unreadable`. If the takeover fails, CrateDeck keeps working
+  with the old file, shows a notice and tries again at the next start.
+* **Full backup:** *File → Back up CrateDeck …* writes a ZIP with the library, settings,
+  MIDI mappings and sampler banks (no music, no stems); *File → Restore a backup …*
+  brings it back (after a confirmation, with a backup of the current state).
+* **Export:** *File → Export library …* writes JSON (every track field, cues, grid
+  markers, mix points, playlists, crates, history) or CSV (track columns), for the
+  whole library or the current view. Paths are absolute and relative to the music
+  folder, so a move to another computer works. Format: [docs/export-format.md](docs/export-format.md).
 * Settings: `<config>/CrateDeck/config.toml` (including `language`)
 * Recordings: `<music>/CrateDeck Aufnahmen/`
 

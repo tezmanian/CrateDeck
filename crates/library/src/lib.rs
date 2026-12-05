@@ -4,33 +4,42 @@
 //! search, sorting, playlists, crates and play history.
 //!
 //! ## Storage
-//! The collection is persisted in an embedded, transactional key-value
-//! database ([`redb`], pure Rust, crash-safe). Tracks, lists and history are
-//! stored as JSON documents keyed by id. **Why not SQLite (`rusqlite`)?**
-//! `rusqlite` needs a C compiler for its bundled SQLite; `redb` builds with
-//! nothing but `cargo` on every platform, which keeps the build simple. All
-//! queries CrateDeck needs (search, sort, filters) run on an in-memory index
-//! anyway, which is what makes searching 50 000+ tracks instant.
+//! The collection is stored in SQLite (`library.sqlite`, see [`sqlite`] for
+//! the schema): real tables for tracks, hot cues, grid markers, lists, list
+//! entries, history, folders and settings, readable with standard tools.
+//! At start everything is loaded into memory; all queries (search, sort,
+//! filters) run on that in-memory index, which keeps searching 50 000+
+//! tracks instant. Changes go to a background writer ([`writer`]) so the GUI
+//! thread never waits for the disk.
 //!
-//! The in-memory index holds every [`Track`] plus a lower-cased search
-//! string; filtering 50 000 tracks takes a few milliseconds.
+//! Libraries of older versions (`library.redb`) are taken over once at
+//! start ([`legacy::migrate`]); the old file stays as `library.redb.bak`.
 
+pub mod backup;
+pub mod export;
 pub mod external;
+pub mod legacy;
 pub mod model;
 pub mod scan;
+pub mod sqlite;
+pub mod store;
+mod writer;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
-use redb::{Database, ReadableTable, TableDefinition};
 use serde::{de::DeserializeOwned, Serialize};
 
 pub use model::*;
 
-const TRACKS: TableDefinition<u64, &[u8]> = TableDefinition::new("tracks");
-const LISTS: TableDefinition<u64, &[u8]> = TableDefinition::new("lists");
-const HISTORY: TableDefinition<u64, u64> = TableDefinition::new("history");
-const META: TableDefinition<&str, &[u8]> = TableDefinition::new("meta");
+use store::{Loaded, Store, WriteOp};
+
+// The tests write old redb files directly.
+#[cfg(test)]
+use legacy::TRACKS;
+#[cfg(test)]
+use redb::Database;
 
 /// Library errors.
 #[derive(Debug, thiserror::Error)]
@@ -41,23 +50,6 @@ pub enum LibraryError {
     /// Serialisation error.
     #[error("Datenformat: {0}")]
     Serde(#[from] serde_json::Error),
-}
-
-/// Start a write transaction without a synchronous fsync.
-///
-/// Library writes happen on the GUI thread (analysis results, cues, play
-/// history). An fsync per commit can block for tens of milliseconds and made
-/// the scrolling waveforms hitch now and then. `Eventual` hands the data to
-/// the OS immediately (safe if the app crashes) and lets it reach the disk
-/// shortly after; the database stays consistent in any case.
-fn begin(db: &Database) -> Result<redb::WriteTransaction> {
-    let mut w = db.begin_write().map_err(db_err)?;
-    w.set_durability(redb::Durability::Eventual);
-    Ok(w)
-}
-
-fn db_err<E: std::fmt::Display>(e: E) -> LibraryError {
-    LibraryError::Db(e.to_string())
 }
 
 /// Result type of this crate.
@@ -74,86 +66,141 @@ pub enum Source {
     History,
 }
 
+/// Something about the storage the user should know.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StorageNotice {
+    /// The old library could not be taken over; CrateDeck works with the
+    /// old file and tries again at the next start.
+    TakeoverFailed(String),
+    /// The database was written by a newer CrateDeck (schema version): it is
+    /// only read, changes are not saved.
+    NewerSchema(i64),
+}
+
 /// The music library.
 pub struct Library {
-    db: Option<Database>,
+    writer: Option<writer::Writer>,
+    /// SQLite file of the library (`None`: in memory or old redb file).
+    path: Option<PathBuf>,
     tracks: Vec<Track>,
     index: HashMap<TrackId, usize>,
     by_path: HashMap<PathBuf, TrackId>,
     lists: Vec<TrackList>,
     history: Vec<HistoryEntry>,
+    settings: Mutex<HashMap<String, String>>,
     next_id: u64,
     /// Folders imported by the user (watched for new files).
     pub folders: Vec<PathBuf>,
     revision: u64,
     /// Transition length (beats) used for the stored automatic mix points.
     pub mix_beats: u32,
+    notice: Option<StorageNotice>,
+    migration: Option<legacy::MigrationReport>,
 }
 
 impl Library {
     /// An empty, purely in-memory library (tests, demo, fallback).
     pub fn in_memory() -> Self {
         Self {
-            db: None,
+            writer: None,
+            path: None,
             tracks: Vec::new(),
             index: HashMap::new(),
             by_path: HashMap::new(),
             lists: Vec::new(),
             history: Vec::new(),
+            settings: Mutex::new(HashMap::new()),
             next_id: 1,
             folders: Vec::new(),
             revision: 0,
             mix_beats: DEFAULT_MIX_BEATS,
+            notice: None,
+            migration: None,
         }
     }
 
-    /// Open (or create) the library database at `path`.
+    /// The SQLite file of a library location (`library.redb` and
+    /// `library.sqlite` both name the same library).
+    pub fn sqlite_path(path: &Path) -> PathBuf {
+        path.with_extension("sqlite")
+    }
+
+    /// Will opening `path` take an old redb library over first?
+    pub fn needs_takeover(path: &Path) -> bool {
+        !Self::sqlite_path(path).exists() && path.with_extension("redb").exists()
+    }
+
+    /// Open (or create) the library. `path` names the location
+    /// (`…/library.sqlite`; `…/library.redb` works the same). An old redb
+    /// library there is taken over first.
     pub fn open(path: &Path) -> Result<Self> {
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        Self::open_with_progress(path, &|_| {})
+    }
+
+    /// [`Library::open`] with a progress callback (0..1) for the takeover.
+    pub fn open_with_progress(path: &Path, progress: &dyn Fn(f32)) -> Result<Self> {
+        let sqlite = Self::sqlite_path(path);
+        let redb = path.with_extension("redb");
+        if !sqlite.exists() && redb.exists() {
+            match legacy::migrate(&redb, &sqlite, progress) {
+                Ok(report) => {
+                    tracing::info!(
+                        "Bibliothek nach SQLite übernommen: {:?}, {} unlesbare Einträge aufgehoben, {} ms",
+                        report.counts,
+                        report.unreadable,
+                        report.millis
+                    );
+                    let mut bak = redb.with_extension("redb.bak");
+                    if bak.exists() {
+                        bak = redb.with_extension(format!("redb.bak-{}", now_secs()));
+                    }
+                    if let Err(e) = std::fs::rename(&redb, &bak) {
+                        tracing::warn!("Alte Bibliothek nicht umbenannt: {e}");
+                    }
+                    let mut lib = Self::open_sqlite(&sqlite)?;
+                    lib.migration = Some(report);
+                    return Ok(lib);
+                }
+                Err(e) => {
+                    tracing::error!(
+                        "Übernahme der alten Bibliothek fehlgeschlagen, arbeite mit {}: {e}",
+                        redb.display()
+                    );
+                    let store = legacy::RedbStore::open(&redb)?;
+                    let mut lib = Self::from_store(Box::new(store), None)?;
+                    lib.notice = Some(StorageNotice::TakeoverFailed(e.to_string()));
+                    return Ok(lib);
+                }
+            }
         }
-        let db = Database::create(path).map_err(db_err)?;
-        // Make sure all tables exist.
-        {
-            let w = db.begin_write().map_err(db_err)?;
-            w.open_table(TRACKS).map_err(db_err)?;
-            w.open_table(LISTS).map_err(db_err)?;
-            w.open_table(HISTORY).map_err(db_err)?;
-            w.open_table(META).map_err(db_err)?;
-            w.commit().map_err(db_err)?;
+        Self::open_sqlite(&sqlite)
+    }
+
+    fn open_sqlite(path: &Path) -> Result<Self> {
+        let store = sqlite::SqliteStore::open(path)?;
+        let newer = store.newer_schema;
+        let mut lib = Self::from_store(Box::new(store), Some(path.to_path_buf()))?;
+        if let Some(v) = newer {
+            tracing::warn!("Bibliothek von einer neueren Version (Schema {v}): nur Lesen");
+            // Nothing is ever written to it.
+            lib.writer = None;
+            lib.notice = Some(StorageNotice::NewerSchema(v));
         }
+        Ok(lib)
+    }
+
+    fn from_store(mut store: Box<dyn Store>, path: Option<PathBuf>) -> Result<Self> {
+        let loaded: Loaded = store.load()?;
         let mut lib = Self::in_memory();
-        {
-            let r = db.begin_read().map_err(db_err)?;
-            let t = r.open_table(TRACKS).map_err(db_err)?;
-            for item in t.iter().map_err(db_err)? {
-                let (_, v) = item.map_err(db_err)?;
-                if let Ok(mut track) = serde_json::from_slice::<Track>(v.value()) {
-                    track.update_search_text();
-                    lib.insert_mem(track);
-                }
-            }
-            let l = r.open_table(LISTS).map_err(db_err)?;
-            for item in l.iter().map_err(db_err)? {
-                let (_, v) = item.map_err(db_err)?;
-                if let Ok(list) = serde_json::from_slice::<TrackList>(v.value()) {
-                    lib.lists.push(list);
-                }
-            }
-            let h = r.open_table(HISTORY).map_err(db_err)?;
-            for item in h.iter().map_err(db_err)? {
-                let (k, v) = item.map_err(db_err)?;
-                lib.history.push(HistoryEntry {
-                    played_at_ms: k.value() / 1000,
-                    track: v.value(),
-                });
-            }
-            let m = r.open_table(META).map_err(db_err)?;
-            if let Some(v) = m.get("folders").map_err(db_err)? {
-                lib.folders = serde_json::from_slice(v.value()).unwrap_or_default();
-            }
+        for mut t in loaded.tracks {
+            t.update_search_text();
+            lib.insert_mem(t);
         }
+        lib.lists = loaded.lists;
         lib.lists.sort_by_key(|l| l.id);
+        lib.history = loaded.history;
+        lib.folders = loaded.folders;
+        lib.settings = Mutex::new(loaded.settings);
         lib.next_id = lib
             .tracks
             .iter()
@@ -162,8 +209,70 @@ impl Library {
             .max()
             .unwrap_or(0)
             + 1;
-        lib.db = Some(db);
+        lib.writer = Some(writer::Writer::start(store));
+        lib.path = path;
         Ok(lib)
+    }
+
+    /// Hand a change to the background writer.
+    fn write(&self, op: WriteOp) {
+        if let Some(w) = &self.writer {
+            w.send(op);
+        }
+    }
+
+    /// Wait until every change so far is written.
+    pub fn flush(&self) {
+        if let Some(w) = &self.writer {
+            w.flush();
+        }
+    }
+
+    /// The SQLite file (None: in memory, or still the old redb file).
+    pub fn storage_path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// A storage problem to show (takeover failed, newer database).
+    pub fn notice(&self) -> Option<&StorageNotice> {
+        self.notice.as_ref()
+    }
+
+    /// Result of the takeover of an old library at this start.
+    pub fn takeover_report(&self) -> Option<&legacy::MigrationReport> {
+        self.migration.as_ref()
+    }
+
+    /// The last error of the background writer (cleared when read).
+    pub fn take_write_error(&self) -> Option<String> {
+        self.writer
+            .as_ref()
+            .and_then(|w| w.error.lock().ok().and_then(|mut g| g.take()))
+    }
+
+    /// Start a consistent copy to `to` without waiting (the writer thread
+    /// makes it after the queued changes); the result arrives on the channel.
+    pub fn backup_async(&self, to: &Path) -> std::sync::mpsc::Receiver<Result<()>> {
+        match (&self.writer, &self.path) {
+            (Some(w), Some(_)) => w.backup_async(to.to_path_buf()),
+            _ => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let _ = tx.send(Err(LibraryError::Db(
+                    "Keine SQLite-Bibliothek zum Sichern".into(),
+                )));
+                rx
+            }
+        }
+    }
+
+    /// Write a consistent copy of the database to `to` (SQLite only).
+    pub fn backup_to(&self, to: &Path) -> Result<()> {
+        match (&self.writer, &self.path) {
+            (Some(w), Some(_)) => w.backup(to.to_path_buf()),
+            _ => Err(LibraryError::Db(
+                "Keine SQLite-Bibliothek zum Sichern".into(),
+            )),
+        }
     }
 
     fn insert_mem(&mut self, t: Track) {
@@ -177,46 +286,20 @@ impl Library {
         self.revision += 1;
     }
 
-    fn put<T: Serialize>(
-        &self,
-        table: TableDefinition<u64, &[u8]>,
-        items: &[(u64, &T)],
-    ) -> Result<()> {
-        let Some(db) = &self.db else { return Ok(()) };
-        let w = begin(db)?;
-        {
-            let mut t = w.open_table(table).map_err(db_err)?;
-            for (id, item) in items {
-                let bytes = serde_json::to_vec(item)?;
-                t.insert(*id, bytes.as_slice()).map_err(db_err)?;
-            }
-        }
-        w.commit().map_err(db_err)
-    }
-
-    fn put_meta<T: Serialize>(&self, key: &str, v: &T) -> Result<()> {
-        let Some(db) = &self.db else { return Ok(()) };
-        let w = begin(db)?;
-        {
-            let mut t = w.open_table(META).map_err(db_err)?;
-            let bytes = serde_json::to_vec(v)?;
-            t.insert(key, bytes.as_slice()).map_err(db_err)?;
-        }
-        w.commit().map_err(db_err)
-    }
-
     /// Read a value stored with [`Library::set_setting`].
     pub fn setting<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
-        let db = self.db.as_ref()?;
-        let r = db.begin_read().ok()?;
-        let t = r.open_table(META).ok()?;
-        let v = t.get(key).ok()??;
-        serde_json::from_slice(v.value()).ok()
+        let s = self.settings.lock().ok()?.get(key).cloned()?;
+        serde_json::from_str(&s).ok()
     }
 
     /// Store an arbitrary setting in the database.
     pub fn set_setting<T: Serialize>(&self, key: &str, v: &T) -> Result<()> {
-        self.put_meta(key, v)
+        let json = serde_json::to_string(v)?;
+        if let Ok(mut m) = self.settings.lock() {
+            m.insert(key.to_string(), json.clone());
+        }
+        self.write(WriteOp::SetSetting(key.to_string(), json));
+        Ok(())
     }
 
     /// Changes whenever tracks are added or modified (for view caching).
@@ -263,11 +346,10 @@ impl Library {
             new.push(t.id);
             self.insert_mem(t);
         }
-        let items: Vec<(u64, &Track)> = new
-            .iter()
-            .filter_map(|id| self.get(*id).map(|t| (*id, t)))
-            .collect();
-        self.put(TRACKS, &items)?;
+        let items: Vec<Track> = new.iter().filter_map(|id| self.get(*id).cloned()).collect();
+        if !items.is_empty() {
+            self.write(WriteOp::PutTracks(items));
+        }
         Ok(new)
     }
 
@@ -291,8 +373,8 @@ impl Library {
         f(&mut self.tracks[i]);
         self.tracks[i].update_search_text();
         self.revision += 1;
-        let t = &self.tracks[i];
-        self.put(TRACKS, &[(id, t)])
+        self.write(WriteOp::PutTracks(vec![self.tracks[i].clone()]));
+        Ok(())
     }
 
     /// Store analysis results.
@@ -485,29 +567,29 @@ impl Library {
                 }
             }
         }
+        let mut changed = Vec::new();
         for l in &mut self.lists {
+            let before = l.tracks.len();
             l.tracks.retain(|t| !ids.contains(t));
+            if l.tracks.len() != before {
+                changed.push(l.clone());
+            }
         }
         self.revision += 1;
-        if let Some(db) = &self.db {
-            let w = begin(db)?;
-            {
-                let mut t = w.open_table(TRACKS).map_err(db_err)?;
-                for id in ids {
-                    t.remove(*id).map_err(db_err)?;
-                }
-            }
-            w.commit().map_err(db_err)?;
+        // SQLite removes cues, markers and list entries with the track; the
+        // changed lists are written anyway (also for the old file).
+        self.write(WriteOp::DeleteTracks(ids.to_vec()));
+        for l in changed {
+            self.write(WriteOp::PutList(l));
         }
-        let lists: Vec<(u64, &TrackList)> = self.lists.iter().map(|l| (l.id, l)).collect();
-        self.put(LISTS, &lists)
+        Ok(())
     }
 
     /// Remember an imported folder.
     pub fn add_folder(&mut self, p: PathBuf) -> Result<()> {
         if !self.folders.contains(&p) {
             self.folders.push(p);
-            self.put_meta("folders", &self.folders)?;
+            self.write(WriteOp::SetFolders(self.folders.clone()));
         }
         Ok(())
     }
@@ -534,14 +616,14 @@ impl Library {
             kind,
             tracks: Vec::new(),
         };
-        self.put(LISTS, &[(id, &l)])?;
+        self.write(WriteOp::PutList(l.clone()));
         self.lists.push(l);
         Ok(id)
     }
 
     fn save_list(&self, id: u64) -> Result<()> {
         if let Some(l) = self.list(id) {
-            self.put(LISTS, &[(id, l)])?;
+            self.write(WriteOp::PutList(l.clone()));
         }
         Ok(())
     }
@@ -557,14 +639,7 @@ impl Library {
     /// Delete a list.
     pub fn delete_list(&mut self, id: u64) -> Result<()> {
         self.lists.retain(|l| l.id != id);
-        if let Some(db) = &self.db {
-            let w = begin(db)?;
-            {
-                let mut t = w.open_table(LISTS).map_err(db_err)?;
-                t.remove(id).map_err(db_err)?;
-            }
-            w.commit().map_err(db_err)?;
-        }
+        self.write(WriteOp::DeleteList(id));
         Ok(())
     }
 
@@ -605,20 +680,12 @@ impl Library {
     /// Record that a track was played.
     pub fn record_play(&mut self, id: TrackId) -> Result<()> {
         let now = now_millis();
-        self.history.push(HistoryEntry {
+        let entry = HistoryEntry {
             played_at_ms: now,
             track: id,
-        });
-        if let Some(db) = &self.db {
-            let w = begin(db)?;
-            {
-                let mut t = w.open_table(HISTORY).map_err(db_err)?;
-                // Key = ms * 1000 + sequence to keep keys unique.
-                let key = now * 1000 + (self.history.len() as u64 % 1000);
-                t.insert(key, id).map_err(db_err)?;
-            }
-            w.commit().map_err(db_err)?;
-        }
+        };
+        self.history.push(entry);
+        self.write(WriteOp::AddHistory(entry));
         let secs = now / 1000;
         self.update(id, |t| {
             t.play_count += 1;

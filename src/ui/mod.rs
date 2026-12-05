@@ -111,6 +111,7 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
         });
 
     settings::settings_window(app, ctx);
+    crate::library_io::windows(app, ctx);
     sampler_extra::banks_window(app, ctx);
     sampler_extra::editor_window(app, ctx);
     about_window(app, ctx);
@@ -149,6 +150,29 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             if ui.button(tr("Demo-Tracks erzeugen")).clicked() {
                 ui.close_menu();
                 create_demo_tracks(app, ctx);
+            }
+            ui.separator();
+            if ui
+                .button(tr("Bibliothek exportieren …"))
+                .on_hover_text(tr("JSON (alles) oder CSV (Track-Spalten), ganz oder nur die aktuelle Ansicht"))
+                .clicked()
+            {
+                ui.close_menu();
+                app.lib_io.export_open = true;
+            }
+            if ui
+                .button(tr("CrateDeck sichern …"))
+                .on_hover_text(tr("ZIP mit Bibliothek, Einstellungen, MIDI-Mappings und Sampler-Banken (ohne Musik und Stems)"))
+                .clicked()
+            {
+                ui.close_menu();
+                app.full_backup_dialog();
+            }
+            if ui.button(tr("Sicherung einspielen …")).clicked() {
+                ui.close_menu();
+                if let Some(f) = rfd::FileDialog::new().add_filter("ZIP", &["zip"]).pick_file() {
+                    app.lib_io.confirm_full_restore = Some(f);
+                }
             }
             ui.separator();
             if ui.button(tr("Beenden")).clicked() {
