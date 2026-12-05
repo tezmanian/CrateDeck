@@ -1434,10 +1434,10 @@ mod tests {
     fn sandbox_cost() {
         let run = |sandbox: bool| {
             let (mut e, mut tx, sh) = sandbox_setup();
-            for d in 0..NUM_DECKS {
+            for (d, p) in sh.decks.iter().enumerate() {
                 load(&mut tx, d, d as u64 + 1, 120.0 + d as f64, true);
-                sh.decks[d].keylock.set(true);
-                sh.decks[d].pitch.set(0.5);
+                p.keylock.set(true);
+                p.pitch.set(0.5);
             }
             run4(&mut e, 20);
             if sandbox {

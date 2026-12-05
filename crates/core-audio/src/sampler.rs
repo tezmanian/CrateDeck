@@ -187,7 +187,6 @@ impl Sampler {
     }
 
     /// Start (or with `None` stop) the headphone preview. Returns the old
-
     /// buffer to be freed elsewhere.
     pub fn set_preview(&mut self, buf: Option<Arc<SampleBuffer>>) -> Option<Arc<SampleBuffer>> {
         self.preview_pos = 0;
