@@ -50,15 +50,15 @@ pub fn definitions() -> Vec<Value> {
     vec![
         tool("get_status", "Status", "Aktueller Zustand: geladene Tracks, Position, BPM, Tonart, Sync, Loops, Hot Cues, Mixer, Effekte, Aufnahme.", json!({}), &[]),
         tool("search_library", "Bibliothek durchsuchen",
-            "Sucht in der Sammlung (alle Wörter müssen in Titel, Artist, Album, Genre, Tonart, BPM oder Dateiname vorkommen). Liefert Track-IDs für load_track.",
+            "Sucht in der Sammlung. Freie Wörter müssen in Titel, Artist, Album, Genre, Tonart, Kommentar oder Dateiname vorkommen; dazu Feldfilter: title:, artist:, album:, genre:, comment:, file: (Text), bpm:120-128 / bpm:>=124, key:8A (key:8A~ = harmonisch passend), rating:>=4, year:2020-2024, played:0, duration:>300, added:<30d, lastplayed:>90d (h, d, w, m, y), stems:ki|dsp|yes|no, missing:yes, offline:yes, \"deep house\" für Leerzeichen, Minus schließt aus (-artist:xyz). Liefert Track-IDs für load_track.",
             json!({
-                "query": {"type": "string", "description": "Suchbegriffe, leer = alle"},
-                "sort": {"type": "string", "enum": ["title", "artist", "bpm", "key", "duration", "genre", "added", "plays"]},
+                "query": {"type": "string", "description": "Suchtext mit Feldfiltern, leer = alle"},
+                "sort": {"type": "string", "enum": ["title", "artist", "album", "bpm", "key", "duration", "genre", "added", "plays", "year", "rating", "last_played"]},
                 "descending": {"type": "boolean"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 25}
             }), &[]),
-        tool("list_playlists", "Playlists und Crates", "Listet alle Playlists und Crates mit ID und Anzahl der Tracks.", json!({}), &[]),
-        tool("get_playlist", "Playlist anzeigen", "Tracks einer Playlist/Crate (oder des Verlaufs mit playlist_id = \"history\").",
+        tool("list_playlists", "Playlists, Crates und Smart Playlists", "Listet alle Playlists, Crates und Smart Playlists (mit ihren Regeln in der Suchsyntax) mit ID, Ordner und Anzahl der Tracks. Nur lesen.", json!({}), &[]),
+        tool("get_playlist", "Playlist anzeigen", "Tracks einer Playlist, Crate oder Smart Playlist (oder des Verlaufs mit playlist_id = \"history\").",
             json!({"playlist_id": {"description": "ID aus list_playlists oder \"history\""}}), &["playlist_id"]),
         tool("load_track", "Track laden", "Lädt einen Track aus der Bibliothek auf ein Deck (nicht möglich, solange das Deck spielt). Laden und Analyse laufen im Hintergrund; danach get_status prüfen.",
             json!({"deck": deck_prop(), "track_id": {"type": "integer"}}), &["deck", "track_id"]),
@@ -334,6 +334,10 @@ fn sort_column(s: &str) -> SortColumn {
         "genre" => SortColumn::Genre,
         "added" => SortColumn::Added,
         "plays" => SortColumn::Plays,
+        "year" => SortColumn::Year,
+        "rating" => SortColumn::Rating,
+        "last_played" => SortColumn::LastPlayed,
+        "album" => SortColumn::Album,
         _ => SortColumn::Artist,
     }
 }
@@ -443,6 +447,26 @@ pub(crate) fn match_score(
     Some((kscore * 10.0 - best_diff, label, best_diff))
 }
 
+/// Path of a playlist folder ("Gigs / 2024"), null at the top level.
+fn folder_name(app: &CrateDeckApp, mut f: Option<u64>) -> Value {
+    let mut parts = Vec::new();
+    while let Some(id) = f {
+        let Some(x) = app.library.list_folders().iter().find(|x| x.id == id) else {
+            break;
+        };
+        parts.push(x.name.clone());
+        f = x.parent;
+        if parts.len() > 32 {
+            break;
+        }
+    }
+    if parts.is_empty() {
+        return Value::Null;
+    }
+    parts.reverse();
+    Value::String(parts.join(" / "))
+}
+
 /// Execute a tool call (GUI thread).
 pub fn execute(
     app: &mut CrateDeckApp,
@@ -461,17 +485,38 @@ pub fn execute(
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let limit = num(args, "limit").unwrap_or(25.0).clamp(1.0, 500.0) as usize;
-            let ids = app.library.query(Source::Collection, q, sort, !desc);
-            Ok(tracks_of(app, &ids, limit))
+            let parsed = library::search::parse(q);
+            let files = app.files.now.clone();
+            let mctx = library::search::MatchCtx {
+                now_secs: library::now_secs(),
+                missing: Some(&files.missing),
+                offline: Some(&files.offline),
+            };
+            let ids = app
+                .library
+                .query_parsed(Source::Collection, &parsed, &mctx, sort, !desc);
+            let mut out = tracks_of(app, &ids, limit);
+            if !parsed.warnings.is_empty() {
+                out["warnings"] = json!(parsed.warnings);
+            }
+            Ok(out)
         }
         "list_playlists" => {
             let lists: Vec<Value> = app
                 .library
                 .lists()
                 .iter()
-                .map(|l| json!({"id": l.id, "name": l.name, "kind": if l.kind == library::ListKind::Crate { "crate" } else { "playlist" }, "tracks": l.tracks.len()}))
+                .map(|l| json!({"id": l.id, "name": l.name, "kind": if l.kind == library::ListKind::Crate { "crate" } else { "playlist" }, "folder": folder_name(app, l.folder), "tracks": l.tracks.len()}))
                 .collect();
-            Ok(json!({"lists": lists, "history_entries": app.library.history().len()}))
+            let smart: Vec<Value> = app
+                .library
+                .smart_lists()
+                .iter()
+                .map(|m| json!({"id": m.id, "name": m.name, "kind": "smart", "folder": folder_name(app, m.folder), "rules": m.rules, "match_any": m.match_any, "limit": m.limit, "tracks": app.library.source_ids(Source::Smart(m.id)).len()}))
+                .collect();
+            Ok(
+                json!({"lists": lists, "smart_playlists": smart, "history_entries": app.library.history().len()}),
+            )
         }
         "get_playlist" => {
             let pid = args.get("playlist_id").cloned().unwrap_or(Value::Null);
@@ -482,10 +527,13 @@ pub fn execute(
                     .as_u64()
                     .or_else(|| pid.as_str().and_then(|s| s.parse().ok()))
                     .ok_or("playlist_id fehlt")?;
-                if app.library.list(id).is_none() {
+                if app.library.smart(id).is_some() {
+                    Source::Smart(id)
+                } else if app.library.list(id).is_some() {
+                    Source::List(id)
+                } else {
                     return Err(format!("Playlist {id} nicht gefunden"));
                 }
-                Source::List(id)
             };
             let ids = app.library.source_ids(source);
             Ok(tracks_of(app, &ids, 500))
@@ -1077,6 +1125,16 @@ mod tests {
         assert!(defs.len() >= 15);
         for d in defs {
             assert_eq!(d["inputSchema"]["type"], "object", "{}", d["name"]);
+        }
+    }
+
+    #[test]
+    fn no_tool_deletes_tracks_or_writes_tags() {
+        for d in definitions() {
+            let name = d["name"].as_str().unwrap_or("");
+            for bad in ["delete", "remove_track", "tag", "merge", "relocate"] {
+                assert!(!name.contains(bad), "{name}");
+            }
         }
     }
 }
