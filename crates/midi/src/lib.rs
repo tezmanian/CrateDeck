@@ -14,6 +14,15 @@
 
 use std::path::Path;
 
+pub mod compiled;
+pub mod devices;
+pub mod fourteen;
+pub mod leds;
+pub mod monitor;
+pub mod palette;
+pub mod shift;
+pub mod takeover;
+
 use midir::{MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use serde::{Deserialize, Serialize};
 
@@ -186,18 +195,76 @@ impl RelEncoding {
     }
 }
 
+/// Layer of a binding or LED: normal, or while a Shift button is held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum Layer {
+    /// Without Shift.
+    #[default]
+    Normal,
+    /// While Shift is held.
+    Shift,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+fn is_normal(l: &Layer) -> bool {
+    *l == Layer::Normal
+}
+
 /// One control → target assignment.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Binding {
     /// The control.
     pub key: MidiKey,
-    /// Application target, e.g. `"deck1.play"`.
+    /// Application target, e.g. `"deck1.play"`, `"side1.play"` (follows
+    /// the side switch A/C), `"shift"`.
     pub target: String,
     /// Interpretation.
     pub mode: ControlMode,
     /// Step coding of relative encoders (ignored for other modes).
     #[serde(default)]
     pub encoding: RelEncoding,
+    /// Layer: `Shift` = only while Shift is held.
+    #[serde(default, skip_serializing_if = "is_normal")]
+    pub layer: Layer,
+    /// Absolute controls only act once they reach the current value (after
+    /// a side switch or a change in the software).
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub soft_takeover: bool,
+    /// 14-bit control: the CC number of the low 7 bits (usually 32 + n);
+    /// the value is taken when both halves arrived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cc_lsb: Option<u8>,
+    /// The device handles this control itself (e.g. master volume of its
+    /// built-in sound card): never acted on.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignore: bool,
+}
+
+impl Binding {
+    /// A binding on the normal layer with the defaults.
+    pub fn new(key: MidiKey, target: &str, mode: ControlMode) -> Self {
+        Self {
+            key,
+            target: target.to_string(),
+            mode,
+            encoding: RelEncoding::default(),
+            layer: Layer::Normal,
+            soft_takeover: true,
+            cc_lsb: None,
+            ignore: false,
+        }
+    }
 }
 
 /// Jog wheel resolution and feel of a mapping.
@@ -236,9 +303,21 @@ impl JogSettings {
     }
 }
 
+/// How an LED shows its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum OutputKind {
+    /// `on` / `off` (as before).
+    #[default]
+    OnOff,
+    /// A level 0..1 mapped onto `min..max` (VU meters).
+    Value,
+    /// A colour mapped onto the device palette (`colors`); `off` when unset.
+    Color,
+}
+
 /// A message CrateDeck sends to the controller when a state changes.
-/// `state` names what is shown, e.g. `"side1.deck3"` (left side controls
-/// deck C) – sent with `on` when true, `off` when false.
+/// `state` names what is shown (see `docs/mappings.md`), e.g. `"side1.play"`
+/// – sent with `on` when true, `off` when false.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OutputBinding {
     /// State name.
@@ -251,6 +330,25 @@ pub struct OutputBinding {
     /// Value when the state is false.
     #[serde(default)]
     pub off: u8,
+    /// On/off, level or colour.
+    #[serde(default, skip_serializing_if = "is_default_kind")]
+    pub kind: OutputKind,
+    /// Lowest value for `Value`.
+    #[serde(default)]
+    pub min: u8,
+    /// Highest value for `Value`.
+    #[serde(default = "default_on")]
+    pub max: u8,
+    /// Blink while the state is "pending" (e.g. paused on the cue point).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub blink: bool,
+    /// Shown on this layer (a different LED meaning under Shift).
+    #[serde(default, skip_serializing_if = "is_normal")]
+    pub layer: Layer,
+}
+
+fn is_default_kind(k: &OutputKind) -> bool {
+    *k == OutputKind::OnOff
 }
 
 fn default_on() -> u8 {
@@ -258,18 +356,40 @@ fn default_on() -> u8 {
 }
 
 impl OutputBinding {
+    /// An on/off LED on the normal layer.
+    pub fn new(state: &str, key: MidiKey, on: u8, off: u8) -> Self {
+        Self {
+            state: state.to_string(),
+            key,
+            on,
+            off,
+            kind: OutputKind::OnOff,
+            min: 0,
+            max: 127,
+            blink: false,
+            layer: Layer::Normal,
+        }
+    }
+
     /// Raw MIDI bytes for a state value.
     pub fn message(&self, active: bool) -> [u8; 3] {
+        self.raw(if active { self.on } else { self.off })
+    }
+
+    /// Raw MIDI bytes carrying `value`.
+    pub fn raw(&self, value: u8) -> [u8; 3] {
         let ch = self.key.channel.clamp(1, 16) - 1;
         let status = match self.key.kind {
             MidiKind::Cc => 0xB0,
             _ => 0x90,
         } | ch;
-        [
-            status,
-            self.key.number & 0x7F,
-            if active { self.on } else { self.off } & 0x7F,
-        ]
+        [status, self.key.number & 0x7F, value & 0x7F]
+    }
+
+    /// A level 0..1 as the value to send (`Value` outputs).
+    pub fn level(&self, v: f32) -> u8 {
+        let (lo, hi) = (self.min as f32, self.max as f32);
+        (lo + (hi - lo) * v.clamp(0.0, 1.0)).round() as u8
     }
 }
 
@@ -278,6 +398,26 @@ impl OutputBinding {
 pub struct Mapping {
     /// Display name.
     pub name: String,
+    /// Port name patterns of the device (part of the name, case does not
+    /// matter); several because systems name ports differently.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub devices: Vec<String>,
+    /// Who made the mapping.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    /// Version of the mapping.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub version: String,
+    /// Where the assignments come from (manual, recordings, …).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    /// Colour palette of the device for `Color` outputs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<palette::PaletteColor>,
+    /// Built-in sound card: suggested audio setup (only applied after
+    /// the user confirms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<AudioHint>,
     /// Bindings.
     #[serde(default)]
     pub bindings: Vec<Binding>,
@@ -287,6 +427,20 @@ pub struct Mapping {
     /// Jog wheel resolution and scratch sensitivity.
     #[serde(default)]
     pub jog: JogSettings,
+}
+
+/// Audio setup a controller with a built-in sound card suggests.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioHint {
+    /// Part of the audio device name.
+    pub device: String,
+    /// Master output channels (1-based, e.g. `[1, 2]`).
+    pub master: [u16; 2],
+    /// Headphone output channels (1-based, e.g. `[3, 4]`).
+    pub headphones: [u16; 2],
+    /// The channels were checked with the device.
+    #[serde(default)]
+    pub verified: bool,
 }
 
 /// Errors loading or saving mappings.
@@ -321,12 +475,9 @@ impl Mapping {
             .map(|b| b.encoding)
             .unwrap_or_default();
         self.bindings.retain(|b| b.target != target && b.key != key);
-        self.bindings.push(Binding {
-            key,
-            target: target.to_string(),
-            mode,
-            encoding,
-        });
+        let mut b = Binding::new(key, target, mode);
+        b.encoding = encoding;
+        self.bindings.push(b);
     }
 
     /// Set the step coding of a target's binding.
@@ -349,7 +500,17 @@ impl Mapping {
     /// Load from a TOML file.
     pub fn load(path: &Path) -> Result<Self, MappingError> {
         let text = std::fs::read_to_string(path)?;
-        Ok(toml::from_str(&text)?)
+        Self::parse(&text)
+    }
+
+    /// Parse TOML text.
+    pub fn parse(text: &str) -> Result<Self, MappingError> {
+        Ok(toml::from_str(text)?)
+    }
+
+    /// Does a port name belong to this mapping's device?
+    pub fn matches_port(&self, port: &str) -> bool {
+        devices::matches(&self.devices, port)
     }
 
     /// Save as TOML.
@@ -367,9 +528,7 @@ impl Mapping {
     pub fn generic_two_deck() -> Self {
         let mut m = Mapping {
             name: "Generic 2-Deck".into(),
-            bindings: Vec::new(),
-            outputs: Vec::new(),
-            jog: JogSettings::default(),
+            ..Default::default()
         };
         let note = |ch: u8, n: u8| MidiKey {
             kind: MidiKind::Note,
@@ -452,6 +611,17 @@ pub fn list_inputs() -> Vec<String> {
         .ports()
         .iter()
         .filter_map(|p| input.port_name(p).ok())
+        .collect()
+}
+
+/// Names of the available MIDI output ports.
+pub fn list_outputs() -> Vec<String> {
+    let Ok(out) = MidiOutput::new("CrateDeck-scan") else {
+        return Vec::new();
+    };
+    out.ports()
+        .iter()
+        .filter_map(|p| out.port_name(p).ok())
         .collect()
 }
 
@@ -548,16 +718,25 @@ number = 11
         let m: Mapping = toml::from_str(old).unwrap();
         assert_eq!(m.bindings.len(), 1);
         assert!(m.outputs.is_empty());
-        let o = OutputBinding {
-            state: "side1.deck3".into(),
-            key: MidiKey {
+        // New fields take their defaults.
+        let b = &m.bindings[0];
+        assert_eq!(b.layer, Layer::Normal);
+        assert!(b.soft_takeover && !b.ignore && b.cc_lsb.is_none());
+        assert!(m.devices.is_empty() && m.colors.is_empty() && m.audio.is_none());
+        // Saved again, the old fields come back unchanged (no noise).
+        let again = toml::to_string_pretty(&m).unwrap();
+        assert!(!again.contains("layer") && !again.contains("soft_takeover"));
+        assert_eq!(Mapping::parse(&again).unwrap(), m);
+        let o = OutputBinding::new(
+            "side1.deck3",
+            MidiKey {
                 kind: MidiKind::Note,
                 channel: 2,
                 number: 0x40,
             },
-            on: 127,
-            off: 0,
-        };
+            127,
+            0,
+        );
         assert_eq!(o.message(true), [0x91, 0x40, 127]);
         assert_eq!(o.message(false), [0x91, 0x40, 0]);
     }
