@@ -154,6 +154,11 @@ impl CrateDeckApp {
     }
 }
 
+/// No headphone output: neither headphone channels nor split mode.
+pub fn no_headphones(a: &core_audio::AudioConfig) -> bool {
+    a.cue_channel.is_none() && !a.cue_split
+}
+
 /// The preview strip of the browser: play/stop, title, a small overview
 /// with phrases to jump in, the time.
 pub fn strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -181,6 +186,19 @@ pub fn strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             vec2(220.0, 18.0),
             egui::Label::new(RichText::new(t.display_name()).size(12.0)).truncate(),
         );
+        // The preview only plays on the headphones: without a headphone
+        // output it would run silently – say so instead.
+        if no_headphones(&app.cfg.audio)
+            && ui
+                .link(RichText::new(tr("⚠ Kein Kopfhörer-Ausgang eingestellt")).color(theme::CUE))
+                .on_hover_text(tr(
+                    "Einstellungen → Audio: Kopfhörer-Kanäle oder Split-Modus wählen",
+                ))
+                .clicked()
+        {
+            app.settings.open = true;
+            app.settings.tab = 0;
+        }
         // Small overview: peaks if the analysis has them, phrases, vocals.
         let (rect, resp) = ui.allocate_exact_size(vec2(260.0, 18.0), Sense::click());
         let p = ui.painter_at(rect);
@@ -269,6 +287,17 @@ pub fn strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
 mod tests {
     use super::*;
     use library::HotCue;
+
+    #[test]
+    fn warns_without_headphone_output() {
+        let mut a = core_audio::AudioConfig::default();
+        assert!(no_headphones(&a));
+        a.cue_split = true;
+        assert!(!no_headphones(&a));
+        a.cue_split = false;
+        a.cue_channel = Some(2);
+        assert!(!no_headphones(&a));
+    }
 
     #[test]
     fn starts_at_the_first_hot_cue_or_at_thirty_percent() {

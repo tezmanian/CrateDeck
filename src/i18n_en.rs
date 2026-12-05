@@ -775,4 +775,6 @@ pub const EN: &[(&str, &str)] = &[
     ("mitgeliefert", "bundled"),
     ("nicht belegt", "not assigned"),
     ("Überspringen", "Skip"),
+    ("⚠ Kein Kopfhörer-Ausgang eingestellt", "⚠ No headphone output set"),
+    ("Einstellungen → Audio: Kopfhörer-Kanäle oder Split-Modus wählen", "Settings → Audio: choose headphone channels or split mode"),
 ];
