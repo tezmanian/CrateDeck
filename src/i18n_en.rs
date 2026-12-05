@@ -724,4 +724,5 @@ pub const EN: &[(&str, &str)] = &[
     ("Vorhören (Kopfhörer)", "Preview (headphones)"),
     ("Vorhören starten/stoppen (Leertaste)", "Start/stop the preview (Space)"),
     ("Vorhören – nur auf dem Kopfhörer", "Preview – headphones only"),
+    ("Intro ohne Gesang (vocals:none instrumental, vocals:yes) – nur mit Stems", "Intro without vocals (vocals:none instrumental, vocals:yes) – stems needed"),
 ];

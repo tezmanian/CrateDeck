@@ -85,7 +85,7 @@ Manueller Testdurchlauf vor einem Release: [docs/QA.md](docs/QA.md).
 | | Jogwheel- und Maus-Scratchen ohne Timecode, Slip-Modus, Loop-Rolls, Reverse, Censor, Brake, Spinback | ✅ |
 | | Kanal-FX mit einem Regler (Filter, Dub Echo, Space, Noise, Gate/Crush, Pitch), EQ-Modelle (Isolator, klassisch, 2 Bänder), Mix Point Link | ✅ |
 | | Bibliothek: Mehrfachauswahl, freie Spalten, Feld-Suchsyntax, Cover, fehlende Dateien und getrennte Laufwerke, Tag-Editor (optional in die Dateien), verschachtelte Playlist-Ordner, Ordneransicht und gespiegelte Crates, Smart Playlists, Duplikate, Verlaufs-Sitzungen, Export als M3U8 und rekordbox-XML, Vorschläge | ✅ |
-| | Phrasen-Erkennung für bessere Automix-Mix-Punkte | offen |
+| | Phrasen-Erkennung (Intro, Aufbau, Drop, Break, Outro) für Automix-Mix-Punkte und optionale Hot Cues; Gesangsstellen aus dem Vocal-Stem; Vorhörplayer (Kopfhörer) in der Bibliothek | ✅ |
 | | Signierte Pakete (macOS-Notarisierung, Windows-Codesignatur) | offen |
 
 ## Bauen
@@ -270,6 +270,20 @@ Format), Playlist-Ordner mit einer Smart Playlist und die Vorschläge.*
   werden umgeschrieben.
 * **Vorschläge:** Der Knopf *Vorschläge* zeigt Tracks, die zum laufenden Deck
   passen (gespielte Tonart und Tempo) – Doppelklick lädt auf das freie Deck.
+* **Vorhören:** Leertaste oder das ▶ in einer Zeile spielt den Track **nur auf
+  dem Kopfhörer** (nie auf dem Master, ohne Sync und Effekte), ab dem ersten
+  Hot Cue oder etwa 30 % der Länge. Die Leiste über der Tabelle zeigt eine
+  kleine Übersicht mit Phrasen und Gesang – Klick springt. Tracks auf einem
+  getrennten Laufwerk geben nur einen Hinweis.
+* **Phrasen:** Die Analyse teilt Tracks auf dem Beatgrid in Intro, Aufbau,
+  Drop/Hauptteil, Break und Outro (Energie je 8 Takte). Die Deck-Übersicht
+  zeigt sie als farbige Bänder; Automix nimmt Intro-Ende und Outro-Anfang als
+  Mix-Punkte, wenn keine von Hand gesetzt sind. *Einstellungen → Bibliothek →
+  Hot Cues an Phrasengrenzen* belegt nur leere Slots.
+* **Gesang:** Sind Stems berechnet, findet CrateDeck die Gesangsstellen im
+  Vocal-Stem und markiert sie oben in der Deck-Übersicht. Suche
+  `vocals:intro` (Intro ohne Gesang), `vocals:none` (instrumental) oder
+  `vocals:yes`; Tracks ohne Stems passen nie.
 
 ### Vier Decks
 

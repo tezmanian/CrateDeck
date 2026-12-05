@@ -112,6 +112,21 @@ ohne Tags, eine 0-Byte-Datei und eine absichtlich beschädigte Datei.
   mit Grund; Doppelklick lädt auf Deck B.
 - [ ] **MCP:** `search_library` mit `bpm:120-128`, `list_playlists` zeigt
   Smart Playlists, `get_playlist` liest eine Smart Playlist.
+- [ ] **Auswahl und Suche:** 4 Tracks wählen, Suche blendet einen aus – Anzeige
+  „3 ausgewählt“, „Entfernen“ nennt 3 und entfernt 3.
+- [ ] **Laufwerk unter neuem Buchstaben** während einer Analyse: nach dem
+  Wiederanstecken läuft die Analyse weiter, „Laufwerk … verbunden – n neue Tracks“.
+- [ ] **Duplikate zusammenführen** mit gespielten Tracks: die Sitzung im Verlauf
+  hat danach gleich viele Einträge.
+- [ ] **Vorhören:** Track wählen, Leertaste – nur auf dem Kopfhörer hörbar
+  (Master-Pegel bleibt still), Start ab erstem Hot Cue bzw. 30 %, ohne
+  spürbare Verzögerung; Klick in die Mini-Übersicht springt; Leertaste stoppt.
+  Track auf getrenntem Laufwerk: freundlicher Hinweis.
+- [ ] **Phrasen:** Track neu analysieren – farbige Bänder in der Übersicht
+  (Intro, Drop, Break, Outro passen hörbar); mit „Hot Cues an Phrasengrenzen“
+  bleiben belegte Pads unverändert; Automix steigt am Intro-Ende ein.
+- [ ] **Gesang:** Stems für einen Track mit Gesang berechnen – rosa Markierung
+  oben in der Übersicht; `vocals:intro` und `vocals:none` liefern Passendes.
 - [ ] **50 000 Tracks** (z. B. durch Testdaten): Suche, Sortieren und Scrollen
   bleiben flüssig (Statuszeile „UI … Hz“).
 

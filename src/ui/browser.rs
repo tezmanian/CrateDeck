@@ -1114,6 +1114,10 @@ fn search_help() -> Vec<(&'static str, &'static str)> {
             tr("in den letzten 30 Tagen hinzugefügt (h, d, w, m, y)"),
         ),
         ("lastplayed:>90d", tr("seit 90 Tagen nicht gespielt")),
+        (
+            "vocals:intro",
+            tr("Intro ohne Gesang (vocals:none instrumental, vocals:yes) – nur mit Stems"),
+        ),
         ("stems:ki", tr("Stems: ki, dsp, yes, no")),
         (
             "missing:yes",

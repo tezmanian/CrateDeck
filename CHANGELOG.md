@@ -138,6 +138,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
   sampler banks), analysis and stem jobs pause and resume.
 - **Suggestions panel** next to the table (same scoring as the MCP tool
   `suggest_next_tracks`).
+- **Preview player** in the library: Space or ▶ in a row, headphones only
+  (own engine voice, no sync, no FX, never on the master), starts at the
+  first hot cue or ~30 %; a seeking segment decoder starts it in well under
+  150 ms; small overview with phrases and vocals to jump in.
+- **Phrase analysis:** intro, build-up, drop/main, break and outro from the
+  beatgrid and the energy per 8 bars, shown as bands in the deck overview;
+  Automix mix points from intro end / outro start when not set by hand;
+  optional hot cues on phrase borders (empty slots only).
+- **Vocal regions** from the vocal stem (when stems exist), marked in the
+  deck overview; search `vocals:intro`, `vocals:none`, `vocals:yes`.
 - **MCP:** `search_library` understands the field syntax; `list_playlists`
   and `get_playlist` read smart playlists and folders (read only – no
   deleting tracks, no tag writing).
@@ -147,6 +157,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - Library database schema 4 (migrations 3 and 4: year, colour, format,
   bitrate; playlist folders, smart playlists, history breaks, drives). Older
   libraries load unchanged.
+- Library database schema 5 (phrases, vocal regions, overview) and JSON
+  export format 3 (track fields `phrases`, `vocals`, `overview`); version 1
+  and 2 files still load.
 - JSON export format version 2 (adds folders, smart playlists, sessions,
   drives, folder view); version 1 files still load.
 - **The library is stored in SQLite** (`library.sqlite`) instead of redb:
@@ -175,6 +188,15 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Selection with hidden tracks:** tracks hidden by the search or a filter
+  left the selection only visually – remove, tag editing and add-to-list
+  could act on them. Actions now only use the visible selection; the
+  counter and the remove confirmation show its exact size.
+- **Drive back under a new letter:** paused analysis and stem jobs now
+  resume and the quick sync (“n new tracks”) runs at the new path.
+- **Merging duplicates** now moves history entries and the saved Automix
+  queue to the kept track (in one transaction); old sessions no longer
+  lose entries.
 - **The beatgrid was barely visible outside the GRID pad mode.** Bar lines
   are now about 50 % opaque (1.5 px) and beats about 23 %. Visibility no
   longer depends on the pad mode. Only GRID mode edits the grid and numbers

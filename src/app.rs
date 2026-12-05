@@ -2133,6 +2133,65 @@ impl CrateDeckApp {
                 });
             }
             self.browser.show_suggest = true;
+            // Phrases and vocals (as the analysis and the vocal stem would
+            // give them) and a running preview.
+            use analysis::phrases::{Phrase, PhraseKind as K};
+            for (k, id) in ids.iter().enumerate() {
+                let Some(dur) = self.library.get(*id).map(|t| t.duration) else {
+                    continue;
+                };
+                let cut = [0.0, 0.16, 0.42, 0.52, 0.6, 0.86, 1.0];
+                let kinds = [K::Intro, K::Main, K::Break, K::Build, K::Main, K::Outro];
+                let phrases = kinds
+                    .iter()
+                    .enumerate()
+                    .map(|(i, kind)| Phrase {
+                        start: cut[i] * dur,
+                        end: cut[i + 1] * dur,
+                        kind: *kind,
+                    })
+                    .collect();
+                let overview = (0..analysis::OVERVIEW_POINTS)
+                    .map(|i| {
+                        let x = i as f64 / analysis::OVERVIEW_POINTS as f64;
+                        let loud = if (0.16..0.42).contains(&x) || (0.6..0.86).contains(&x) {
+                            1.0
+                        } else {
+                            0.55
+                        };
+                        (loud * (200.0 + 50.0 * (i as f64 * 0.7).sin())) as u8
+                    })
+                    .collect();
+                let _ = self.library.set_phrases(*id, phrases, overview, false, 32);
+                let vocals = if k % 3 == 2 {
+                    Vec::new()
+                } else {
+                    vec![(0.2 * dur, 0.38 * dur), (0.64 * dur, 0.8 * dur)]
+                };
+                let _ = self.library.set_vocals(*id, vocals);
+            }
+            if let Some(&pid) = ids.get(2) {
+                let start = self
+                    .library
+                    .get(pid)
+                    .map(crate::preview_player::start_position)
+                    .unwrap_or(0.0);
+                self.preview.track = Some(pid);
+                let samples: Vec<f32> = (0..44_100 * 60)
+                    .flat_map(|i| {
+                        let v = (i as f32 * 0.03).sin() * 0.05;
+                        [v, v]
+                    })
+                    .collect();
+                self.engine.send(Command::PreviewPlay(Arc::new(
+                    core_audio::preview::PreviewBuffer {
+                        track: pid,
+                        samples,
+                        rate: 44_100,
+                        offset_secs: start,
+                    },
+                )));
+            }
             let v: Vec<TrackId> = ids.iter().copied().take(6).collect();
             self.browser.selection.click(&v, v[1], false, false);
             self.browser.selection.click(&v, v[4], true, false);

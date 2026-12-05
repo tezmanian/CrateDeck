@@ -50,7 +50,7 @@ pub fn definitions() -> Vec<Value> {
     vec![
         tool("get_status", "Status", "Aktueller Zustand: geladene Tracks, Position, BPM, Tonart, Sync, Loops, Hot Cues, Mixer, Effekte, Aufnahme.", json!({}), &[]),
         tool("search_library", "Bibliothek durchsuchen",
-            "Sucht in der Sammlung. Freie Wörter müssen in Titel, Artist, Album, Genre, Tonart, Kommentar oder Dateiname vorkommen; dazu Feldfilter: title:, artist:, album:, genre:, comment:, file: (Text), bpm:120-128 / bpm:>=124, key:8A (key:8A~ = harmonisch passend), rating:>=4, year:2020-2024, played:0, duration:>300, added:<30d, lastplayed:>90d (h, d, w, m, y), stems:ki|dsp|yes|no, missing:yes, offline:yes, \"deep house\" für Leerzeichen, Minus schließt aus (-artist:xyz). Liefert Track-IDs für load_track.",
+            "Sucht in der Sammlung. Freie Wörter müssen in Titel, Artist, Album, Genre, Tonart, Kommentar oder Dateiname vorkommen; dazu Feldfilter: title:, artist:, album:, genre:, comment:, file: (Text), bpm:120-128 / bpm:>=124, key:8A (key:8A~ = harmonisch passend), rating:>=4, year:2020-2024, played:0, duration:>300, added:<30d, lastplayed:>90d (h, d, w, m, y), stems:ki|dsp|yes|no, missing:yes, offline:yes, vocals:intro (Intro ohne Gesang) / vocals:none / vocals:yes (nur mit Stems), \"deep house\" für Leerzeichen, Minus schließt aus (-artist:xyz). Liefert Track-IDs für load_track.",
             json!({
                 "query": {"type": "string", "description": "Suchtext mit Feldfiltern, leer = alle"},
                 "sort": {"type": "string", "enum": ["title", "artist", "album", "bpm", "key", "duration", "genre", "added", "plays", "year", "rating", "last_played"]},

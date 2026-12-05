@@ -87,7 +87,7 @@ Manual test run before a release: [docs/QA.md](docs/QA.md).
 | | Jog wheel and mouse scratching without timecode, slip mode, loop rolls, reverse, censor, brake, spinback | ✅ |
 | | One-knob channel effects (filter, dub echo, space, noise, gate/crush, pitch), EQ models (isolator, classic, two bands), Mix Point Link | ✅ |
 | | Library: multiple selection, free columns, field search syntax, covers, missing files and disconnected drives, tag editor (optionally into the files), nested playlist folders, folder view and mirrored crates, smart playlists, duplicates, history sessions, M3U8 and rekordbox XML export, suggestions | ✅ |
-| | Phrase detection for better Automix mix points | open |
+| | Phrase detection (intro, build-up, drop, break, outro) for Automix mix points and optional hot cues; vocal regions from the vocal stem; headphone preview player in the library | ✅ |
 | | Signed packages (macOS notarisation, Windows code signing) | open |
 
 ## Building
@@ -266,6 +266,20 @@ format), playlist folders with a smart playlist and the suggestions panel.*
 * **Suggestions:** the *Suggestions* button shows tracks that mix well after
   the playing deck (played key and tempo) – double-click loads onto the free
   deck.
+* **Preview:** Space or the ▶ in a row plays the track on the **headphones
+  only** (never on the master, no sync, no effects), from the first hot cue or
+  about 30 % in. The strip above the table shows a small overview with phrases
+  and vocals – click to jump. Tracks on a disconnected drive only give a
+  notice.
+* **Phrases:** the analysis splits tracks on the beatgrid into intro,
+  build-up, drop/main part, break and outro (energy per 8 bars). The deck
+  overview shows them as coloured bands; Automix uses the end of the intro
+  and the start of the outro as mix points unless set by hand. *Settings →
+  Library → Hot cues on phrase borders* fills empty slots only.
+* **Vocals:** with stems computed, CrateDeck finds where the vocal stem
+  sings and marks it along the top of the deck overview. Search
+  `vocals:intro` (intro without vocals), `vocals:none` (instrumental) or
+  `vocals:yes`; tracks without stems never match.
 
 ### Four decks
 

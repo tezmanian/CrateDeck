@@ -2,9 +2,10 @@
 
 CrateDeck writes its library as JSON (*File → Export library …*) so other
 programs can read it, and as CSV for spreadsheets. This page describes
-**format version 2**. Readers should check `format` and `version` and ignore
+**format version 3**. Readers should check `format` and `version` and ignore
 fields they do not know – later versions only add fields. Version 1 files
-(CrateDeck 0.5) are the same without the fields marked *(v2)*.
+(CrateDeck 0.5) are the same without the fields marked *(v2)* and *(v3)*,
+version 2 files without those marked *(v3)*.
 
 ## JSON
 
@@ -13,7 +14,7 @@ One UTF-8 JSON object:
 ```json
 {
   "format": "cratedeck-library",
-  "version": 2,
+  "version": 3,
   "app_version": "0.5.0",
   "exported_at": 1764936000,
   "music_folders": ["C:\\Music", "D:\\Promos"],
@@ -31,7 +32,7 @@ One UTF-8 JSON object:
 | Field | Type | Meaning |
 |---|---|---|
 | `format` | string | always `"cratedeck-library"` |
-| `version` | integer | format version (this page: 2) |
+| `version` | integer | format version (this page: 3) |
 | `app_version` | string | CrateDeck version that wrote the file |
 | `exported_at` | integer | unix time (seconds, UTC) |
 | `music_folders` | array of strings | folders imported into CrateDeck (absolute) |
@@ -84,6 +85,9 @@ full export.
 | `color` | integer or null | track colour 0xRRGGBB |
 | `file_format` | string | `"MP3"`, `"FLAC"`, … |
 | `bitrate` | integer | kbit/s (0 = unknown) |
+| `phrases` | array | *(v3)* `{"start": s, "end": s, "kind": "Intro" | "Build" | "Main" | "Break" | "Outro"}` from the phrase analysis, in order |
+| `vocals` | array or null | *(v3)* regions with vocals `[start, end]` in seconds, found in the vocal stem; `null` = not known (no stems), `[]` = no vocals |
+| `overview` | array of integers | *(v3)* small overview waveform, peaks 0–255 (400 values; may be empty) |
 
 A grid marker is `{"time": seconds, "beat": integer, "bpm": number}`. Between
 two markers the tempo is constant; `beat` counts beats from the first
@@ -163,6 +167,7 @@ audio files) and `manifest.json`
 `library.sqlite` in the data folder is an SQLite 3 database with plain
 tables (`tracks`, `hot_cues`, `grid_markers`, `lists`, `list_items`,
 `history`, `folders`, `settings`, `unreadable`, `list_folders`,
-`smart_lists`, `history_breaks`, `volumes`); the schema version (4) is in
+`smart_lists`, `history_breaks`, `volumes`, `phrases`, `vocal_regions`,
+`track_extras`); the schema version (5) is in
 `PRAGMA user_version`. It can be opened read-only with any SQLite tool. Do not
 write to it while CrateDeck runs; for exchange use the JSON export.
