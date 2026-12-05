@@ -20,7 +20,9 @@ pub mod grid;
 pub mod key;
 pub mod loudness;
 pub mod mixpoints;
+pub mod phrases;
 pub mod stems;
+pub mod vocals;
 pub mod waveform;
 
 pub use bpm::{detect_bpm, BpmOptions, BpmResult};
@@ -50,6 +52,30 @@ pub struct AnalysisResult {
     /// empty when the constant grid (`bpm`, `grid_offset_sec`) fits.
     #[serde(default)]
     pub grid: Vec<grid::GridMarker>,
+    /// Phrases (intro, build-up, main, break, outro) on the grid.
+    #[serde(default)]
+    pub phrases: Vec<phrases::Phrase>,
+    /// Small overview waveform (peaks 0..255, [`OVERVIEW_POINTS`] values).
+    #[serde(default)]
+    pub overview: Vec<u8>,
+}
+
+/// Number of points of the small overview waveform.
+pub const OVERVIEW_POINTS: usize = 400;
+
+/// A small overview waveform: the peak of each of `n` parts, 0..255
+/// (square-root scaled so quiet parts stay visible).
+pub fn overview_peaks(mono: &[f32], n: usize) -> Vec<u8> {
+    if mono.is_empty() || n == 0 {
+        return Vec::new();
+    }
+    let len = mono.len().div_ceil(n).max(1);
+    mono.chunks(len)
+        .map(|c| {
+            let p = c.iter().fold(0.0f32, |m, v| m.max(v.abs())).min(1.0);
+            (p.sqrt() * 255.0).round() as u8
+        })
+        .collect()
 }
 
 /// Mix an interleaved stereo buffer down to mono.
@@ -85,11 +111,25 @@ pub fn analyze_mono(mono: &[f32], sample_rate: u32, opts: &BpmOptions) -> Analys
     AnalysisResult {
         bpm: found.map(|b| b.bpm).unwrap_or(0.0),
         grid_offset_sec: offset,
-        grid,
         key,
         duration_sec: mono.len() as f64 / sample_rate.max(1) as f64,
         loudness_lufs: None,
         audible: mixpoints::audible_range(mono, sample_rate, mixpoints::AUDIBLE_DB),
+        phrases: match found {
+            Some(_) if !grid.is_empty() => phrases::analyse(
+                mono,
+                sample_rate,
+                &beatgrid::BeatGrid::from_markers(grid.clone()),
+            ),
+            Some(b) => phrases::analyse(
+                mono,
+                sample_rate,
+                &beatgrid::BeatGrid::constant(b.bpm, offset),
+            ),
+            None => Vec::new(),
+        },
+        overview: overview_peaks(mono, OVERVIEW_POINTS),
+        grid,
     }
 }
 
