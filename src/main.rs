@@ -28,6 +28,7 @@ mod control;
 mod covers;
 mod crash;
 mod demo;
+mod drives;
 mod file_state;
 mod grid_edit;
 mod i18n_en;

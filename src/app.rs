@@ -301,6 +301,8 @@ pub struct CrateDeckApp {
     pub covers: crate::covers::Covers,
     /// Which track files exist.
     pub files: crate::file_state::FileState,
+    /// External drives: connected or not, moved, paused jobs.
+    pub drives: crate::drives::Drives,
     /// Open tag editor.
     pub tag_editor: Option<crate::tag_editor::TagEditor>,
     /// Smart playlist editor, import mode, duplicates.
@@ -425,6 +427,10 @@ impl CrateDeckApp {
             mix_link: None,
             covers: crate::covers::Covers::new(cc.egui_ctx.clone()),
             files: crate::file_state::FileState::new(cc.egui_ctx.clone()),
+            drives: {
+                let c = cc.egui_ctx.clone();
+                crate::drives::Drives::start(Duration::from_secs(3), move || c.request_repaint())
+            },
             tag_editor: None,
             lib_windows: Default::default(),
             lib_io: crate::library_io::LibraryIo {
@@ -647,6 +653,20 @@ impl CrateDeckApp {
         let Some(track) = self.library.get(id).cloned() else {
             return;
         };
+        if crate::drives::is_offline(&track.path) {
+            let name = self
+                .library
+                .drive_label_of(&track.path)
+                .unwrap_or_else(|| track.path.display().to_string());
+            self.set_status(
+                tf!(
+                    "Laufwerk ‚{name}‘ ist nicht verbunden",
+                    "Drive ‘{name}’ is not connected"
+                ),
+                true,
+            );
+            return;
+        }
         if !track.path.is_file() {
             self.set_status(
                 tf!(
@@ -954,8 +974,10 @@ impl CrateDeckApp {
                 WorkerMsg::ImportDone { tracks, folder } => {
                     self.import_progress = None;
                     let n_found = tracks.len();
+                    let mut n_new = 0;
                     match self.library.add_scanned(tracks) {
                         Ok(ids) => {
+                            n_new = ids.len();
                             self.set_status(
                                 tf!(
                                     "{} neue Tracks importiert ({} gefunden)",
@@ -981,7 +1003,9 @@ impl CrateDeckApp {
                     }
                     if let Some(f) = folder {
                         let _ = self.library.add_folder(f.clone());
-                        self.apply_import_mode(&f);
+                        if !self.drive_synced(&f, n_new) {
+                            self.apply_import_mode(&f);
+                        }
                         self.restart_watcher(ctx);
                     }
                     self.browser.view_key = None;
@@ -1040,6 +1064,11 @@ impl CrateDeckApp {
                     result,
                 } => self.sample_recorded(slot, beats, result),
                 WorkerMsg::FilesGone => self.files.dirty = true,
+                WorkerMsg::AnalysisDeferred { track } => {
+                    self.analyzer.finished(track);
+                    self.drives.deferred_analysis.push(track);
+                }
+                WorkerMsg::StemsDeferred { track } => self.drives.deferred_stems.push(track),
                 WorkerMsg::NewFiles(files) => {
                     // Moved files keep their track (cues, lists); only the
                     // rest is scanned as new.
@@ -2215,6 +2244,7 @@ impl eframe::App for CrateDeckApp {
         self.mix_link_tick();
         self.library_io_tick();
         self.library_tick();
+        self.drives_tick(ctx);
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.update_midi_leds();
         self.update_display_positions(dt);

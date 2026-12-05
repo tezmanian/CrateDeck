@@ -10,12 +10,15 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{HistoryEntry, Library, ListKind, Result, Track, TrackId, TrackList};
+use crate::{
+    HistoryEntry, Library, ListFolder, ListKind, Result, SmartList, Track, TrackId, TrackList,
+    VolumeRecord,
+};
 
 /// Name in the `format` field.
 pub const FORMAT: &str = "cratedeck-library";
 /// Version of the JSON format.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// What to export (`None` = everything).
 #[derive(Debug, Clone, Default)]
@@ -74,6 +77,12 @@ pub struct ExportList {
     pub kind: String,
     /// Track ids in order.
     pub tracks: Vec<TrackId>,
+    /// Playlist folder it is in (version 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<u64>,
+    /// Music folder a mirrored crate stays connected to (version 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<PathBuf>,
 }
 
 /// The whole export file.
@@ -95,6 +104,21 @@ pub struct ExportFile {
     pub lists: Vec<ExportList>,
     /// Play history of the exported tracks, oldest first.
     pub history: Vec<HistoryEntry>,
+    /// Playlist folders (version 2).
+    #[serde(default)]
+    pub list_folders: Vec<ListFolder>,
+    /// Smart playlists (version 2).
+    #[serde(default)]
+    pub smart_lists: Vec<SmartList>,
+    /// Manual session starts of the history, unix ms (version 2).
+    #[serde(default)]
+    pub history_breaks: Vec<u64>,
+    /// Drives of the music folders (version 2).
+    #[serde(default)]
+    pub volumes: Vec<VolumeRecord>,
+    /// Music folders shown in the folder view (version 2; absent = all).
+    #[serde(default)]
+    pub folder_view: Option<Vec<PathBuf>>,
 }
 
 /// Relative path of `p` inside the longest matching folder.
@@ -142,8 +166,11 @@ pub fn build(lib: &Library, scope: &Scope) -> ExportFile {
                 ListKind::Crate => "crate".into(),
             },
             tracks: l.tracks.clone(),
+            folder: l.folder,
+            linked: l.linked.clone(),
         })
         .collect();
+    let whole = scope.lists.is_none();
     ExportFile {
         format: FORMAT.into(),
         version: VERSION,
@@ -168,6 +195,31 @@ pub fn build(lib: &Library, scope: &Scope) -> ExportFile {
             .filter(|h| ids.contains(&h.track))
             .copied()
             .collect(),
+        list_folders: if whole {
+            lib.list_folders().to_vec()
+        } else {
+            Vec::new()
+        },
+        smart_lists: if whole {
+            lib.smart_lists().to_vec()
+        } else {
+            Vec::new()
+        },
+        history_breaks: if whole {
+            lib.history_breaks.clone()
+        } else {
+            Vec::new()
+        },
+        volumes: if whole {
+            lib.volumes().to_vec()
+        } else {
+            Vec::new()
+        },
+        folder_view: if whole {
+            lib.setting::<Vec<PathBuf>>(crate::organize::FOLDER_VIEW)
+        } else {
+            None
+        },
     }
 }
 
@@ -224,10 +276,27 @@ impl ExportFile {
                     ListKind::Playlist
                 },
                 tracks: l.tracks.clone(),
-                ..Default::default()
+                folder: l.folder,
+                linked: l.linked.clone(),
             });
         }
         lib.import_history(&self.history);
+        for f in &self.list_folders {
+            lib.import_list_folder(f.clone());
+        }
+        for m in &self.smart_lists {
+            lib.import_smart(m.clone());
+        }
+        for b in &self.history_breaks {
+            lib.history_breaks.push(*b);
+            lib.write(crate::store::WriteOp::AddHistoryBreak(*b));
+        }
+        for v in &self.volumes {
+            let _ = lib.put_volume(v.clone());
+        }
+        if let Some(roots) = &self.folder_view {
+            let _ = lib.set_setting(crate::organize::FOLDER_VIEW, roots);
+        }
         lib.folders = self.music_folders.clone();
         lib
     }
@@ -331,6 +400,22 @@ impl Library {
         self.lists.sort_by_key(|l| l.id);
     }
 
+    /// Add a playlist folder with its own id (importers).
+    pub fn import_list_folder(&mut self, f: ListFolder) {
+        self.next_id = self.next_id.max(f.id + 1);
+        self.write(crate::store::WriteOp::PutListFolder(f.clone()));
+        self.list_folders.retain(|x| x.id != f.id);
+        self.list_folders.push(f);
+    }
+
+    /// Add a smart playlist with its own id (importers).
+    pub fn import_smart(&mut self, m: SmartList) {
+        self.next_id = self.next_id.max(m.id + 1);
+        self.write(crate::store::WriteOp::PutSmart(m.clone()));
+        self.smart.retain(|x| x.id != m.id);
+        self.smart.push(m);
+    }
+
     /// Append history entries (importers).
     pub fn import_history(&mut self, h: &[HistoryEntry]) {
         for e in h {
@@ -390,6 +475,26 @@ mod tests {
         let c = lib.create_list("Crate", ListKind::Crate).unwrap();
         lib.add_to_list(c, &[ids[0]]).unwrap();
         lib.record_play(ids[0]).unwrap();
+        // Version 2: folders, smart playlists, sessions, drives.
+        let fo = lib.create_list_folder("Gigs", None).unwrap();
+        lib.move_to_folder(p, Some(fo)).unwrap();
+        lib.create_smart(crate::SmartList {
+            name: "Fast".into(),
+            folder: Some(fo),
+            rules: "bpm:>=124".into(),
+            limit: 10,
+            ..Default::default()
+        })
+        .unwrap();
+        lib.start_new_session().unwrap();
+        lib.put_volume(VolumeRecord {
+            root: "/music".into(),
+            volume_id: "AB12".into(),
+            label: "USB".into(),
+            relative: "music".into(),
+        })
+        .unwrap();
+        lib.set_folder_view(Path::new("/music"), true).unwrap();
         lib
     }
 
@@ -403,6 +508,12 @@ mod tests {
         assert_eq!(copy.tracks(), lib.tracks(), "every field");
         assert_eq!(copy.lists(), lib.lists(), "order and repeats");
         assert_eq!(copy.history(), lib.history());
+        assert_eq!(copy.list_folders(), lib.list_folders());
+        assert_eq!(copy.smart_lists(), lib.smart_lists());
+        assert_eq!(copy.sessions(), lib.sessions());
+        assert_eq!(copy.history_breaks, lib.history_breaks);
+        assert_eq!(copy.volumes(), lib.volumes());
+        assert_eq!(copy.folder_view_roots(), lib.folder_view_roots());
         // Paths: absolute and relative to the closest music folder.
         let a = &back.tracks[0];
         assert_eq!(
@@ -421,6 +532,32 @@ mod tests {
                 .join("deep")
                 .join("A, \"quoted\".mp3")
         );
+    }
+
+    #[test]
+    fn version_1_files_still_load() {
+        let lib = sample();
+        let mut v: serde_json::Value =
+            serde_json::from_str(&to_json(&lib, &Scope::default()).unwrap()).unwrap();
+        let o = v.as_object_mut().unwrap();
+        o.insert("version".into(), 1.into());
+        for k in [
+            "list_folders",
+            "smart_lists",
+            "history_breaks",
+            "volumes",
+            "folder_view",
+        ] {
+            o.remove(k);
+        }
+        for l in o["lists"].as_array_mut().unwrap() {
+            l.as_object_mut().unwrap().remove("folder");
+        }
+        let back = read_json(&v.to_string()).unwrap();
+        let copy = back.to_library(None);
+        assert_eq!(copy.tracks(), lib.tracks());
+        assert!(copy.list_folders().is_empty());
+        assert_eq!(copy.lists().len(), 2);
     }
 
     #[test]

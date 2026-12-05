@@ -222,7 +222,8 @@ fn folder_node(app: &mut CrateDeckApp, ui: &mut egui::Ui, n: &FolderNode) {
     let src = Source::Folder(n.key, rec);
     let selected =
         matches!(app.browser.source, Source::Folder(k, _) if k == n.key) && !app.samples.show;
-    let label = format!("{} ({})", n.name, n.count);
+    let off = app.drives.now.offline.iter().any(|r| n.path.starts_with(r));
+    let label = format!("{}{} ({})", if off { "⏏ " } else { "" }, n.name, n.count);
     if n.children.is_empty() {
         ui.horizontal(|ui| {
             ui.add_space(18.0);

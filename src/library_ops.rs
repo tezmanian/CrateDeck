@@ -42,7 +42,144 @@ impl CrateDeckApp {
 
     /// Music folders on drives that are not connected.
     pub fn offline_roots(&self) -> Vec<PathBuf> {
-        Vec::new()
+        self.drives.now.offline.clone()
+    }
+
+    /// Per frame: results of the drive check.
+    pub fn drives_tick(&mut self, ctx: &egui::Context) {
+        if self.demo_mode {
+            return;
+        }
+        self.drives
+            .update(&self.library.folders, self.library.volumes());
+        let Ok(c) = self.drives.rx.try_recv() else {
+            return;
+        };
+        for r in &c.records {
+            let _ = self.library.put_volume(r.clone());
+        }
+        let mut restart = false;
+        // A drive came back under another letter / mount point.
+        for (from, to) in &c.moved {
+            let n = self.library.move_music_folder(from, to).unwrap_or(0);
+            for f in &mut self.cfg.sample_folders {
+                if let Ok(rest) = f.strip_prefix(from) {
+                    *f = to.join(rest);
+                }
+            }
+            self.sampler_save();
+            let banks = crate::sampler_banks::relink_prefix(&crate::sampler::Bank::dir(), from, to)
+                .unwrap_or(0);
+            if banks > 0 {
+                let name = self.sampler.bank.name.clone();
+                if let Ok(b) = crate::sampler::Bank::load_from(&crate::sampler::Bank::dir(), &name)
+                {
+                    self.sampler.bank = b;
+                    self.sampler_reload_all(ctx);
+                }
+            }
+            self.set_status(
+                tf!(
+                    "Laufwerk jetzt unter {} – {n} Tracks und {banks} Sampler-Slots angepasst",
+                    "Drive now at {} – {n} tracks and {banks} sampler slots updated",
+                    to.display()
+                ),
+                false,
+            );
+            restart = true;
+        }
+        let before = std::mem::take(&mut self.drives.now);
+        crate::drives::set_offline(&c.offline);
+        // Unplugged: jobs on it pause (they report back as deferred).
+        for (root, label) in c.offline.iter().zip(&c.offline_labels) {
+            if !before.offline.contains(root) {
+                let name = if label.is_empty() {
+                    root.display().to_string()
+                } else {
+                    label.clone()
+                };
+                self.set_status(
+                    tf!(
+                        "Laufwerk ‚{name}‘ getrennt – Analyse und Stems dafür pausieren",
+                        "Drive ‘{name}’ disconnected – analysis and stems for it are paused"
+                    ),
+                    true,
+                );
+            }
+        }
+        // Plugged in again: watch it, sync it, resume its jobs.
+        for (root, label) in before.offline.iter().zip(&before.offline_labels) {
+            if c.offline.contains(root) || c.moved.iter().any(|(f, _)| f == root) {
+                continue;
+            }
+            restart = true;
+            let name = if label.is_empty() {
+                root.display().to_string()
+            } else {
+                label.clone()
+            };
+            self.drives.syncing.push((root.clone(), name));
+            crate::workers::spawn_import(root.clone(), self.tx.clone(), ctx.clone());
+            self.resume_jobs(root, ctx);
+        }
+        if restart {
+            self.restart_watcher(ctx);
+        }
+        self.files.dirty = true;
+        self.drives.now = c;
+        self.invalidate_view();
+    }
+
+    /// Analysis and stem jobs paused for a drive start again.
+    fn resume_jobs(&mut self, root: &std::path::Path, ctx: &egui::Context) {
+        let opts = self.bpm_options();
+        let (analyse, keep): (Vec<TrackId>, Vec<TrackId>) =
+            std::mem::take(&mut self.drives.deferred_analysis)
+                .into_iter()
+                .partition(|id| {
+                    self.library
+                        .get(*id)
+                        .is_some_and(|t| t.path.starts_with(root))
+                });
+        self.drives.deferred_analysis = keep;
+        for id in analyse {
+            if let Some(p) = self.library.get(id).map(|t| t.path.clone()) {
+                self.analyzer.queue(id, p, opts, ctx);
+            }
+        }
+        let (stems, keep): (Vec<TrackId>, Vec<TrackId>) =
+            std::mem::take(&mut self.drives.deferred_stems)
+                .into_iter()
+                .partition(|id| {
+                    self.library
+                        .get(*id)
+                        .is_some_and(|t| t.path.starts_with(root))
+                });
+        self.drives.deferred_stems = keep;
+        let tracks: Vec<library::Track> = stems
+            .iter()
+            .filter_map(|id| self.library.get(*id).cloned())
+            .collect();
+        if !tracks.is_empty() {
+            self.stem_batch.queue(tracks, self.stem_model());
+        }
+    }
+
+    /// The import of `folder` was the quick sync after its drive came back:
+    /// tell how many tracks are new. Returns false for a normal import.
+    pub fn drive_synced(&mut self, folder: &std::path::Path, new: usize) -> bool {
+        let Some(i) = self.drives.syncing.iter().position(|(f, _)| f == folder) else {
+            return false;
+        };
+        let (_, name) = self.drives.syncing.remove(i);
+        self.set_status(
+            tf!(
+                "Laufwerk ‚{name}‘ verbunden – {new} neue Tracks",
+                "Drive ‘{name}’ connected – {new} new tracks"
+            ),
+            false,
+        );
+        true
     }
 
     /// The tracks an action on row `id` acts on (the selection, or the row).

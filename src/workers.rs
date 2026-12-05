@@ -152,6 +152,16 @@ pub enum WorkerMsg {
     NewFiles(Vec<PathBuf>),
     /// Files or folders were removed or renamed in a watched folder.
     FilesGone,
+    /// Analysis stopped because the drive of the file went away.
+    AnalysisDeferred {
+        /// Track id.
+        track: TrackId,
+    },
+    /// Stem job stopped because the drive of the file went away.
+    StemsDeferred {
+        /// Track id.
+        track: TrackId,
+    },
     /// A sampler slot is decoded.
     SampleReady {
         /// Slot.
@@ -340,6 +350,11 @@ impl Analyzer {
             if cancel.load(Ordering::Relaxed) {
                 return;
             }
+            if crate::drives::is_offline(&path) {
+                let _ = tx.send(WorkerMsg::AnalysisDeferred { track: id });
+                ctx.request_repaint();
+                return;
+            }
             let msg = match core_audio::track::decode_native(&path, Some(&cancel)) {
                 Ok((samples, sr)) => {
                     let loudness = analysis::loudness::integrated_lufs(&samples, sr);
@@ -348,6 +363,10 @@ impl Analyzer {
                     let mut result = analysis::analyze_mono(&mono, sr, &opts);
                     result.loudness_lufs = loudness;
                     WorkerMsg::Analyzed { track: id, result }
+                }
+                // The drive went away while reading: try again later.
+                Err(_) if crate::drives::is_offline(&path) || !path.exists() => {
+                    WorkerMsg::AnalysisDeferred { track: id }
                 }
                 Err(_) => WorkerMsg::AnalysisFailed { track: id },
             };
@@ -653,7 +672,10 @@ impl StemBatch {
                         && (ai.is_none()
                             || crate::stems_cache::cached_separator(&track).as_deref()
                                 == Some(sep.name()));
-                    if !up_to_date {
+                    let gone = crate::drives::is_offline(&track.path) || !track.path.exists();
+                    if gone {
+                        let _ = out.send(WorkerMsg::StemsDeferred { track: track.id });
+                    } else if !up_to_date {
                         let ctx2 = ctx.clone();
                         let p3 = p2.clone();
                         let on_progress = move |p: f32| {
@@ -679,6 +701,9 @@ impl StemBatch {
                                     track: track.id,
                                     source: sep.name().to_string(),
                                 });
+                            }
+                            Err(_) if !track.path.exists() => {
+                                let _ = out.send(WorkerMsg::StemsDeferred { track: track.id });
                             }
                             Err(e) => tracing::warn!("Stems für „{}“: {e}", track.title),
                         }

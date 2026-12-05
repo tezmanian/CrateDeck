@@ -30,6 +30,7 @@ pub mod sessions;
 pub mod sqlite;
 pub mod store;
 pub mod tags;
+pub mod volumes;
 mod writer;
 
 use std::collections::HashMap;

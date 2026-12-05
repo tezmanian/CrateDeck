@@ -172,6 +172,26 @@ impl Library {
             }
         }
         self.write(crate::store::WriteOp::SetFolders(self.folders.clone()));
+        // Crates connected to a folder follow it.
+        let mut moved_lists = Vec::new();
+        for l in &mut self.lists {
+            if let Some(rest) = l.linked.as_ref().and_then(|d| d.strip_prefix(from).ok()) {
+                l.linked = Some(to.join(rest));
+                moved_lists.push(l.clone());
+            }
+        }
+        for l in moved_lists {
+            self.write(crate::store::WriteOp::PutList(l));
+        }
+        // The folder view follows too.
+        if let Some(roots) = self.setting::<Vec<PathBuf>>(crate::organize::FOLDER_VIEW) {
+            let roots: Vec<PathBuf> = roots
+                .into_iter()
+                .map(|r| r.strip_prefix(from).map(|rest| to.join(rest)).unwrap_or(r))
+                .collect();
+            self.set_setting(crate::organize::FOLDER_VIEW, &roots)?;
+        }
+        self.revision += 1;
         Ok(n)
     }
 }

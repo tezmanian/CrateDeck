@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// Setting with the music folders shown in the folder view.
-const FOLDER_VIEW: &str = "folder_view_roots";
+pub(crate) const FOLDER_VIEW: &str = "folder_view_roots";
 
 /// A folder of the folder view.
 #[derive(Debug, Clone, PartialEq)]

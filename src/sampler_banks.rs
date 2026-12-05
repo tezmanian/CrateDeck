@@ -218,6 +218,34 @@ pub fn relink(dir: &Path, old: &Path, new: &Path) -> Result<usize, String> {
     Ok(n)
 }
 
+/// Point every slot below folder `from` to the same place below `to` (a
+/// drive got a new letter or mount point). Returns the slots changed.
+pub fn relink_prefix(dir: &Path, from: &Path, to: &Path) -> Result<usize, String> {
+    let mut n = 0;
+    for name in Bank::list_in(dir) {
+        let Ok(mut b) = Bank::load_from(dir, &name) else {
+            continue;
+        };
+        let mut changed = false;
+        for s in &mut b.slots {
+            let new = s
+                .path
+                .as_deref()
+                .and_then(|p| p.strip_prefix(from).ok())
+                .map(|rest| to.join(rest));
+            if let Some(p) = new {
+                s.path = Some(p);
+                changed = true;
+                n += 1;
+            }
+        }
+        if changed {
+            b.save_in(dir)?;
+        }
+    }
+    Ok(n)
+}
+
 /// Export a bank as ZIP: `bank.toml` plus copies of all used audio files
 /// under `audio/` (paths in the TOML are made relative). Returns the
 /// number of audio files.
@@ -503,6 +531,11 @@ mod tests {
             2
         );
         assert!(missing_files(&dir).is_empty());
+        // The drive of the samples gets a new place.
+        let moved = dir.join("E").join("horn.wav");
+        assert_eq!(relink_prefix(&dir, &dir, &dir.join("E")).unwrap(), 2);
+        let b = Bank::load_from(&dir, "A").unwrap();
+        assert_eq!(b.slots[0].path.as_deref(), Some(moved.as_path()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

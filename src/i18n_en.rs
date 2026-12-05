@@ -707,4 +707,5 @@ pub const EN: &[(&str, &str)] = &[
     ("Verbindung zum Ordner lösen", "Disconnect from the folder"),
     ("Aus dem Ordner nehmen", "Take out of the folder"),
     ("Zuletzt gespielt", "Last played"),
+    ("Tracks auf Laufwerken, die gerade nicht angeschlossen sind, ausblenden", "Hide tracks on drives that are not connected right now"),
 ];

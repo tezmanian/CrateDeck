@@ -166,6 +166,21 @@ fn toolbar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         {
             app.browser.filter_missing = !app.browser.filter_missing;
         }
+        let no = app.files.now.offline.len();
+        if (no > 0 || app.browser.filter_online)
+            && ui
+                .selectable_label(
+                    app.browser.filter_online,
+                    tf!(
+                        "⏏ Nur verbundene Laufwerke ({no} getrennt)",
+                        "⏏ Connected drives only ({no} disconnected)"
+                    ),
+                )
+                .on_hover_text(tr("Tracks auf Laufwerken, die gerade nicht angeschlossen sind, ausblenden"))
+                .clicked()
+        {
+            app.browser.filter_online = !app.browser.filter_online;
+        }
         if app.browser.selection.len() > 1 {
             ui.label(
                 RichText::new(tf!(

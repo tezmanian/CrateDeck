@@ -232,4 +232,38 @@ mod tests {
         drop(lib);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn backups_keep_folders_smart_lists_sessions_and_drives() {
+        let dir = std::env::temp_dir().join(format!("cratedeck_bak2_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut lib = Library::open(&dir.join("library.sqlite")).unwrap();
+        let f = lib.create_list_folder("Gigs", None).unwrap();
+        let l = lib.create_list("Set", ListKind::Crate).unwrap();
+        lib.move_to_folder(l, Some(f)).unwrap();
+        lib.create_smart(crate::SmartList {
+            name: "Fast".into(),
+            rules: "bpm:>=128".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        lib.start_new_session().unwrap();
+        lib.put_volume(crate::VolumeRecord {
+            root: "/m".into(),
+            volume_id: "X".into(),
+            label: "USB".into(),
+            relative: "m".into(),
+        })
+        .unwrap();
+        let copy = dir.join("copy.sqlite");
+        lib.backup_to(&copy).unwrap();
+        let back = Library::open(&copy).unwrap();
+        assert_eq!(back.list_folders(), lib.list_folders());
+        assert_eq!(back.list(l).unwrap().folder, Some(f));
+        assert_eq!(back.smart_lists(), lib.smart_lists());
+        assert_eq!(back.history_breaks, lib.history_breaks);
+        assert_eq!(back.volumes(), lib.volumes());
+        drop((lib, back));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

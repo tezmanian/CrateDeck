@@ -2,8 +2,9 @@
 
 CrateDeck writes its library as JSON (*File → Export library …*) so other
 programs can read it, and as CSV for spreadsheets. This page describes
-**format version 1**. Readers should check `format` and `version` and ignore
-fields they do not know – later versions only add fields.
+**format version 2**. Readers should check `format` and `version` and ignore
+fields they do not know – later versions only add fields. Version 1 files
+(CrateDeck 0.5) are the same without the fields marked *(v2)*.
 
 ## JSON
 
@@ -12,30 +13,41 @@ One UTF-8 JSON object:
 ```json
 {
   "format": "cratedeck-library",
-  "version": 1,
+  "version": 2,
   "app_version": "0.5.0",
   "exported_at": 1764936000,
   "music_folders": ["C:\\Music", "D:\\Promos"],
   "tracks": [ … ],
   "lists": [ … ],
-  "history": [ … ]
+  "history": [ … ],
+  "list_folders": [ … ],
+  "smart_lists": [ … ],
+  "history_breaks": [ … ],
+  "volumes": [ … ],
+  "folder_view": [ … ]
 }
 ```
 
 | Field | Type | Meaning |
 |---|---|---|
 | `format` | string | always `"cratedeck-library"` |
-| `version` | integer | format version (this page: 1) |
+| `version` | integer | format version (this page: 2) |
 | `app_version` | string | CrateDeck version that wrote the file |
 | `exported_at` | integer | unix time (seconds, UTC) |
 | `music_folders` | array of strings | folders imported into CrateDeck (absolute) |
 | `tracks` | array | see below |
 | `lists` | array | playlists and crates, see below |
 | `history` | array | play history of the exported tracks, oldest first |
+| `list_folders` | array | *(v2)* playlist folders, see below |
+| `smart_lists` | array | *(v2)* smart playlists, see below |
+| `history_breaks` | array of integers | *(v2)* unix ms where the user started a new history session by hand |
+| `volumes` | array | *(v2)* the drive of each music folder, see below |
+| `folder_view` | array of strings or null | *(v2)* music folders shown in the folder view; `null` = all |
 
 An export of a selection (a playlist, a crate or a search result) contains
 only those tracks, only the chosen list (or none) and only the history of
-those tracks.
+those tracks; folders, smart playlists, sessions and drives are only in a
+full export.
 
 ### Track
 
@@ -68,6 +80,10 @@ those tracks.
 | `mix_in_manual`, `mix_out_manual` | bool | the point was set by hand |
 | `grid` | array | tempo markers of a variable grid (empty: constant grid from `bpm` and `grid_offset`) |
 | `auto_markers` | array | variable grid of the analysis (for "reset") |
+| `year` | integer | release year (0 = unknown) |
+| `color` | integer or null | track colour 0xRRGGBB |
+| `file_format` | string | `"MP3"`, `"FLAC"`, … |
+| `bitrate` | integer | kbit/s (0 = unknown) |
 
 A grid marker is `{"time": seconds, "beat": integer, "bpm": number}`. Between
 two markers the tempo is constant; `beat` counts beats from the first
@@ -81,6 +97,33 @@ downbeat (beat 0), so `beat % 4 == 0` is a bar start.
 | `name` | string | name |
 | `kind` | string | `"playlist"` (order matters, a track may appear several times) or `"crate"` (a set) |
 | `tracks` | array of integers | track ids in order |
+| `folder` | integer, optional | *(v2)* id of the playlist folder it is in (absent = top level) |
+| `linked` | string, optional | *(v2)* a crate mirrored from a music folder stays connected to this directory: new files there are added (never removed) |
+
+### Playlist folder *(v2)*
+
+`{"id": integer, "name": string, "parent": folder id or null, "sort": integer}` –
+folders nest; `sort` orders siblings. Ids share one space with lists.
+
+### Smart playlist *(v2)*
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | integer | id (same space as lists) |
+| `name` | string | name |
+| `folder` | integer or null | playlist folder |
+| `rules` | string | rules in the search syntax, e.g. `genre:techno bpm:124-128 rating:>=4` |
+| `match_any` | bool | one rule is enough (else all must match) |
+| `sort` | string or null | sort column (`"Bpm"`, `"Added"`, …) |
+| `ascending` | bool | sort direction |
+| `limit` | integer | at most this many tracks (0 = all) |
+
+### Drive *(v2)*
+
+`{"root": music folder, "volume_id": string, "label": string, "relative": path of the folder inside the drive}`.
+`volume_id` is the Windows volume serial (8 hex digits), the Linux file
+system UUID or the macOS volume UUID. When the drive comes back under another
+letter or mount point, CrateDeck replaces `root` in every path.
 
 ### History entry
 
@@ -119,6 +162,7 @@ audio files) and `manifest.json`
 
 `library.sqlite` in the data folder is an SQLite 3 database with plain
 tables (`tracks`, `hot_cues`, `grid_markers`, `lists`, `list_items`,
-`history`, `folders`, `settings`, `unreadable`); the schema version is in
+`history`, `folders`, `settings`, `unreadable`, `list_folders`,
+`smart_lists`, `history_breaks`, `volumes`); the schema version (4) is in
 `PRAGMA user_version`. It can be opened read-only with any SQLite tool. Do not
 write to it while CrateDeck runs; for exchange use the JSON export.
