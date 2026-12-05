@@ -331,6 +331,9 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
         st.mix = app.mix_marks(d);
         st.rate = app.display_rate(d);
         st.show_grid = app.cfg.show_grid;
+        st.link_to = app
+            .link_target(d)
+            .filter(|_| app.mix_link.is_none() && app.engine.shared.deck_status[d].playing.get());
         let p = &app.engine.shared.decks[d];
         st.scratch = app.cfg.mouse_scratch
             && !p.vinyl.get()
@@ -378,6 +381,7 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
                 app.grid_drag(d, seconds, done);
             }
             Some(waveform::WaveInput::MixPoint { out, at }) => app.set_mix_point(d, out, at),
+            Some(waveform::WaveInput::Link) => app.toggle_link(d),
             None => {}
         }
         wave_info(app, ui, rect, d);

@@ -43,6 +43,8 @@ pub struct WaveState {
     pub scratch: bool,
     /// Slip: where the track would be without the scratch/loop/reverse (s).
     pub slip: Option<f64>,
+    /// Deck a Mix Point Link from this deck would start (menu entry).
+    pub link_to: Option<usize>,
 }
 
 /// What the user did on the detail waveform.
@@ -57,6 +59,8 @@ pub enum WaveInput {
     /// Mouse held on a playing deck: scratch; `delta` = platter movement in
     /// track seconds since the last frame.
     Scratch { delta: f64 },
+    /// Link the mix-out of this deck with the mix-in of the other deck.
+    Link,
 }
 
 impl WaveState {
@@ -75,6 +79,7 @@ impl WaveState {
             show_grid: true,
             scratch: false,
             slip: Some(st.slip_position.get()).filter(|p| *p >= 0.0),
+            link_to: None,
         }
     }
 }
@@ -527,6 +532,20 @@ pub fn detail(
             }
             if ui.button(auto).clicked() {
                 mix_input = Some(WaveInput::MixPoint { out, at: None });
+                ui.close_menu();
+            }
+        }
+        if let Some(to) = st.link_to {
+            ui.separator();
+            if ui
+                .button(tf!(
+                    "Mix-Out mit dem Mix-In von Deck {} verknüpfen (Link)",
+                    "Link the mix-out with the mix-in of deck {}",
+                    crate::shortcuts::deck_letter(to)
+                ))
+                .clicked()
+            {
+                mix_input = Some(WaveInput::Link);
                 ui.close_menu();
             }
         }

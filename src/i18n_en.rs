@@ -580,4 +580,16 @@ pub const EN: &[(&str, &str)] = &[
     ("2 Bänder", "2 bands"),
     ("Nur Bass und Höhen (+6 dB bis −26 dB), der Mitten-Regler hat keine Wirkung", "Bass and treble only (+6 dB to −26 dB), the mid knob does nothing"),
     ("Gilt für alle Kanäle und wirkt sofort. Die Kill-Tasten (K) schalten in jedem Modell das Band ganz ab.", "Applies to all channels at once. The kill buttons (K) switch the band off completely in every model."),
+    // Mix Point Link.
+    ("Mix Point Link geht nicht, solange Automix läuft", "Mix Point Link is not available while Automix runs"),
+    ("Link: Auf dem Deck ist kein Track geladen", "Link: no track is loaded on the deck"),
+    ("Link: Das Deck mit dem Mix-Out muss laufen", "Link: the deck with the mix-out must be playing"),
+    ("Link: Kein anderes Deck mit einem gestoppten Track", "Link: no other deck with a stopped track"),
+    ("Link: Auf dem anderen Deck ist kein Track geladen", "Link: no track is loaded on the other deck"),
+    ("Link: Das andere Deck läuft schon", "Link: the other deck is already playing"),
+    ("Link aufgehoben", "Link cancelled"),
+    ("Mix Point Link setzen/aufheben", "Mix Point Link on/off"),
+    ("Link aktiv – Beats bis zum Start. Klick: aufheben", "Link active – beats until the start. Click: cancel"),
+    ("Mix Point Link: das andere Deck startet am Mix-Out dieses Tracks taktgenau und gesynct auf seinem Mix-In (Fader bleiben beim DJ). Rechtsklick: Übergang wie Automix", "Mix Point Link: the other deck starts at the mix-out of this track, on the beat and synced, on its mix-in (faders stay with the DJ). Right-click: transition like Automix"),
+    ("Übergang wie Automix (Fader und EQ automatisch)", "Transition like Automix (faders and EQ automated)"),
 ];

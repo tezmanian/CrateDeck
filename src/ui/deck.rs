@@ -684,8 +684,91 @@ impl DeckView {
             } else {
                 phase_meter(app, ui, d);
             }
+            link_button(app, ui, d);
         });
     }
+}
+
+/// Small chain link (two interlocked rings), painted so it needs no icon font.
+pub fn paint_link(painter: &egui::Painter, center: egui::Pos2, color: Color32) {
+    let s = Stroke::new(1.6_f32, color);
+    for dx in [-2.6, 2.6] {
+        let r = Rect::from_center_size(center + vec2(dx, 0.0), vec2(8.0, 5.0));
+        painter.rect_stroke(r, 2.5, s, StrokeKind::Middle);
+    }
+}
+
+/// Mix Point Link: on the playing deck it links its mix-out with the mix-in
+/// of the other deck; while a link runs both decks show it with the beats
+/// until the start. Right-click: "transition like Automix".
+fn link_button(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize) {
+    let st = &app.engine.shared.deck_status[d];
+    let link = app.mix_link.filter(|l| l.from == d || l.to == d);
+    let (label, active, hint) = match link {
+        Some(l) => {
+            let left = app.link_beats_left().unwrap_or(0.0).ceil();
+            let label = if l.from == d {
+                format!("→ {}  {left:.0}", deck_letter(l.to))
+            } else {
+                format!("← {}  {left:.0}", deck_letter(l.from))
+            };
+            (
+                label,
+                true,
+                tr("Link aktiv – Beats bis zum Start. Klick: aufheben"),
+            )
+        }
+        None => {
+            // Only on a playing deck with somewhere to link to.
+            let Some(to) = app
+                .link_target(d)
+                .filter(|_| st.playing.get() && app.mix_link.is_none())
+            else {
+                return;
+            };
+            (
+                format!("LINK {}", deck_letter(to)),
+                false,
+                tr("Mix Point Link: das andere Deck startet am Mix-Out dieses Tracks taktgenau und gesynct auf seinem Mix-In (Fader bleiben beim DJ). Rechtsklick: Übergang wie Automix"),
+            )
+        }
+    };
+    let w = 22.0 + 7.0 * label.chars().count() as f32;
+    let r = widgets::dj_button(
+        ui,
+        &format!("     {label}"),
+        vec2(w, 16.0),
+        ButtonStyle {
+            color: super::automix_ui::AUTOMIX,
+            active,
+            text_size: 10.0,
+        },
+    )
+    .on_hover_text(hint);
+    paint_link(
+        ui.painter(),
+        r.rect.left_center() + vec2(10.0, 0.0),
+        if active {
+            theme::BG
+        } else {
+            super::automix_ui::AUTOMIX
+        },
+    );
+    if r.clicked() {
+        app.toggle_link(d);
+    }
+    r.context_menu(|ui| {
+        if ui
+            .checkbox(
+                &mut app.cfg.link_transition,
+                tr("Übergang wie Automix (Fader und EQ automatisch)"),
+            )
+            .changed()
+            && !app.demo_mode
+        {
+            app.cfg.save();
+        }
+    });
 }
 
 /// "Range too small – switch to ±16 %?" after typing a target BPM.

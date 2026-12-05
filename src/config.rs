@@ -94,6 +94,9 @@ pub struct AppConfig {
     pub channel_fx: String,
     /// EQ model of all channels (id: "isolator", "classic", "two_band").
     pub eq_model: String,
+    /// Mix Point Link runs the transition like Automix (faders and EQ
+    /// automated); off: only the synced start.
+    pub link_transition: bool,
 }
 
 /// Brake lengths offered in the UI: (length, in beats).
@@ -171,6 +174,7 @@ impl Default for AppConfig {
             brake_in_beats: false,
             channel_fx: "filter".into(),
             eq_model: "isolator".into(),
+            link_transition: false,
         }
     }
 }

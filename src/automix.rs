@@ -282,6 +282,12 @@ fn unix_now() -> u64 {
 }
 
 impl Automix {
+    /// A new transition plan id (also used by Mix Point Link).
+    pub fn next_plan_id(&mut self) -> u32 {
+        self.plan_seq = self.plan_seq.wrapping_add(1).max(1);
+        self.plan_seq
+    }
+
     /// The two decks Automix uses.
     pub fn pair(cfg: &crate::config::AppConfig) -> [usize; 2] {
         if cfg.decks() == 4 && cfg.automix.use_cd {

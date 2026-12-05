@@ -260,6 +260,8 @@ pub struct CrateDeckApp {
     pub audio_lost_reported: bool,
     /// The last run crashed: notice with the log path (closed by the user).
     pub crash_notice: Option<crate::crash::CrashNotice>,
+    /// Running Mix Point Link.
+    pub mix_link: Option<crate::mix_link::MixLink>,
 }
 
 impl CrateDeckApp {
@@ -367,6 +369,7 @@ impl CrateDeckApp {
             },
             model_downloads: Default::default(),
             automix: Default::default(),
+            mix_link: None,
             audio_lost_reported: false,
             crash_notice: if demo_mode {
                 None
@@ -1012,6 +1015,7 @@ impl CrateDeckApp {
                 self.browser.scroll_to_selected = true;
             }
             Action::Deck(d, DeckAction::KeySync) => self.key_sync_status(d),
+            Action::Deck(d, DeckAction::MixLink) => self.toggle_link(d),
             Action::Deck(d, a) => {
                 if let Some(g) = crate::grid_edit::GridAction::from_deck_action(a) {
                     self.grid_action_status(d, g);
@@ -1942,6 +1946,15 @@ impl CrateDeckApp {
     }
 
     fn handle_screenshot(&mut self, ctx: &egui::Context) {
+        // CRATEDECK_SHOT_PERFORM: link A → B once the decks run (shows the
+        // link symbol and the countdown).
+        if self.screenshot.as_ref().is_some_and(|s| s.frames == 20)
+            && std::env::var("CRATEDECK_SHOT_PERFORM").is_ok()
+        {
+            if let Err(e) = self.link_mix_points(0, Some(1)) {
+                tracing::warn!("Demo-Link: {e}");
+            }
+        }
         let Some(s) = self.screenshot.as_mut() else {
             return;
         };
@@ -2077,6 +2090,7 @@ impl eframe::App for CrateDeckApp {
         self.update_meters();
         self.sample_rec_poll();
         self.automix_tick(ctx);
+        self.mix_link_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.update_midi_leds();
         self.update_display_positions(dt);

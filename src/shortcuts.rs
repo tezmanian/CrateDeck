@@ -95,6 +95,8 @@ pub enum DeckAction {
     Spinback,
     /// Loop roll (held), index into [`ROLL_SIZES`].
     Roll(u8),
+    /// Mix Point Link from this deck on/off.
+    MixLink,
 }
 
 /// Loop roll lengths of the MIDI/keyboard actions (beats).
@@ -146,7 +148,7 @@ pub enum Action {
     ChannelFxNext,
 }
 
-const DECK_ACTIONS: [DeckAction; 57] = [
+const DECK_ACTIONS: [DeckAction; 58] = [
     DeckAction::Play,
     DeckAction::Cue,
     DeckAction::Sync,
@@ -204,6 +206,7 @@ const DECK_ACTIONS: [DeckAction; 57] = [
     DeckAction::Roll(2),
     DeckAction::Roll(3),
     DeckAction::Roll(4),
+    DeckAction::MixLink,
 ];
 
 impl DeckAction {
@@ -253,6 +256,7 @@ impl DeckAction {
             DeckAction::Censor => "censor".into(),
             DeckAction::Brake => "brake".into(),
             DeckAction::Spinback => "spinback".into(),
+            DeckAction::MixLink => "mix_link".into(),
             DeckAction::Roll(i) => format!(
                 "roll_{}",
                 crate::ui::deck::beats_label(ROLL_SIZES[i as usize % 5]).replace('/', "_")
@@ -308,6 +312,7 @@ impl DeckAction {
             DeckAction::Censor => tr("Censor (halten)").into(),
             DeckAction::Brake => "Brake".into(),
             DeckAction::Spinback => "Spinback".into(),
+            DeckAction::MixLink => tr("Mix Point Link setzen/aufheben").into(),
             DeckAction::Roll(i) => format!(
                 "Roll {}",
                 crate::ui::deck::beats_label(ROLL_SIZES[i as usize % 5])

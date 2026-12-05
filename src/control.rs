@@ -236,7 +236,8 @@ impl Ctl {
                     | DeckAction::GridMarkerAdd
                     | DeckAction::GridMarkerRemove
                     | DeckAction::GridMarkerPrev
-                    | DeckAction::GridMarkerNext => return false,
+                    | DeckAction::GridMarkerNext
+                    | DeckAction::MixLink => return false,
                 }
                 true
             }

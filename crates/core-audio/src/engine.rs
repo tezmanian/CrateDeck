@@ -1507,6 +1507,71 @@ mod tests {
         }
     }
 
+    /// Mix Point Link: B is armed on bar 5 (beat 16) of A without an
+    /// Automix plan. It starts exactly there, synced, and no fader, EQ or
+    /// Automix value changes.
+    #[test]
+    fn link_start_is_exactly_on_the_bar_and_leaves_the_faders() {
+        let (mut e, mut tx, sh) = automix_pair(126.0);
+        sh.decks[0].fader.set(0.9);
+        sh.decks[1].fader.set(0.2);
+        sh.decks[1].eq[0].set(0.5);
+        sh.mixer.crossfader.set(-0.3);
+        tx.push(Command::StartAtBeat {
+            deck: 1,
+            reference: 0,
+            beat: 16.0,
+            sync: true,
+        })
+        .unwrap();
+        let mut out = vec![0.0f32; 2 * 333];
+        let mut started = false;
+        for _ in 0..2_000 {
+            e.process(&mut out, 2);
+            assert_eq!(sh.deck_status[1].armed.get(), !e.decks[1].playing);
+            if e.decks[1].playing && !started {
+                started = true;
+                // Frames past the bar on A and past the mix-in on B (at A's
+                // tempo) are the same within one sample.
+                let past_ref = e.decks[0].pos - 16.0 * e.decks[0].beat_len();
+                let past_in = (e.decks[1].pos - 4.0 * e.decks[1].beat_len()) / e.decks[1].tempo;
+                assert!(
+                    (past_ref - past_in).abs() <= 1.0,
+                    "reference {past_ref} vs incoming {past_in}"
+                );
+                assert!((0.0..333.0).contains(&past_ref), "started in this callback");
+                assert!(e.decks[1].sync, "synced");
+            }
+        }
+        assert!(started);
+        assert!(
+            (e.decks[1].effective_bpm() - 120.0).abs() < 0.01,
+            "at A's tempo"
+        );
+        assert_eq!(sh.decks[0].fader.get(), 0.9);
+        assert_eq!(sh.decks[1].fader.get(), 0.2);
+        assert_eq!(sh.decks[1].eq[0].get(), 0.5);
+        assert_eq!(sh.mixer.crossfader.get(), -0.3);
+        assert!(sh.decks[0].auto_neutral() && sh.decks[1].auto_neutral());
+        assert_eq!(sh.automix.phase.get(), phase::IDLE);
+        // Disarm cancels a waiting start.
+        let (mut e, mut tx, sh) = automix_pair(120.0);
+        tx.push(Command::StartAtBeat {
+            deck: 1,
+            reference: 0,
+            beat: 16.0,
+            sync: true,
+        })
+        .unwrap();
+        e.process(&mut out, 2);
+        assert!(sh.deck_status[1].armed.get());
+        tx.push(Command::Disarm(1)).unwrap();
+        for _ in 0..1_000 {
+            e.process(&mut out, 2);
+        }
+        assert!(!e.decks[1].playing && !sh.deck_status[1].armed.get());
+    }
+
     #[test]
     fn brake_length_in_beats_follows_the_tempo() {
         let (mut e, mut tx, sh) = setup();

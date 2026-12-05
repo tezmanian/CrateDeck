@@ -33,6 +33,7 @@ mod key_shift;
 mod mcp;
 mod mcp_tools;
 mod migrate;
+mod mix_link;
 mod playhead;
 mod sample_rec;
 mod sampler;

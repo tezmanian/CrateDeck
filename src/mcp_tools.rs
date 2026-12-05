@@ -151,6 +151,11 @@ pub fn definitions() -> Vec<Value> {
         tool("automix_start", "Automix starten", "Startet oder setzt den Automix fort (mischt die Warteschlange im Takt auf zwei Decks).", json!({}), &[]),
         tool("automix_pause", "Automix pausieren", "Pausiert den Automix; die Decks spielen weiter, der DJ übernimmt.", json!({}), &[]),
         tool("automix_skip", "Automix: Übergang jetzt", "Mischt ab dem nächsten Takt in den nächsten Track.", json!({}), &[]),
+        tool("link_mix_points", "Mix Point Link",
+            "Verknüpft den Mix-Out des laufenden Decks (deck) mit dem Mix-In des Tracks auf einem anderen, gestoppten Deck (to_deck; ohne: das Partnerdeck A↔B/C↔D oder ein anderes gestopptes Deck). Das andere Deck startet am Takt des Mix-Outs taktgenau und gesynct; Fader und EQ bleiben unverändert, außer transition: true (Übergang wie Automix). cancel: true hebt den Link auf. Antwort mit Countdown in Beats.",
+            json!({"deck": deck_prop(), "to_deck": deck_prop(),
+                   "transition": {"type": "boolean"},
+                   "cancel": {"type": "boolean"}}), &["deck"]),
         tool("suggest_next_tracks", "Passende Tracks vorschlagen",
             "Schlägt Tracks vor, die harmonisch (Camelot) und im Tempo zum laufenden (oder angegebenen) Deck passen. Bereits geladene Tracks sind ausgeschlossen.",
             json!({"deck": deck_prop(),
@@ -309,6 +314,7 @@ fn status(app: &CrateDeckApp) -> Value {
             "eq_model": EqModel::from_u32(m.eq_model.get()).id()
         },
         "effects": fx,
+        "mix_link": link_json(app),
         "recording": app.engine.recorder().is_recording(),
         "audio": {
             "device": out.map(|o| o.device.clone()),
@@ -353,6 +359,21 @@ fn grid_markers_json(g: &analysis::grid::BeatGrid) -> Value {
             })
             .collect(),
     )
+}
+
+/// JSON of the running Mix Point Link (null if none).
+fn link_json(app: &CrateDeckApp) -> Value {
+    match app.mix_link {
+        Some(l) => json!({
+            "from": deck_letter(l.from).to_string(),
+            "to": deck_letter(l.to).to_string(),
+            "start_bar": (l.out_beat / 4.0) as i64 + 1,
+            "mix_in_sec": r2(l.in_time),
+            "beats_left": app.link_beats_left().map(r2),
+            "transition": l.plan_id.is_some(),
+        }),
+        None => Value::Null,
+    }
 }
 
 /// JSON for `automix_status`.
@@ -557,6 +578,22 @@ pub fn execute(
                 other => return Err(format!("Unbekannte Aktion: {other}")),
             }
             Ok(json!({"ok": true}))
+        }
+        "link_mix_points" => {
+            let d = arg_deck(args)?;
+            if args.get("cancel").and_then(Value::as_bool) == Some(true) {
+                let msg = app.unlink().unwrap_or_else(|| "kein Link aktiv".into());
+                return Ok(json!({"ok": true, "message": msg, "mix_link": link_json(app)}));
+            }
+            let to = match args.get("to_deck") {
+                Some(v) => Some(parse_deck(v).ok_or("to_deck muss \"A\"–\"D\" sein")?),
+                None => None,
+            };
+            if let Some(t) = args.get("transition").and_then(Value::as_bool) {
+                app.cfg.link_transition = t;
+            }
+            let msg = app.link_mix_points(d, to)?;
+            Ok(json!({"ok": true, "message": msg, "mix_link": link_json(app)}))
         }
         "seek" => {
             let d = arg_deck(args)?;
