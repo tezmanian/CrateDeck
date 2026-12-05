@@ -13,6 +13,7 @@ pub mod sampler_extra;
 pub mod sampler_ui;
 pub mod settings;
 pub mod sidebar;
+pub mod suggest;
 pub mod theme;
 pub mod timecode_tab;
 pub mod wave_style;

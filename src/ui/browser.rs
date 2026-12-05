@@ -38,6 +38,23 @@ pub fn browser(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 ui.add_space(2.0);
                 if app.library.is_empty() {
                     welcome(app, ui, ctx);
+                } else if app.browser.show_suggest {
+                    let h = ui.available_height();
+                    let w = ui.available_width();
+                    let side = (w * 0.24).clamp(200.0, 300.0);
+                    ui.horizontal_top(|ui| {
+                        ui.allocate_ui_with_layout(
+                            vec2(w - side - 10.0, h),
+                            Layout::top_down(Align::Min),
+                            |ui| table(app, ui, ctx),
+                        );
+                        ui.separator();
+                        ui.allocate_ui_with_layout(
+                            vec2(ui.available_width(), h),
+                            Layout::top_down(Align::Min),
+                            |ui| super::suggest::panel(app, ui, ctx),
+                        );
+                    });
                 } else {
                     table(app, ui, ctx);
                 }
@@ -165,6 +182,13 @@ fn toolbar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 .clicked()
         {
             app.browser.filter_missing = !app.browser.filter_missing;
+        }
+        if ui
+            .selectable_label(app.browser.show_suggest, tr("Vorschläge"))
+            .on_hover_text(tr("Passende nächste Tracks zum laufenden Deck (Tonart und Tempo)"))
+            .clicked()
+        {
+            app.browser.show_suggest = !app.browser.show_suggest;
         }
         let no = app.files.now.offline.len();
         if (no > 0 || app.browser.filter_online)

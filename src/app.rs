@@ -131,6 +131,13 @@ pub struct BrowserState {
     pub relink: Option<crossbeam_channel::Receiver<Vec<(TrackId, PathBuf)>>>,
     /// Folder view includes sub folders.
     pub folder_recursive: bool,
+    /// Suggestions panel shown.
+    pub show_suggest: bool,
+    /// Suggestions and what they were made for.
+    pub suggest_cache: Option<(
+        crate::ui::suggest::SuggestKey,
+        Vec<crate::mcp_tools::Suggestion>,
+    )>,
 }
 
 impl Default for BrowserState {
@@ -159,6 +166,8 @@ impl Default for BrowserState {
             drag_col: None,
             relink: None,
             folder_recursive: true,
+            show_suggest: false,
+            suggest_cache: None,
         }
     }
 }

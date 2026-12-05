@@ -416,6 +416,61 @@ fn automix_status(app: &CrateDeckApp) -> Value {
 }
 
 /// Score how well `cand` follows `key`/`bpm` (higher is better), or `None`.
+/// A suggested next track.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Suggestion {
+    /// Track.
+    pub id: TrackId,
+    /// Why it fits ("gleiche Tonart", …).
+    pub reason: &'static str,
+    /// Tempo change needed in percent.
+    pub tempo_change: f64,
+}
+
+/// Tracks that mix well after deck `d` (key it plays, tempo within `tol`
+/// percent), best first; loaded tracks are left out. Also returns the
+/// reference key and tempo.
+pub fn suggestions(
+    app: &CrateDeckApp,
+    d: usize,
+    tol: f64,
+    limit: usize,
+) -> (Option<analysis::MusicalKey>, f64, Vec<Suggestion>) {
+    let Some(l) = app.decks.get(d).and_then(|x| x.loaded.as_ref()) else {
+        return (None, 0.0, Vec::new());
+    };
+    // The key the deck *plays* (key shift and tempo included).
+    let key = app.played_key(d).map(|k| k.played);
+    let bpm = app.engine.shared.deck_status[d].bpm.get().max(l.bpm);
+    let loaded: Vec<TrackId> = (0..NUM_DECKS)
+        .filter_map(|x| app.decks[x].loaded.as_ref().map(|t| t.id))
+        .collect();
+    let mut scored: Vec<(f64, Suggestion)> = app
+        .library
+        .tracks()
+        .iter()
+        .filter(|t| !loaded.contains(&t.id))
+        .filter_map(|t| {
+            match_score(key, bpm, t, tol).map(|(s, reason, diff)| {
+                (
+                    s,
+                    Suggestion {
+                        id: t.id,
+                        reason,
+                        tempo_change: diff,
+                    },
+                )
+            })
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    (
+        key,
+        bpm,
+        scored.into_iter().take(limit).map(|x| x.1).collect(),
+    )
+}
+
 pub(crate) fn match_score(
     key: Option<analysis::MusicalKey>,
     bpm: f64,
@@ -1050,33 +1105,21 @@ pub fn execute(
             };
             let d = reference.ok_or("Kein Track geladen – zuerst einen Track laden")?;
             let l = app.decks[d].loaded.as_ref().ok_or("Deck ist leer")?;
-            // The key the deck *plays* (key shift and tempo included).
-            let key = app.played_key(d).map(|k| k.played);
-            let played_key = key.map(|k| k.camelot_string()).unwrap_or_default();
-            let bpm = sh.deck_status[d].bpm.get().max(l.bpm);
             let tol = num(args, "bpm_tolerance_percent")
                 .unwrap_or(6.0)
                 .clamp(0.0, 20.0);
             let limit = num(args, "limit").unwrap_or(10.0).clamp(1.0, 100.0) as usize;
-            let loaded: Vec<TrackId> = (0..NUM_DECKS)
-                .filter_map(|x| app.decks[x].loaded.as_ref().map(|t| t.id))
-                .collect();
-            let mut scored: Vec<(f64, Value)> = app
-                .library
-                .tracks()
+            let (key, bpm, found) = suggestions(app, d, tol, limit);
+            let played_key = key.map(|k| k.camelot_string()).unwrap_or_default();
+            let list: Vec<Value> = found
                 .iter()
-                .filter(|t| !loaded.contains(&t.id))
-                .filter_map(|t| {
-                    match_score(key, bpm, t, tol).map(|(s, why, diff)| {
-                        let mut j = track_json(t);
-                        j["reason"] = json!(why);
-                        j["tempo_change_percent"] = json!(r2(diff));
-                        (s, j)
-                    })
+                .filter_map(|s| {
+                    let mut j = track_json(app.library.get(s.id)?);
+                    j["reason"] = json!(s.reason);
+                    j["tempo_change_percent"] = json!(r2(s.tempo_change));
+                    Some(j)
                 })
                 .collect();
-            scored.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let list: Vec<Value> = scored.into_iter().take(limit).map(|x| x.1).collect();
             Ok(
                 json!({"reference": {"deck": deck_letter(d).to_string(), "title": l.title, "key": played_key, "analysed_key": l.key, "bpm": r2(bpm)}, "suggestions": list}),
             )
