@@ -19,6 +19,7 @@ pub mod backup;
 pub mod dupes;
 pub mod export;
 pub mod external;
+pub mod extras;
 pub mod formats;
 pub mod legacy;
 pub mod model;

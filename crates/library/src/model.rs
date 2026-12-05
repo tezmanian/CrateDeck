@@ -116,6 +116,13 @@ pub struct Track {
     pub file_format: String,
     /// Audio bitrate in kbit/s (0 = unknown).
     pub bitrate: u32,
+    /// Phrases from the analysis (intro, build-up, main, break, outro).
+    pub phrases: Vec<analysis::phrases::Phrase>,
+    /// Regions with vocals `(start, end)` from the vocal stem; `None` =
+    /// not known (no stems yet).
+    pub vocals: Option<Vec<(f64, f64)>>,
+    /// Small overview waveform (peaks 0..255) for the preview player.
+    pub overview: Vec<u8>,
     /// Lower-cased search text (not stored).
     #[serde(skip)]
     pub search_text: String,
@@ -186,8 +193,13 @@ impl Track {
     /// beatgrid (so a corrected grid moves them along).
     pub fn mix_points(&self, beats: u32) -> (f64, f64) {
         let audible = self.audible.unwrap_or((0.0, self.duration.max(0.0)));
-        let auto = analysis::mixpoints::mix_points_grid(&self.beat_grid(), audible, beats)
+        let grid_auto = analysis::mixpoints::mix_points_grid(&self.beat_grid(), audible, beats)
             .unwrap_or((audible.0, (audible.1 - 30.0).max(audible.0)));
+        // Phrases known: mix in at the end of the intro, out at the start
+        // of the outro.
+        let (pi, po) = analysis::phrases::mix_suggestion(&self.phrases);
+        let ai = pi.unwrap_or(grid_auto.0);
+        let auto = (ai, po.filter(|o| *o > ai).unwrap_or(grid_auto.1));
         let i = match (self.mix_in_manual, self.mix_in) {
             (true, Some(v)) => v,
             _ => auto.0,

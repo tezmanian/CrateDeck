@@ -10,6 +10,7 @@
 //! added:<30d              added in the last 30 days (h, d, w, m, y); added:>1y older
 //! lastplayed:>90d         not played for 90 days (or never)
 //! stems:ki  stems:dsp  stems:yes  stems:no
+//! vocals:intro  vocals:none  vocals:yes   (from the vocal stem; needs stems)
 //! missing:yes  offline:yes   (file missing / drive not connected)
 //! -artist:xyz  -remix     a leading minus excludes
 //! ```
@@ -110,6 +111,8 @@ pub enum Cond {
     Missing(bool),
     /// On a drive that is not connected.
     Offline(bool),
+    /// Vocal regions: "intro" (intro without vocals), "none", "yes".
+    Vocals(&'static str),
 }
 
 /// A term: a condition, maybe negated.
@@ -288,6 +291,12 @@ pub fn parse(text: &str) -> Query {
             },
             "missing" | "fehlt" => yes_no(&value_l).map(Cond::Missing),
             "offline" => yes_no(&value_l).map(Cond::Offline),
+            "vocals" | "gesang" => match value_l.as_str() {
+                "intro" => Some(Cond::Vocals("intro")),
+                "none" | "no" | "nein" | "kein" => Some(Cond::Vocals("none")),
+                "yes" | "ja" => Some(Cond::Vocals("yes")),
+                _ => None,
+            },
             _ => {
                 q.warnings.push(format!("unknown field “{field}”"));
                 continue;
@@ -351,6 +360,7 @@ impl Cond {
             }
             Cond::Added { secs, newer } => older_than(Some(t.added), *secs, *newer),
             Cond::LastPlayed { secs, newer } => older_than(t.last_played, *secs, *newer),
+            Cond::Vocals(w) => crate::extras::vocals_match(t, w),
             Cond::Stems(w) => match w {
                 StemsWant::Any => t.stems_cached,
                 StemsWant::None => !t.stems_cached,
@@ -435,6 +445,11 @@ mod tests {
         assert!(m("lastplayed:>90d"), "never played counts as long ago");
         assert!(m("year:2020-2024") && m("jahr:2021") && m("duration:>300"));
         assert!(m("stems:no") && !m("stems:ki"));
+        assert!(
+            !m("vocals:none") && !m("vocals:intro"),
+            "no stems: no vocal data"
+        );
+        assert!(parse("vocals:maybe").warnings.len() == 1);
         assert!(m("file:original") && m("titel:deep") && m("artist:x"));
     }
 

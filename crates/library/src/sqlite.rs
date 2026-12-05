@@ -149,6 +149,29 @@ pub const MIGRATIONS: &[&str] = &[
         relative  TEXT NOT NULL DEFAULT ''
     );
     ",
+    // 5: phrases, vocal regions, small overview waveform.
+    "
+    CREATE TABLE phrases (
+        track_id  INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        nr        INTEGER NOT NULL,
+        start_sec REAL NOT NULL,
+        end_sec   REAL NOT NULL,
+        kind      TEXT NOT NULL,
+        PRIMARY KEY (track_id, nr)
+    );
+    CREATE TABLE vocal_regions (
+        track_id  INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+        nr        INTEGER NOT NULL,
+        start_sec REAL NOT NULL,
+        end_sec   REAL NOT NULL,
+        PRIMARY KEY (track_id, nr)
+    );
+    CREATE TABLE track_extras (
+        track_id     INTEGER PRIMARY KEY REFERENCES tracks(id) ON DELETE CASCADE,
+        vocals_known INTEGER NOT NULL DEFAULT 0,
+        overview     BLOB
+    );
+    ",
 ];
 
 /// Current schema version of this build.
@@ -422,6 +445,101 @@ pub(crate) fn put_track(tx: &Transaction, t: &Track) -> Result<()> {
             mk.execute(params![id, auto, nr as i64, m.time, m.beat, m.bpm])
                 .map_err(sql_err)?;
         }
+    }
+    put_extras(tx, t)
+}
+
+/// Phrases, vocal regions and the overview of a track.
+fn put_extras(tx: &Transaction, t: &Track) -> Result<()> {
+    let id = t.id as i64;
+    for table in ["phrases", "vocal_regions", "track_extras"] {
+        tx.prepare_cached(&format!("DELETE FROM {table} WHERE track_id = ?1"))
+            .and_then(|mut s| s.execute([id]))
+            .map_err(sql_err)?;
+    }
+    if !t.phrases.is_empty() {
+        let mut st = tx
+            .prepare_cached(
+                "INSERT INTO phrases (track_id, nr, start_sec, end_sec, kind)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .map_err(sql_err)?;
+        for (nr, p) in t.phrases.iter().enumerate() {
+            st.execute(params![id, nr as i64, p.start, p.end, p.kind.as_str()])
+                .map_err(sql_err)?;
+        }
+    }
+    if let Some(v) = &t.vocals {
+        let mut st = tx
+            .prepare_cached(
+                "INSERT INTO vocal_regions (track_id, nr, start_sec, end_sec)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )
+            .map_err(sql_err)?;
+        for (nr, r) in v.iter().enumerate() {
+            st.execute(params![id, nr as i64, r.0, r.1])
+                .map_err(sql_err)?;
+        }
+    }
+    if t.vocals.is_some() || !t.overview.is_empty() {
+        tx.prepare_cached(
+            "INSERT INTO track_extras (track_id, vocals_known, overview) VALUES (?1, ?2, ?3)",
+        )
+        .and_then(|mut s| {
+            s.execute(params![
+                id,
+                t.vocals.is_some(),
+                (!t.overview.is_empty()).then_some(&t.overview)
+            ])
+        })
+        .map_err(sql_err)?;
+    }
+    Ok(())
+}
+
+/// Read phrases, vocal regions and overviews into the tracks.
+fn load_extras(
+    c: &Connection,
+    tracks: &mut [Track],
+    index: &std::collections::HashMap<u64, usize>,
+) -> Result<()> {
+    let mut st = c
+        .prepare("SELECT track_id, start_sec, end_sec, kind FROM phrases ORDER BY track_id, nr")
+        .map_err(sql_err)?;
+    let mut rows = st.query([]).map_err(sql_err)?;
+    while let Some(r) = rows.next().map_err(sql_err)? {
+        let id = r.get::<_, i64>(0).map_err(sql_err)? as u64;
+        let Some(&i) = index.get(&id) else { continue };
+        let kind: String = r.get(3).map_err(sql_err)?;
+        tracks[i].phrases.push(analysis::phrases::Phrase {
+            start: r.get(1).map_err(sql_err)?,
+            end: r.get(2).map_err(sql_err)?,
+            kind: analysis::phrases::PhraseKind::parse(&kind).unwrap_or_default(),
+        });
+    }
+    let mut st = c
+        .prepare("SELECT track_id, vocals_known, overview FROM track_extras")
+        .map_err(sql_err)?;
+    let mut rows = st.query([]).map_err(sql_err)?;
+    while let Some(r) = rows.next().map_err(sql_err)? {
+        let id = r.get::<_, i64>(0).map_err(sql_err)? as u64;
+        let Some(&i) = index.get(&id) else { continue };
+        if r.get::<_, bool>(1).map_err(sql_err)? {
+            tracks[i].vocals = Some(Vec::new());
+        }
+        if let Some(o) = r.get::<_, Option<Vec<u8>>>(2).map_err(sql_err)? {
+            tracks[i].overview = o;
+        }
+    }
+    let mut st = c
+        .prepare("SELECT track_id, start_sec, end_sec FROM vocal_regions ORDER BY track_id, nr")
+        .map_err(sql_err)?;
+    let mut rows = st.query([]).map_err(sql_err)?;
+    while let Some(r) = rows.next().map_err(sql_err)? {
+        let id = r.get::<_, i64>(0).map_err(sql_err)? as u64;
+        let Some(&i) = index.get(&id) else { continue };
+        let reg = (r.get(1).map_err(sql_err)?, r.get(2).map_err(sql_err)?);
+        tracks[i].vocals.get_or_insert_with(Vec::new).push(reg);
     }
     Ok(())
 }
@@ -716,6 +834,7 @@ pub(crate) fn load_all(c: &Connection) -> Result<Loaded> {
             }
         }
     }
+    load_extras(c, &mut out.tracks, &index)?;
     {
         let mut st = c
             .prepare(

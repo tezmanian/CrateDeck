@@ -255,9 +255,24 @@ mod tests {
             relative: "m".into(),
         })
         .unwrap();
+        let t = lib
+            .add_scanned(vec![crate::Track {
+                path: "/m/p.mp3".into(),
+                ..Default::default()
+            }])
+            .unwrap()[0];
+        let ph = vec![analysis::phrases::Phrase {
+            start: 0.0,
+            end: 30.0,
+            kind: analysis::phrases::PhraseKind::Intro,
+        }];
+        lib.set_phrases(t, ph.clone(), vec![9], false, 32).unwrap();
+        lib.set_vocals(t, vec![(40.0, 50.0)]).unwrap();
         let copy = dir.join("copy.sqlite");
         lib.backup_to(&copy).unwrap();
         let back = Library::open(&copy).unwrap();
+        assert_eq!(back.get(t).unwrap().phrases, ph);
+        assert_eq!(back.get(t).unwrap().vocals, Some(vec![(40.0, 50.0)]));
         assert_eq!(back.list_folders(), lib.list_folders());
         assert_eq!(back.list(l).unwrap().folder, Some(f));
         assert_eq!(back.smart_lists(), lib.smart_lists());

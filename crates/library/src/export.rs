@@ -18,7 +18,7 @@ use crate::{
 /// Name in the `format` field.
 pub const FORMAT: &str = "cratedeck-library";
 /// Version of the JSON format.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// What to export (`None` = everything).
 #[derive(Debug, Clone, Default)]
@@ -445,6 +445,13 @@ mod tests {
             mix_in: Some(8.0),
             mix_in_manual: true,
             mix_out: Some(280.0),
+            phrases: vec![analysis::phrases::Phrase {
+                start: 0.2,
+                end: 60.2,
+                kind: analysis::phrases::PhraseKind::Intro,
+            }],
+            vocals: Some(vec![(70.0, 95.5)]),
+            overview: vec![0, 128, 255],
             ..Default::default()
         };
         a.hot_cues[2] = Some(HotCue {
