@@ -50,6 +50,9 @@ pub struct ExternalLibrary {
     pub tracks: Vec<ExternalTrack>,
     /// Playlists: name and the `ext_id`s of their tracks.
     pub playlists: Vec<(String, Vec<String>)>,
+    /// For each playlist the folders it is in (outermost first; empty =
+    /// top level).
+    pub playlist_folders: Vec<Vec<String>>,
 }
 
 /// Errors while importing.
@@ -111,6 +114,15 @@ pub fn parse_rekordbox_xml(text: &str) -> Result<ExternalLibrary, ImportError> {
     let mut in_collection = false;
     let mut current: Option<ExternalTrack> = None;
     let mut playlist_stack: Vec<Option<(String, Vec<String>)>> = Vec::new();
+    // Names of the folder nodes we are in (None for playlist nodes).
+    let mut folder_stack: Vec<Option<String>> = Vec::new();
+    let folder_path = |st: &[Option<String>]| -> Vec<String> {
+        st.iter()
+            .flatten()
+            .filter(|n| n.as_str() != "ROOT")
+            .cloned()
+            .collect()
+    };
     loop {
         let ev = reader
             .read_event()
@@ -183,8 +195,10 @@ pub fn parse_rekordbox_xml(text: &str) -> Result<ExternalLibrary, ImportError> {
                         if empty {
                             if let Some(p) = entry {
                                 lib.playlists.push(p);
+                                lib.playlist_folders.push(folder_path(&folder_stack));
                             }
                         } else {
+                            folder_stack.push(entry.is_none().then(|| s(&a, "Name")));
                             playlist_stack.push(entry);
                         }
                     }
@@ -204,8 +218,10 @@ pub fn parse_rekordbox_xml(text: &str) -> Result<ExternalLibrary, ImportError> {
                 }
                 "COLLECTION" => in_collection = false,
                 "NODE" => {
+                    folder_stack.pop();
                     if let Some(Some(p)) = playlist_stack.pop() {
                         lib.playlists.push(p);
+                        lib.playlist_folders.push(folder_path(&folder_stack));
                     }
                 }
                 _ => {}
@@ -376,6 +392,13 @@ pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
                     node_names.pop();
                     if let Some(p) = playlist.take() {
                         lib.playlists.push(p);
+                        lib.playlist_folders.push(
+                            node_names
+                                .iter()
+                                .filter(|n| !n.starts_with('$'))
+                                .cloned()
+                                .collect(),
+                        );
                     }
                 }
                 _ => {}

@@ -122,12 +122,14 @@ fn current_redb(path: &Path) -> Vec<Track> {
             name: "Warm-up".into(),
             kind: ListKind::Playlist,
             tracks: vec![2, 1, 2, 4, 2],
+            ..Default::default()
         }),
         WriteOp::PutList(TrackList {
             id: 11,
             name: "Peak".into(),
             kind: ListKind::Crate,
             tracks: vec![3, 1],
+            ..Default::default()
         }),
         WriteOp::AddHistory(HistoryEntry {
             played_at_ms: 1_700_000_000_123,

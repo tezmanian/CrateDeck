@@ -441,6 +441,14 @@ impl Store for RedbStore {
                         meta.insert("folders", serde_json::to_vec(f)?.as_slice())
                             .map_err(db_err)?;
                     }
+                    // Newer data is only kept in SQLite (the old file is only used
+                    // until the takeover works).
+                    WriteOp::PutListFolder(_)
+                    | WriteOp::DeleteListFolder(_)
+                    | WriteOp::PutSmart(_)
+                    | WriteOp::DeleteSmart(_)
+                    | WriteOp::AddHistoryBreak(_)
+                    | WriteOp::PutVolume(_) => {}
                 }
             }
         }

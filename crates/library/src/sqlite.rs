@@ -118,6 +118,37 @@ pub const MIGRATIONS: &[&str] = &[
     ALTER TABLE tracks ADD COLUMN file_format TEXT    NOT NULL DEFAULT '';
     ALTER TABLE tracks ADD COLUMN bitrate     INTEGER NOT NULL DEFAULT 0;
     ",
+    // 4: playlist folders, folder links of crates, smart playlists, history
+    //    session starts, drives of the music folders.
+    "
+    CREATE TABLE list_folders (
+        id         INTEGER PRIMARY KEY,
+        name       TEXT    NOT NULL,
+        parent     INTEGER,
+        sort_order INTEGER NOT NULL DEFAULT 0
+    );
+    ALTER TABLE lists ADD COLUMN folder_id     INTEGER;
+    ALTER TABLE lists ADD COLUMN linked_folder TEXT;
+    CREATE TABLE smart_lists (
+        id          INTEGER PRIMARY KEY,
+        name        TEXT    NOT NULL,
+        folder_id   INTEGER,
+        rules       TEXT    NOT NULL,
+        match_any   INTEGER NOT NULL DEFAULT 0,
+        sort_column TEXT,
+        ascending   INTEGER NOT NULL DEFAULT 1,
+        max_tracks  INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE history_breaks (
+        at_ms INTEGER PRIMARY KEY
+    );
+    CREATE TABLE volumes (
+        root      TEXT PRIMARY KEY,
+        volume_id TEXT NOT NULL,
+        label     TEXT NOT NULL DEFAULT '',
+        relative  TEXT NOT NULL DEFAULT ''
+    );
+    ",
 ];
 
 /// Current schema version of this build.
@@ -399,10 +430,20 @@ pub(crate) fn put_track(tx: &Transaction, t: &Track) -> Result<()> {
 /// they could not be shown anyway). Returns the entries written.
 pub(crate) fn put_list(tx: &Transaction, l: &TrackList) -> Result<usize> {
     tx.prepare_cached(
-        "INSERT INTO lists (id, name, kind, sort_order) VALUES (?1, ?2, ?3, ?1)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind",
+        "INSERT INTO lists (id, name, kind, sort_order, folder_id, linked_folder)
+         VALUES (?1, ?2, ?3, ?1, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind,
+            folder_id = excluded.folder_id, linked_folder = excluded.linked_folder",
     )
-    .and_then(|mut s| s.execute(params![l.id as i64, l.name, kind_str(l.kind)]))
+    .and_then(|mut s| {
+        s.execute(params![
+            l.id as i64,
+            l.name,
+            kind_str(l.kind),
+            l.folder.map(|f| f as i64),
+            l.linked.as_deref().map(path_str),
+        ])
+    })
     .map_err(sql_err)?;
     tx.prepare_cached("DELETE FROM list_items WHERE list_id = ?1")
         .and_then(|mut s| s.execute([l.id as i64]))
@@ -490,6 +531,71 @@ pub(crate) fn apply_op(tx: &Transaction, op: &WriteOp) -> Result<()> {
         WriteOp::AddHistory(h) => add_history(tx, h)?,
         WriteOp::SetSetting(k, v) => set_setting(tx, k, v)?,
         WriteOp::SetFolders(f) => set_folders(tx, f)?,
+        WriteOp::PutListFolder(f) => {
+            tx.prepare_cached(
+                "INSERT OR REPLACE INTO list_folders (id, name, parent, sort_order)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )
+            .and_then(|mut s| {
+                s.execute(params![
+                    f.id as i64,
+                    f.name,
+                    f.parent.map(|p| p as i64),
+                    f.sort
+                ])
+            })
+            .map_err(sql_err)?;
+        }
+        WriteOp::DeleteListFolder(id) => {
+            tx.execute("DELETE FROM list_folders WHERE id = ?1", [*id as i64])
+                .map_err(sql_err)?;
+        }
+        WriteOp::PutSmart(m) => {
+            tx.prepare_cached(
+                "INSERT OR REPLACE INTO smart_lists (id, name, folder_id, rules, match_any,
+                    sort_column, ascending, max_tracks) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )
+            .and_then(|mut s| {
+                s.execute(params![
+                    m.id as i64,
+                    m.name,
+                    m.folder.map(|p| p as i64),
+                    m.rules,
+                    m.match_any,
+                    m.sort
+                        .map(|c| serde_json::to_string(&c).unwrap_or_default()),
+                    m.ascending,
+                    m.limit as i64
+                ])
+            })
+            .map_err(sql_err)?;
+        }
+        WriteOp::DeleteSmart(id) => {
+            tx.execute("DELETE FROM smart_lists WHERE id = ?1", [*id as i64])
+                .map_err(sql_err)?;
+        }
+        WriteOp::AddHistoryBreak(at) => {
+            tx.execute(
+                "INSERT OR IGNORE INTO history_breaks (at_ms) VALUES (?1)",
+                [*at as i64],
+            )
+            .map_err(sql_err)?;
+        }
+        WriteOp::PutVolume(v) => {
+            tx.prepare_cached(
+                "INSERT OR REPLACE INTO volumes (root, volume_id, label, relative)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )
+            .and_then(|mut s| {
+                s.execute(params![
+                    path_str(&v.root),
+                    v.volume_id,
+                    v.label,
+                    path_str(&v.relative)
+                ])
+            })
+            .map_err(sql_err)?;
+        }
     }
     Ok(())
 }
@@ -599,7 +705,9 @@ pub(crate) fn load_all(c: &Connection) -> Result<Loaded> {
     }
     {
         let mut st = c
-            .prepare("SELECT id, name, kind FROM lists ORDER BY sort_order, id")
+            .prepare(
+                "SELECT id, name, kind, folder_id, linked_folder FROM lists ORDER BY sort_order, id",
+            )
             .map_err(sql_err)?;
         let rows = st
             .query_map([], |r| {
@@ -612,6 +720,8 @@ pub(crate) fn load_all(c: &Connection) -> Result<Loaded> {
                         ListKind::Playlist
                     },
                     tracks: Vec::new(),
+                    folder: r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
+                    linked: r.get::<_, Option<String>>(4)?.map(PathBuf::from),
                 })
             })
             .map_err(sql_err)?;
@@ -674,7 +784,77 @@ pub(crate) fn load_all(c: &Connection) -> Result<Loaded> {
             out.settings.insert(k, v);
         }
     }
+    load_more(c, &mut out)?;
     Ok(out)
+}
+
+/// Playlist folders, smart playlists, history breaks, drives.
+fn load_more(c: &Connection, out: &mut Loaded) -> Result<()> {
+    let mut st = c
+        .prepare("SELECT id, name, parent, sort_order FROM list_folders ORDER BY sort_order, id")
+        .map_err(sql_err)?;
+    let rows = st
+        .query_map([], |r| {
+            Ok(crate::ListFolder {
+                id: r.get::<_, i64>(0)? as u64,
+                name: r.get(1)?,
+                parent: r.get::<_, Option<i64>>(2)?.map(|v| v as u64),
+                sort: r.get(3)?,
+            })
+        })
+        .map_err(sql_err)?;
+    for f in rows {
+        out.list_folders.push(f.map_err(sql_err)?);
+    }
+    let mut st = c
+        .prepare(
+            "SELECT id, name, folder_id, rules, match_any, sort_column, ascending, max_tracks
+             FROM smart_lists ORDER BY id",
+        )
+        .map_err(sql_err)?;
+    let rows = st
+        .query_map([], |r| {
+            Ok(crate::SmartList {
+                id: r.get::<_, i64>(0)? as u64,
+                name: r.get(1)?,
+                folder: r.get::<_, Option<i64>>(2)?.map(|v| v as u64),
+                rules: r.get(3)?,
+                match_any: r.get(4)?,
+                sort: r
+                    .get::<_, Option<String>>(5)?
+                    .and_then(|s| serde_json::from_str(&s).ok()),
+                ascending: r.get(6)?,
+                limit: r.get::<_, i64>(7)? as usize,
+            })
+        })
+        .map_err(sql_err)?;
+    for m in rows {
+        out.smart.push(m.map_err(sql_err)?);
+    }
+    let mut st = c
+        .prepare("SELECT at_ms FROM history_breaks ORDER BY at_ms")
+        .map_err(sql_err)?;
+    let rows = st.query_map([], |r| r.get::<_, i64>(0)).map_err(sql_err)?;
+    for b in rows {
+        out.history_breaks.push(b.map_err(sql_err)? as u64);
+    }
+    let mut st = c
+        .prepare("SELECT root, volume_id, label, relative FROM volumes")
+        .map_err(sql_err)?;
+    let rows = st
+        .query_map([], |r| {
+            Ok(crate::VolumeRecord {
+                root: PathBuf::from(r.get::<_, String>(0)?),
+                volume_id: r.get(1)?,
+                label: r.get(2)?,
+                relative: PathBuf::from(r.get::<_, String>(3)?),
+            })
+        })
+        .map_err(sql_err)?;
+    for v in rows {
+        out.volumes.push(v.map_err(sql_err)?);
+    }
+    Ok(())
 }
 
 /// Entries kept in the `unreadable` table: (source, key, bytes).
@@ -784,6 +964,7 @@ mod tests {
             name: "Set".into(),
             kind: ListKind::Playlist,
             tracks: vec![2, 1, 2, 3, 2],
+            ..Default::default()
         };
         s.apply(&[
             WriteOp::PutTracks(vec![track(1), track(2), track(3)]),

@@ -236,16 +236,17 @@ impl Track {
 }
 
 /// Kind of a track list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum ListKind {
     /// Ordered playlist (a track may appear several times).
+    #[default]
     Playlist,
     /// Crate: an unordered set of tracks.
     Crate,
 }
 
 /// A playlist or crate.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct TrackList {
     /// Unique id.
     pub id: u64,
@@ -255,6 +256,59 @@ pub struct TrackList {
     pub kind: ListKind,
     /// Track ids.
     pub tracks: Vec<TrackId>,
+    /// Playlist folder it is in (None = top level).
+    #[serde(default)]
+    pub folder: Option<u64>,
+    /// Crate mirrored from a music folder: new files there are added.
+    #[serde(default)]
+    pub linked: Option<PathBuf>,
+}
+
+/// A folder of playlists, crates and smart playlists (nestable).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ListFolder {
+    /// Unique id (same id space as lists).
+    pub id: u64,
+    /// Name.
+    pub name: String,
+    /// Parent folder (None = top level).
+    pub parent: Option<u64>,
+    /// Position among its siblings.
+    pub sort: i64,
+}
+
+/// A smart playlist: rules in the search syntax, updated automatically.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SmartList {
+    /// Unique id (same id space as lists).
+    pub id: u64,
+    /// Name.
+    pub name: String,
+    /// Playlist folder (None = top level).
+    pub folder: Option<u64>,
+    /// Rules, e.g. `genre:techno bpm:126-132 rating:>=3`.
+    pub rules: String,
+    /// Any rule is enough (else all must match).
+    pub match_any: bool,
+    /// Sort column.
+    pub sort: Option<SortColumn>,
+    /// Ascending.
+    pub ascending: bool,
+    /// At most this many tracks (0 = all).
+    pub limit: usize,
+}
+
+/// The drive a music folder is on (for drives that come and go).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct VolumeRecord {
+    /// The music folder as last seen.
+    pub root: PathBuf,
+    /// Id of the drive (volume serial / UUID).
+    pub volume_id: String,
+    /// Name of the drive.
+    pub label: String,
+    /// Path of the folder inside the drive (from its mount point).
+    pub relative: PathBuf,
 }
 
 /// One entry of the play history.

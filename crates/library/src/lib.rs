@@ -16,13 +16,17 @@
 //! start ([`legacy::migrate`]); the old file stays as `library.redb.bak`.
 
 pub mod backup;
+pub mod dupes;
 pub mod export;
 pub mod external;
+pub mod formats;
 pub mod legacy;
 pub mod model;
+pub mod organize;
 pub mod relink;
 pub mod scan;
 pub mod search;
+pub mod sessions;
 pub mod sqlite;
 pub mod store;
 pub mod tags;
@@ -67,6 +71,12 @@ pub enum Source {
     List(u64),
     /// The play history.
     History,
+    /// A smart playlist.
+    Smart(u64),
+    /// A music folder of the folder view (key, with sub folders).
+    Folder(u64, bool),
+    /// A session of the play history (start time in ms).
+    Session(u64),
 }
 
 /// Something about the storage the user should know.
@@ -99,6 +109,12 @@ pub struct Library {
     pub mix_beats: u32,
     notice: Option<StorageNotice>,
     migration: Option<legacy::MigrationReport>,
+    list_folders: Vec<ListFolder>,
+    smart: Vec<SmartList>,
+    history_breaks: Vec<u64>,
+    volumes: Vec<VolumeRecord>,
+    tree_cache: Mutex<Option<(u64, Vec<organize::FolderNode>)>>,
+    folder_keys: Mutex<HashMap<u64, PathBuf>>,
 }
 
 impl Library {
@@ -119,6 +135,12 @@ impl Library {
             mix_beats: DEFAULT_MIX_BEATS,
             notice: None,
             migration: None,
+            list_folders: Vec::new(),
+            smart: Vec::new(),
+            history_breaks: Vec::new(),
+            volumes: Vec::new(),
+            tree_cache: Mutex::new(None),
+            folder_keys: Mutex::new(HashMap::new()),
         }
     }
 
@@ -204,11 +226,17 @@ impl Library {
         lib.history = loaded.history;
         lib.folders = loaded.folders;
         lib.settings = Mutex::new(loaded.settings);
+        lib.list_folders = loaded.list_folders;
+        lib.smart = loaded.smart;
+        lib.history_breaks = loaded.history_breaks;
+        lib.volumes = loaded.volumes;
         lib.next_id = lib
             .tracks
             .iter()
             .map(|t| t.id)
             .chain(lib.lists.iter().map(|l| l.id))
+            .chain(lib.list_folders.iter().map(|l| l.id))
+            .chain(lib.smart.iter().map(|l| l.id))
             .max()
             .unwrap_or(0)
             + 1;
@@ -618,6 +646,7 @@ impl Library {
             name: name.to_string(),
             kind,
             tracks: Vec::new(),
+            ..Default::default()
         };
         self.write(WriteOp::PutList(l.clone()));
         self.lists.push(l);
@@ -709,6 +738,23 @@ impl Library {
             Source::Collection => self.tracks.iter().map(|t| t.id).collect(),
             Source::List(id) => self.list(id).map(|l| l.tracks.clone()).unwrap_or_default(),
             Source::History => self.history.iter().rev().map(|h| h.track).collect(),
+            Source::Smart(id) => self.smart_ids(
+                id,
+                &search::MatchCtx {
+                    now_secs: now_secs(),
+                    ..Default::default()
+                },
+            ),
+            Source::Folder(key, recursive) => self
+                .folder_path(key)
+                .map(|p| self.folder_ids(&p, recursive))
+                .unwrap_or_default(),
+            Source::Session(start) => self
+                .sessions()
+                .into_iter()
+                .find(|s| s.start_ms == start)
+                .map(|s| s.entries.iter().map(|h| h.track).collect())
+                .unwrap_or_default(),
         }
     }
 
@@ -754,6 +800,16 @@ impl Library {
             ids.reverse();
         }
         ids.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// Sort ids by a column.
+    pub fn sorted(&self, ids: Vec<TrackId>, sort: SortColumn, ascending: bool) -> Vec<TrackId> {
+        let mut v: Vec<(usize, TrackId)> = ids.into_iter().enumerate().collect();
+        v.sort_by_cached_key(|(i, id)| (self.get(*id).map(|t| sort_key(t, sort)), *i));
+        if !ascending {
+            v.reverse();
+        }
+        v.into_iter().map(|(_, id)| id).collect()
     }
 }
 
@@ -809,7 +865,7 @@ impl Library {
             }
         }
         let mut lists = 0;
-        for (name, entries) in ext.playlists {
+        for (k, (name, entries)) in ext.playlists.into_iter().enumerate() {
             let ids: Vec<TrackId> = entries
                 .iter()
                 .filter_map(|e| ext_to_id.get(e).copied())
@@ -819,6 +875,23 @@ impl Library {
             }
             let id = self.create_list(&name, ListKind::Playlist)?;
             self.add_to_list(id, &ids)?;
+            // The folder structure of the other program.
+            let mut parent = None;
+            for f in ext.playlist_folders.get(k).into_iter().flatten() {
+                parent = Some(
+                    match self
+                        .list_folders()
+                        .iter()
+                        .find(|x| x.parent == parent && x.name == *f)
+                    {
+                        Some(x) => x.id,
+                        None => self.create_list_folder(f, parent)?,
+                    },
+                );
+            }
+            if parent.is_some() {
+                self.move_to_folder(id, parent)?;
+            }
             lists += 1;
         }
         Ok((added, updated, lists))
@@ -1247,12 +1320,23 @@ mod tests {
                 },
             ],
             playlists: vec![("Imported".into(), vec!["2".into(), "1".into()])],
+            playlist_folders: vec![vec!["Promos".into(), "2024".into()]],
         };
         let (added, updated, lists) = lib.merge_external(ext).unwrap();
         assert_eq!((added, updated, lists), (1, 1, 1));
         assert_eq!(lib.len(), 4);
         assert_eq!(lib.tracks()[0].bpm, 125.5);
         assert_eq!(lib.lists()[0].tracks.len(), 2);
+        // The folder structure of the other program comes along.
+        let f = lib.lists()[0].folder.expect("in a folder");
+        let inner = lib.list_folders().iter().find(|x| x.id == f).unwrap();
+        assert_eq!(inner.name, "2024");
+        let outer = lib
+            .list_folders()
+            .iter()
+            .find(|x| Some(x.id) == inner.parent)
+            .unwrap();
+        assert_eq!((outer.name.as_str(), outer.parent), ("Promos", None));
     }
 }
 

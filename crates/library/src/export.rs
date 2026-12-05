@@ -224,6 +224,7 @@ impl ExportFile {
                     ListKind::Playlist
                 },
                 tracks: l.tracks.clone(),
+                ..Default::default()
             });
         }
         lib.import_history(&self.history);

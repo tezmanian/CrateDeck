@@ -20,3 +20,6 @@ quick-xml.workspace = true
 percent-encoding.workspace = true
 analysis.workspace = true
 
+
+[dev-dependencies]
+flacenc.workspace = true

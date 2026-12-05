@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::{HistoryEntry, Result, Track, TrackId, TrackList};
+use crate::{HistoryEntry, ListFolder, Result, SmartList, Track, TrackId, TrackList, VolumeRecord};
 
 /// One change to persist.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,6 +28,18 @@ pub enum WriteOp {
     SetSetting(String, String),
     /// Replace the list of imported folders.
     SetFolders(Vec<PathBuf>),
+    /// Insert or replace a playlist folder.
+    PutListFolder(ListFolder),
+    /// Delete a playlist folder.
+    DeleteListFolder(u64),
+    /// Insert or replace a smart playlist.
+    PutSmart(SmartList),
+    /// Delete a smart playlist.
+    DeleteSmart(u64),
+    /// A new history session starts at this time (ms).
+    AddHistoryBreak(u64),
+    /// Insert or replace the drive of a music folder.
+    PutVolume(VolumeRecord),
 }
 
 /// Everything a store holds, read at start.
@@ -43,6 +55,14 @@ pub struct Loaded {
     pub folders: Vec<PathBuf>,
     /// Settings (key → JSON text).
     pub settings: HashMap<String, String>,
+    /// Playlist folders.
+    pub list_folders: Vec<ListFolder>,
+    /// Smart playlists.
+    pub smart: Vec<SmartList>,
+    /// Manual history session starts (ms).
+    pub history_breaks: Vec<u64>,
+    /// Drives of the music folders.
+    pub volumes: Vec<VolumeRecord>,
 }
 
 /// A place the library is persisted in.
