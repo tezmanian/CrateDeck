@@ -118,6 +118,13 @@ fn audio_callback_never_allocates() {
     let (ctx, mut crx) = rtrb::RingBuffer::<f32>::new(SR as usize * 4);
     let mut core = EngineCore::new(shared.clone(), SR, rx, gtx, Some(rtx));
     core.set_capture(ctx);
+    // The sandbox (switched on and off while everything runs).
+    let (_, none) = rtrb::RingBuffer::new(1);
+    let (sgtx, mut sgrx) = rtrb::RingBuffer::new(256);
+    core.attach_sandbox(
+        EngineCore::new(shared.clone(), SR, none, sgtx, None),
+        Arc::new(Shared::with_epoch(shared.epoch)),
+    );
 
     // Everything allocated up front (GUI side).
     let bpms = [120.0, 124.0, 120.0, 118.0];
@@ -296,6 +303,13 @@ fn audio_callback_never_allocates() {
                 p.filter.set(0.0);
             }
         }
+        match b {
+            1300 => tx.push(Command::Sandbox(true)).unwrap(),
+            2200 => tx.push(Command::Sandbox(false)).unwrap(),
+            2600 => tx.push(Command::Sandbox(true)).unwrap(),
+            3000 => tx.push(Command::Sandbox(false)).unwrap(),
+            _ => {}
+        }
         // Library preview: started, replaced by another track, stopped.
         let preview = |id: u64| {
             Arc::new(core_audio::preview::PreviewBuffer {
@@ -323,6 +337,7 @@ fn audio_callback_never_allocates() {
         ARMED.with(|a| a.set(false));
         // The GUI side drains the queues.
         while grx.pop().is_ok() {}
+        while sgrx.pop().is_ok() {}
         while rrx.pop().is_ok() {}
         while crx.pop().is_ok() {}
         let ph = shared.automix.phase.get();

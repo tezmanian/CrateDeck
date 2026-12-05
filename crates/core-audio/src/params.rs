@@ -394,6 +394,8 @@ pub struct Shared {
     pub fx: [FxParams; NUM_FX_UNITS],
     /// Master/stream status.
     pub master: MasterStatus,
+    /// The sandbox is on (set by the audio thread).
+    pub sandbox_on: Flag,
     /// Sampler settings.
     pub sampler: SamplerParams,
     /// Sampler status.
@@ -414,6 +416,7 @@ impl Default for Shared {
             mixer: MixerParams::default(),
             fx: std::array::from_fn(FxParams::new),
             master: MasterStatus::default(),
+            sandbox_on: Flag::new(false),
             sampler: SamplerParams::default(),
             sampler_status: SamplerStatus::default(),
             automix: AutomixStatus::default(),
@@ -629,4 +632,113 @@ pub struct SamplerStatus {
     pub rec_overflow: Flag,
     /// A preview is playing (headphones only).
     pub preview_playing: Flag,
+}
+
+// ---------------------------------------------------------------------------
+// Sandbox: a frozen copy of the parameters
+// ---------------------------------------------------------------------------
+
+fn cp_f32(to: &AtomicF32, from: &AtomicF32) {
+    to.set(from.get());
+}
+
+fn cp_flag(to: &Flag, from: &Flag) {
+    to.set(from.get());
+}
+
+fn cp_u32(to: &AtomicU32Cell, from: &AtomicU32Cell) {
+    to.set(from.get());
+}
+
+impl DeckParams {
+    /// Copy every parameter. Momentary things (jog touch, jog steps, bend)
+    /// are left neutral: a held gesture must not go on without the hand.
+    fn copy_from(&self, o: &DeckParams) {
+        cp_f32(&self.gain, &o.gain);
+        for (a, b) in self.eq.iter().zip(&o.eq) {
+            cp_f32(a, b);
+        }
+        for (a, b) in self.kill.iter().zip(&o.kill) {
+            cp_flag(a, b);
+        }
+        cp_f32(&self.fader, &o.fader);
+        cp_f32(&self.filter, &o.filter);
+        cp_flag(&self.pfl, &o.pfl);
+        cp_f32(&self.pitch, &o.pitch);
+        cp_f32(&self.pitch_range, &o.pitch_range);
+        self.bend.set(0.0);
+        cp_flag(&self.keylock, &o.keylock);
+        cp_u32(&self.xfader_assign, &o.xfader_assign);
+        cp_flag(&self.vinyl, &o.vinyl);
+        cp_f32(&self.vinyl_speed, &o.vinyl_speed);
+        cp_f32(&self.vinyl_signal, &o.vinyl_signal);
+        for (a, b) in self.stems.iter().zip(&o.stems) {
+            cp_f32(a, b);
+        }
+        for (a, b) in self.stem_filter.iter().zip(&o.stem_filter) {
+            cp_f32(a, b);
+        }
+        cp_f32(&self.key_shift, &o.key_shift);
+        cp_f32(&self.auto_vol, &o.auto_vol);
+        for (a, b) in self.auto_eq.iter().zip(&o.auto_eq) {
+            cp_f32(a, b);
+        }
+        cp_f32(&self.auto_hpf, &o.auto_hpf);
+        self.jog_touch.set(false);
+        self.jog_delta.set(0.0);
+        cp_flag(&self.slip, &o.slip);
+    }
+}
+
+impl Shared {
+    /// A parameter set sharing the time base `epoch` (for the sandbox's
+    /// frozen copy). Allocates: create it outside the audio thread.
+    pub fn with_epoch(epoch: std::time::Instant) -> Self {
+        Self {
+            epoch,
+            ..Self::new()
+        }
+    }
+
+    /// Copy all parameters (not the status) from `o`. No allocation.
+    pub fn copy_params_from(&self, o: &Shared) {
+        for (a, b) in self.decks.iter().zip(&o.decks) {
+            a.copy_from(b);
+        }
+        let (m, n) = (&self.mixer, &o.mixer);
+        cp_f32(&m.crossfader, &n.crossfader);
+        cp_f32(&m.xfader_curve, &n.xfader_curve);
+        cp_f32(&m.master_volume, &n.master_volume);
+        cp_f32(&m.cue_mix, &n.cue_mix);
+        cp_f32(&m.cue_volume, &n.cue_volume);
+        cp_flag(&m.cue_split, &n.cue_split);
+        cp_u32(&m.master_channel, &n.master_channel);
+        cp_u32(&m.cue_channel, &n.cue_channel);
+        cp_flag(&m.limiter, &n.limiter);
+        cp_flag(&m.quantize, &n.quantize);
+        cp_flag(&m.keylock_hq, &n.keylock_hq);
+        cp_f32(&m.brake_len, &n.brake_len);
+        cp_flag(&m.brake_in_beats, &n.brake_in_beats);
+        cp_u32(&m.channel_fx, &n.channel_fx);
+        cp_u32(&m.eq_model, &n.eq_model);
+        for (a, b) in self.fx.iter().zip(&o.fx) {
+            cp_flag(&a.enabled, &b.enabled);
+            cp_u32(&a.kind, &b.kind);
+            cp_f32(&a.wet, &b.wet);
+            cp_f32(&a.param, &b.param);
+            cp_f32(&a.beats, &b.beats);
+            cp_u32(&a.assign, &b.assign);
+            cp_u32(&a.stem_mask, &b.stem_mask);
+        }
+        for (a, b) in self.sampler.slots.iter().zip(&o.sampler.slots) {
+            cp_f32(&a.volume, &b.volume);
+            cp_u32(&a.mode, &b.mode);
+            cp_flag(&a.sync, &b.sync);
+            cp_f32(&a.beats, &b.beats);
+        }
+        cp_f32(&self.sampler.volume, &o.sampler.volume);
+        cp_f32(&self.sampler.filter, &o.sampler.filter);
+        cp_flag(&self.sampler.pfl, &o.sampler.pfl);
+        self.master.sample_rate.set(o.master.sample_rate.get());
+    }
 }

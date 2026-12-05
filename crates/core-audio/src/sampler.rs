@@ -98,6 +98,20 @@ struct Slot {
     voice: Option<usize>,
 }
 
+impl Slot {
+    /// Silent at once (no fade).
+    fn stop_now(&mut self) {
+        self.playing = false;
+        self.waiting = false;
+        self.countdown = None;
+        self.restart_after_fade = false;
+        self.fade_in = 0;
+        self.fade_out = 0;
+        self.pos = 0.0;
+        self.voice = None;
+    }
+}
+
 /// One pre-allocated time-stretcher for a synced loop.
 struct Voice {
     stretch: stretch::Stretch,
@@ -147,7 +161,33 @@ impl Sampler {
         }
     }
 
+    /// Take over the loaded samples of `src` (sandbox copy, nothing
+    /// playing). Replaced buffers go to `discard`.
+    pub fn mirror_from(&mut self, src: &Sampler, mut discard: impl FnMut(Arc<SampleBuffer>)) {
+        for (slot, other) in self.slots.iter_mut().zip(&src.slots) {
+            if let Some(o) = std::mem::replace(&mut slot.buffer, other.buffer.clone()) {
+                discard(o);
+            }
+            slot.stop_now();
+        }
+        for v in &mut self.voices {
+            v.busy = false;
+            v.primed = false;
+        }
+    }
+
+    /// Drop the loaded samples (the sandbox ended).
+    pub fn clear_all(&mut self, mut discard: impl FnMut(Arc<SampleBuffer>)) {
+        for slot in &mut self.slots {
+            slot.stop_now();
+            if let Some(o) = slot.buffer.take() {
+                discard(o);
+            }
+        }
+    }
+
     /// Start (or with `None` stop) the headphone preview. Returns the old
+
     /// buffer to be freed elsewhere.
     pub fn set_preview(&mut self, buf: Option<Arc<SampleBuffer>>) -> Option<Arc<SampleBuffer>> {
         self.preview_pos = 0;

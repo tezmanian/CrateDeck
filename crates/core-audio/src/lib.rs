@@ -34,6 +34,7 @@ pub mod params;
 pub mod preview;
 pub mod recorder;
 pub mod sampler;
+pub mod sandbox;
 pub mod tap;
 pub mod timecode;
 pub mod track;
@@ -93,6 +94,9 @@ pub struct Engine {
     pub shared: Arc<Shared>,
     controller: Controller,
     garbage: Option<Consumer<track::Garbage>>,
+    sandbox_garbage: Option<Consumer<track::Garbage>>,
+    /// Parameters and status the master plays with during the sandbox.
+    frozen: Arc<Shared>,
     output: Option<RunningOutput>,
     recorder: Recorder,
     tap: tap::MasterTap,
@@ -115,6 +119,7 @@ impl Engine {
     /// silent timer-driven output is used so the application stays usable.
     pub fn start(cfg: &AudioConfig, silent: bool) -> Self {
         let shared = Arc::new(Shared::new());
+        let frozen = Arc::new(Shared::with_epoch(shared.epoch));
         let (tx, _rx) = RingBuffer::<Command>::new(COMMAND_QUEUE);
         let (_rtx, rrx) = RingBuffer::<f32>::new(4);
         let controller = Controller {
@@ -127,6 +132,8 @@ impl Engine {
             shared,
             controller,
             garbage: None,
+            sandbox_garbage: None,
+            frozen,
             output: None,
             recorder,
             tap,
@@ -165,7 +172,10 @@ impl Engine {
         mixer.cue_split.set(cfg.cue_split);
 
         let shared = self.shared.clone();
+        let frozen = self.frozen.clone();
+        shared.sandbox_on.set(false);
         let mut pending: Vec<PendingQueues> = Vec::new();
+        let mut sb_garbage: Vec<Consumer<track::Garbage>> = Vec::new();
         let mut make_core = |sr: u32| {
             let (tx, rx) = RingBuffer::<Command>::new(COMMAND_QUEUE);
             let (gtx, grx) = RingBuffer::<track::Garbage>::new(GARBAGE_QUEUE);
@@ -175,6 +185,12 @@ impl Engine {
             pending.push((grx, rrx, tx, crx));
             let mut core = EngineCore::new(shared.clone(), sr, rx, gtx, Some(rtx));
             core.set_capture(ctx_);
+            // The sandbox is built here, ready for the audio thread.
+            let (_, no_commands) = RingBuffer::<Command>::new(1);
+            let (sgtx, sgrx) = RingBuffer::<track::Garbage>::new(GARBAGE_QUEUE * 4);
+            sb_garbage.push(sgrx);
+            let sandbox = EngineCore::new(shared.clone(), sr, no_commands, sgtx, None);
+            core.attach_sandbox(sandbox, frozen.clone());
             core
         };
         let result = if silent {
@@ -205,6 +221,7 @@ impl Engine {
         // The last created core is the one that is running.
         if let Some((grx, rrx, tx, crx)) = pending.pop() {
             self.garbage = Some(grx);
+            self.sandbox_garbage = sb_garbage.pop();
             self.capture_rx = Some(crx);
             self.tap.set_source(rrx);
             if let Ok(mut p) = self.controller.tx.lock() {
@@ -312,6 +329,21 @@ impl Engine {
         self.output.as_ref()
     }
 
+    /// Switch the sandbox on or off: the master plays on from the current
+    /// state, controls and commands only reach the headphones.
+    pub fn set_sandbox(&self, on: bool) -> bool {
+        self.send(Command::Sandbox(on))
+    }
+
+    /// What the audience hears (during the sandbox: the master decks).
+    pub fn master_view(&self) -> &Shared {
+        if self.shared.sandbox_on.get() {
+            &self.frozen
+        } else {
+            &self.shared
+        }
+    }
+
     /// The master tap (subscribe for the master signal).
     pub fn tap(&self) -> tap::TapHandle {
         self.tap.handle()
@@ -364,6 +396,11 @@ impl Engine {
             let mut old = Vec::new();
             while let Ok(t) = g.pop() {
                 old.push(t);
+            }
+            if let Some(s) = self.sandbox_garbage.as_mut() {
+                while let Ok(t) = s.pop() {
+                    old.push(t);
+                }
             }
             if !old.is_empty() {
                 // Freeing a decoded track (tens of MB) can take several ms;

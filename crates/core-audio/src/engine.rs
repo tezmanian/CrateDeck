@@ -63,6 +63,13 @@ pub struct EngineCore {
     garbage: Producer<Garbage>,
     /// Master tap ring (recording, broadcast); see [`crate::tap`].
     tap: Option<Producer<f32>>,
+    /// The shared block the GUI sees (also while this core reads a frozen
+    /// copy during the sandbox): meters and counters go there.
+    home: Arc<Shared>,
+    /// The sandbox (a second core and the frozen parameters), if attached.
+    pub(crate) sandbox: Option<Box<crate::sandbox::Sandbox>>,
+    /// This core is the sandbox: only heard in the headphones.
+    pub(crate) headphones_only: bool,
     sr: u32,
     decks: Vec<Deck>,
     deck_buf: Vec<Vec<[f32; 2]>>,
@@ -105,11 +112,15 @@ impl EngineCore {
     ) -> Self {
         let srf = sample_rate as f32;
         shared.master.sample_rate.set(sample_rate);
+        let home = shared.clone();
         Self {
             shared,
             commands,
             garbage,
             tap,
+            home,
+            sandbox: None,
+            headphones_only: false,
             sr: sample_rate,
             decks: (0..NUM_DECKS).map(|_| Deck::new(sample_rate)).collect(),
             deck_buf: vec![vec![[0.0; 2]; MAX_BLOCK]; NUM_DECKS],
@@ -335,7 +346,7 @@ impl EngineCore {
         }
     }
 
-    fn handle(&mut self, cmd: Command) {
+    pub(crate) fn handle(&mut self, cmd: Command) {
         let q = self.shared.mixer.quantize.get();
         // SLIP as it is now (hot cues and loops check it when they start).
         for (d, deck) in self.decks.iter_mut().enumerate() {
@@ -376,6 +387,16 @@ impl EngineCore {
                     if self.decks[deck].sync {
                         self.follow(deck, true);
                     }
+                }
+            }
+            Command::Sandbox(_) => {}
+            Command::SetCues {
+                deck,
+                cue_point,
+                hot_cues,
+            } => {
+                if deck < NUM_DECKS {
+                    self.decks[deck].set_cues(cue_point, hot_cues);
                 }
             }
             Command::Eject(d) => {
@@ -586,10 +607,16 @@ impl EngineCore {
 
     /// Fill an interleaved output buffer with `channels` channels.
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
-        // 1. Commands (bounded so a flood can't starve the callback).
+        // 1. Commands (bounded so a flood can't starve the callback). With
+        // the sandbox on they go to the sandbox core.
         for _ in 0..64 {
             match self.commands.pop() {
-                Ok(cmd) => self.handle(cmd),
+                Ok(Command::Sandbox(on)) => self.set_sandbox(on),
+                Ok(cmd @ Command::SetCues { .. }) => self.handle(cmd),
+                Ok(cmd) => match self.sandbox.as_mut().filter(|s| s.active) {
+                    Some(s) => s.core.handle(cmd),
+                    None => self.handle(cmd),
+                },
                 Err(_) => break,
             }
         }
@@ -599,6 +626,7 @@ impl EngineCore {
         while done < total {
             let n = (total - done).min(MAX_BLOCK);
             self.render_block(n);
+            self.render_sandbox(n);
             self.write_output(
                 &mut out[done * channels..(done + n) * channels],
                 channels,
@@ -607,6 +635,9 @@ impl EngineCore {
             done += n;
         }
         self.publish();
+        if let Some(s) = self.sandbox.as_ref().filter(|s| s.active) {
+            s.core.publish();
+        }
     }
 
     /// Length of BRAKE / SPINBACK on deck `d` in output frames.
@@ -622,7 +653,7 @@ impl EngineCore {
         }
     }
 
-    fn render_block(&mut self, n: usize) {
+    pub(crate) fn render_block(&mut self, n: usize) {
         let sh = Arc::clone(&self.shared);
         let mixer = &sh.mixer;
         // Local tempo of every deck at its position (variable grids).
@@ -812,10 +843,12 @@ impl EngineCore {
             }
         }
         if dropped > 0 {
-            sh.master.tap_dropped.add(dropped);
+            self.home.master.tap_dropped.add(dropped);
         }
-        sh.master.peak[0].fetch_max(ml);
-        sh.master.peak[1].fetch_max(mr);
+        if !self.headphones_only {
+            self.home.master.peak[0].fetch_max(ml);
+            self.home.master.peak[1].fetch_max(mr);
+        }
         // Sample recording: master (after the master volume) or a deck
         // (after EQ and FX, before fader and crossfader).
         {
@@ -834,10 +867,13 @@ impl EngineCore {
             self.discard_any(Garbage::Sample(done));
         }
         // Library preview: headphones only, never on the master.
-        if let Some(done) = self
-            .preview
-            .render(&mut self.cue_buf[..n], self.sr, 1.0, &sh.preview)
-        {
+        // In the sandbox its whole "master" is only heard in the headphones.
+        let bus = if self.headphones_only {
+            &mut self.master_buf[..n]
+        } else {
+            &mut self.cue_buf[..n]
+        };
+        if let Some(done) = self.preview.render(bus, self.sr, 1.0, &sh.preview) {
             self.discard_any(Garbage::Preview(done));
         }
         // Headphone bus: blend cue and master.
@@ -854,7 +890,9 @@ impl EngineCore {
             self.cue_buf[i] = [l, r];
             cp = cp.max(l.abs()).max(r.abs());
         }
-        sh.master.cue_peak.fetch_max(cp);
+        if !self.headphones_only && !self.sandbox.as_ref().is_some_and(|s| s.active) {
+            self.home.master.cue_peak.fetch_max(cp);
+        }
     }
 
     /// Render frames `from..to` of deck `d` into its buffer.
@@ -1114,7 +1152,121 @@ impl EngineCore {
         }
     }
 
-    fn publish(&self) {
+    /// Attach the sandbox (outside the audio thread): a second core, built
+    /// like this one, and a frozen parameter block with the same epoch.
+    pub fn attach_sandbox(&mut self, mut core: EngineCore, frozen: Arc<Shared>) {
+        core.headphones_only = true;
+        self.sandbox = Some(Box::new(crate::sandbox::Sandbox::new(core, frozen)));
+    }
+
+    /// Switch the sandbox on or off (audio thread, no allocation).
+    fn set_sandbox(&mut self, on: bool) {
+        let Some(mut sb) = self.sandbox.take() else {
+            return;
+        };
+        if on && !sb.active {
+            // The master goes on with a frozen copy of the parameters …
+            sb.spare.copy_params_from(&self.shared);
+            // … and the sandbox starts exactly where the master is.
+            sb.core.mirror_from(self);
+            sb.core.shared.sandbox_on.set(true);
+            std::mem::swap(&mut self.shared, &mut sb.spare);
+            sb.active = true;
+        } else if !on && sb.active {
+            // The controls show the real state again.
+            std::mem::swap(&mut self.shared, &mut sb.spare);
+            self.shared.copy_params_from(&sb.spare);
+            sb.active = false;
+            self.shared.sandbox_on.set(false);
+        }
+        self.sandbox = Some(sb);
+    }
+
+    /// Copy the playback state of `src` into this (sandbox) core.
+    pub(crate) fn mirror_from(&mut self, src: &EngineCore) {
+        for d in 0..NUM_DECKS {
+            let (t, s, g) = self.decks[d].mirror_from(&src.decks[d]);
+            self.discard(t);
+            self.discard_stems(s);
+            self.discard_any(Garbage::Grid(g));
+        }
+        let (garbage, sampler) = (&mut self.garbage, &mut self.sampler);
+        sampler.mirror_from(&src.sampler, |b| {
+            if let Err(rtrb::PushError::Full(g)) = garbage.push(Garbage::Sample(b)) {
+                std::mem::forget(g);
+            }
+        });
+        self.leader = src.leader;
+        self.master_pref = src.master_pref;
+        self.start_seq = src.start_seq;
+        self.armed = [None; NUM_DECKS];
+        self.plan = None;
+        self.pending_reset = None;
+        self.fader.copy_from_slice(&src.fader);
+        self.pfl.copy_from_slice(&src.pfl);
+        self.master_vol = src.master_vol;
+        self.cue_mix = src.cue_mix;
+        self.cue_vol = src.cue_vol;
+        self.sampler_vol = src.sampler_vol;
+        self.sampler_pfl = src.sampler_pfl;
+    }
+
+    /// Free the tracks and samples the sandbox held.
+    pub(crate) fn release_all(&mut self, empty: &Arc<analysis::grid::BeatGrid>) {
+        for d in 0..NUM_DECKS {
+            let (t, s, g) = self.decks[d].release(empty.clone());
+            self.discard(t);
+            self.discard_stems(s);
+            self.discard_any(Garbage::Grid(g));
+        }
+        let (garbage, sampler) = (&mut self.garbage, &mut self.sampler);
+        sampler.clear_all(|b| {
+            if let Err(rtrb::PushError::Full(g)) = garbage.push(Garbage::Sample(b)) {
+                std::mem::forget(g);
+            }
+        });
+    }
+
+    /// Render the sandbox for this block and put it on the headphones:
+    /// sandbox and the real master mixed by CUE/MST, with a short fade
+    /// when switching on or off.
+    fn render_sandbox(&mut self, n: usize) {
+        let Some(mut sb) = self.sandbox.take() else {
+            return;
+        };
+        if sb.active || sb.fade > 0.0 {
+            sb.core.render_block(n);
+            let m = sb.core.shared.mixer.cue_mix.get();
+            let v = sb.core.shared.mixer.cue_volume.get();
+            let step = 1.0 / (0.02 * self.sr as f32);
+            let mut peak = 0.0f32;
+            for i in 0..n {
+                sb.fade = if sb.active {
+                    (sb.fade + step).min(1.0)
+                } else {
+                    (sb.fade - step).max(0.0)
+                };
+                let mix = sb.cue_mix.next(m);
+                let vol = sb.cue_vol.next(v);
+                let s = sb.core.master_buf[i];
+                let real = self.master_buf[i];
+                for ch in 0..2 {
+                    let phones = soft_limit((s[ch] * (1.0 - mix) + real[ch] * mix) * vol);
+                    let c = self.cue_buf[i][ch];
+                    self.cue_buf[i][ch] = c + (phones - c) * sb.fade;
+                    peak = peak.max(self.cue_buf[i][ch].abs());
+                }
+            }
+            if sb.active {
+                self.home.master.cue_peak.fetch_max(peak);
+            } else if sb.fade <= 0.0 {
+                sb.core.release_all(&sb.empty_grid);
+            }
+        }
+        self.sandbox = Some(sb);
+    }
+
+    pub(crate) fn publish(&self) {
         // Timestamp once per callback (a cheap clock read, no syscall-heavy work).
         let stamp = self.shared.epoch.elapsed().as_nanos() as u64;
         self.sampler.publish(&self.shared.sampler_status);
@@ -1131,6 +1283,178 @@ impl EngineCore {
 mod tests {
     use super::*;
     use crate::HOT_CUES;
+
+    /// An engine with a sandbox, the headphones on channels 3/4.
+    fn sandbox_setup() -> (EngineCore, Producer<Command>, Arc<Shared>) {
+        let (mut e, tx, sh) = setup();
+        let (_, none) = rtrb::RingBuffer::new(1);
+        let (gtx, grx) = rtrb::RingBuffer::new(256);
+        std::mem::forget(grx);
+        let core = EngineCore::new(sh.clone(), 48_000, none, gtx, None);
+        let frozen = Arc::new(Shared::with_epoch(sh.epoch));
+        e.attach_sandbox(core, frozen);
+        sh.mixer.cue_channel.set(2);
+        (e, tx, sh)
+    }
+
+    /// Render `blocks` of 480 frames with 4 channels: (master, headphones).
+    fn run4(e: &mut EngineCore, blocks: usize) -> (Vec<f32>, Vec<f32>) {
+        let (mut m, mut c) = (Vec::new(), Vec::new());
+        let mut out = vec![0.0f32; 4 * 480];
+        for _ in 0..blocks {
+            e.process(&mut out, 4);
+            for f in out.chunks(4) {
+                m.extend_from_slice(&f[0..2]);
+                c.extend_from_slice(&f[2..4]);
+            }
+        }
+        (m, c)
+    }
+
+    /// Two decks playing, one synced, an echo on deck A.
+    fn busy(tx: &mut Producer<Command>, sh: &Shared) {
+        load(tx, 0, 1, 120.0, true);
+        load(tx, 1, 2, 124.0, true);
+        tx.push(Command::ToggleSync(1)).unwrap();
+        tx.push(Command::SetSync { deck: 0, on: true }).unwrap();
+        sh.fx[0].enabled.set(true);
+        sh.decks[0].eq[0].set(0.5);
+        sh.decks[0].filter.set(0.2);
+    }
+
+    #[test]
+    fn sandbox_leaves_the_master_bit_identical_and_plays_in_the_headphones() {
+        // Reference: no sandbox, nothing touched after the start.
+        let (mut a, mut atx, ash) = sandbox_setup();
+        busy(&mut atx, &ash);
+        let (am, _) = run4(&mut a, 120);
+        // Same start; then the sandbox, and the DJ messes with everything.
+        let (mut b, mut btx, bsh) = sandbox_setup();
+        busy(&mut btx, &bsh);
+        let (mut bm, _) = run4(&mut b, 40);
+        btx.push(Command::Sandbox(true)).unwrap();
+        let (m, _) = run4(&mut b, 5);
+        bm.extend(m);
+        assert!(bsh.sandbox_on.get());
+        // Wild changes: faders, EQ, crossfader, FX, jumps, a new track.
+        bsh.decks[0].fader.set(0.0);
+        bsh.decks[1].fader.set(0.0);
+        bsh.mixer.crossfader.set(1.0);
+        bsh.mixer.master_volume.set(0.1);
+        bsh.fx[0].enabled.set(false);
+        bsh.fx[1].enabled.set(true);
+        bsh.decks[0].pitch.set(0.7);
+        btx.push(Command::Seek {
+            deck: 0,
+            seconds: 12.0,
+        })
+        .unwrap();
+        btx.push(Command::HotCue { deck: 0, index: 3 }).unwrap();
+        load(&mut btx, 1, 9, 100.0, true);
+        btx.push(Command::Eject(0)).unwrap();
+        load(&mut btx, 0, 7, 90.0, true);
+        let (m, phones) = run4(&mut b, 75);
+        bm.extend(m);
+        assert_eq!(am.len(), bm.len());
+        let first = am
+            .iter()
+            .zip(&bm)
+            .position(|(x, y)| x.to_bits() != y.to_bits());
+        assert_eq!(first, None, "master differs at sample {first:?}");
+        // The headphones hear the sandbox, not the master (CUE/MST at CUE).
+        let diff: f32 = phones
+            .iter()
+            .zip(&bm[bm.len() - phones.len()..])
+            .map(|(c, m)| (c - m).abs())
+            .sum();
+        assert!(diff > 1.0, "headphones differ from the master: {diff}");
+        assert!(phones.iter().any(|v| v.abs() > 0.01), "audible");
+    }
+
+    #[test]
+    fn leaving_the_sandbox_lands_on_the_masters_positions() {
+        let (mut a, mut atx, ash) = sandbox_setup();
+        busy(&mut atx, &ash);
+        run4(&mut a, 100);
+        let (mut b, mut btx, bsh) = sandbox_setup();
+        busy(&mut btx, &bsh);
+        run4(&mut b, 30);
+        btx.push(Command::Sandbox(true)).unwrap();
+        run4(&mut b, 20);
+        btx.push(Command::Seek {
+            deck: 0,
+            seconds: 20.0,
+        })
+        .unwrap();
+        btx.push(Command::Pause(1)).unwrap();
+        bsh.decks[0].fader.set(0.3);
+        run4(&mut b, 20);
+        btx.push(Command::Sandbox(false)).unwrap();
+        run4(&mut b, 30);
+        assert!(!bsh.sandbox_on.get());
+        assert_eq!(bsh.decks[0].fader.get(), 1.0, "controls back to the master");
+        for d in 0..2 {
+            let (x, y) = (
+                ash.deck_status[d].position.get(),
+                bsh.deck_status[d].position.get(),
+            );
+            assert!((x - y).abs() < 1e-9, "deck {d}: {x} vs {y}");
+            assert_eq!(
+                ash.deck_status[d].playing.get(),
+                bsh.deck_status[d].playing.get()
+            );
+            assert_eq!(
+                ash.deck_status[d].beat_phase.get(),
+                bsh.deck_status[d].beat_phase.get()
+            );
+        }
+        // A second round works the same way.
+        btx.push(Command::Sandbox(true)).unwrap();
+        run4(&mut b, 5);
+        assert!(bsh.sandbox_on.get());
+        // Cues taken over reach the master even while it is on.
+        let mut cues = [None; HOT_CUES];
+        cues[2] = Some(3.0);
+        btx.push(Command::SetCues {
+            deck: 0,
+            cue_point: 1.0,
+            hot_cues: cues,
+        })
+        .unwrap();
+        btx.push(Command::Sandbox(false)).unwrap();
+        run4(&mut b, 5);
+        assert_eq!(bsh.deck_status[0].hot_cues[2].get(), 3.0);
+        assert_eq!(bsh.deck_status[0].cue_point.get(), 1.0);
+    }
+
+    /// Measurement for docs/QA.md:
+    /// `cargo test --release -p core-audio sandbox_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn sandbox_cost() {
+        let run = |sandbox: bool| {
+            let (mut e, mut tx, sh) = sandbox_setup();
+            for d in 0..NUM_DECKS {
+                load(&mut tx, d, d as u64 + 1, 120.0 + d as f64, true);
+                sh.decks[d].keylock.set(true);
+                sh.decks[d].pitch.set(0.5);
+            }
+            run4(&mut e, 20);
+            if sandbox {
+                tx.push(Command::Sandbox(true)).unwrap();
+                run4(&mut e, 20);
+            }
+            let mut out = vec![0.0f32; 4 * 480];
+            let t = std::time::Instant::now();
+            for _ in 0..2000 {
+                e.process(&mut out, 4);
+            }
+            // 2000 blocks of 10 ms.
+            t.elapsed().as_secs_f64() / 20.0 * 100.0
+        };
+        let (a, b) = (run(false), run(true));
+        println!("4 decks with HQ keylock: {a:.1} % of one core, sandbox on: {b:.1} %");
+    }
 
     fn setup() -> (EngineCore, Producer<Command>, Arc<Shared>) {
         let shared = Arc::new(Shared::new());

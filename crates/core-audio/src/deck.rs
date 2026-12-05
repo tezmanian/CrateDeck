@@ -616,6 +616,76 @@ impl Deck {
         self.bpm * self.tempo
     }
 
+    /// Take over the playback state of `src` (sandbox copy): same track,
+    /// stems, grid, position and loop. The DSP state starts fresh. Returns
+    /// what this deck held before, to be freed elsewhere.
+    pub fn mirror_from(
+        &mut self,
+        src: &Deck,
+    ) -> (
+        Option<Arc<TrackBuffer>>,
+        Option<Arc<StemBuffers>>,
+        Arc<BeatGrid>,
+    ) {
+        let old_track = std::mem::replace(&mut self.track, src.track.clone());
+        let old_stems = std::mem::replace(&mut self.stems, src.stems.clone());
+        let old_grid = std::mem::replace(&mut self.grid, src.grid.clone());
+        self.pos = src.pos;
+        self.playing = src.playing;
+        self.cue_point = src.cue_point;
+        self.cue_held = false;
+        self.cue_latched = src.cue_latched;
+        self.hot_cues = src.hot_cues;
+        self.loop_in = src.loop_in;
+        self.loop_out = src.loop_out;
+        self.loop_active = src.loop_active;
+        self.bpm = src.bpm;
+        self.sync = src.sync;
+        self.started = src.started;
+        self.tempo = src.tempo;
+        self.stem_gain = src.stem_gain;
+        self.gain = src.gain;
+        self.run = src.run;
+        self.fade_left = 0;
+        self.cue_rev = src.cue_rev;
+        self.last_rate = src.last_rate;
+        self.shifter.reset();
+        self.ps_active = false;
+        self.st_active = false;
+        self.st_fade = 0.0;
+        self.key_factor = src.key_factor;
+        self.direct_fade = 1.0;
+        self.stem_peak = [0.0; 4];
+        self.reset_motion();
+        self.reverse = src.reverse;
+        (old_track, old_stems, old_grid)
+    }
+
+    /// Give up the track, stems and grid (the sandbox ended).
+    pub fn release(
+        &mut self,
+        empty: Arc<BeatGrid>,
+    ) -> (
+        Option<Arc<TrackBuffer>>,
+        Option<Arc<StemBuffers>>,
+        Arc<BeatGrid>,
+    ) {
+        self.playing = false;
+        let t = self.track.take();
+        let s = self.stems.take();
+        (t, s, std::mem::replace(&mut self.grid, empty))
+    }
+
+    /// Set the main cue and all hot cues (seconds), e.g. cues taken over
+    /// from the sandbox.
+    pub fn set_cues(&mut self, cue_point: f64, hot_cues: [Option<f64>; HOT_CUES]) {
+        self.cue_point = cue_point * self.sr;
+        for (h, c) in self.hot_cues.iter_mut().zip(hot_cues) {
+            *h = c.map(|s| s * self.sr).unwrap_or(-1.0);
+        }
+        self.bump_cues();
+    }
+
     fn bump_cues(&mut self) {
         self.cue_rev = self.cue_rev.wrapping_add(1);
     }

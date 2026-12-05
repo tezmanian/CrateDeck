@@ -32,6 +32,18 @@ pub enum Command {
     },
     /// Remove the track from a deck.
     Eject(usize),
+    /// Sandbox on or off (see [`crate::sandbox`]).
+    Sandbox(bool),
+    /// Set a deck's main cue and hot cues (seconds); reaches the master
+    /// even while the sandbox is on.
+    SetCues {
+        /// Deck index.
+        deck: usize,
+        /// Main cue.
+        cue_point: f64,
+        /// Hot cues.
+        hot_cues: [Option<f64>; HOT_CUES],
+    },
     /// Start `deck` exactly when the beat index of `reference` reaches
     /// `beat` (sample-accurate, independent of the GUI). With `sync` the
     /// deck follows the tempo of `reference` from then on. Cancelled by
