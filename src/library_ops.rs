@@ -107,20 +107,20 @@ impl CrateDeckApp {
                 );
             }
         }
-        // Plugged in again: watch it, sync it, resume its jobs.
-        for (root, label) in before.offline.iter().zip(&before.offline_labels) {
-            if c.offline.contains(root) || c.moved.iter().any(|(f, _)| f == root) {
-                continue;
-            }
+        // Plugged in again (at the same or a new place – paths are already
+        // rewritten): watch it, sync it, resume its jobs.
+        for (root, label) in library::volumes::to_resume(&before, &c) {
             restart = true;
             let name = if label.is_empty() {
-                root.display().to_string()
+                self.library
+                    .drive_label_of(&root)
+                    .unwrap_or_else(|| root.display().to_string())
             } else {
-                label.clone()
+                label
             };
             self.drives.syncing.push((root.clone(), name));
             crate::workers::spawn_import(root.clone(), self.tx.clone(), ctx.clone());
-            self.resume_jobs(root, ctx);
+            self.resume_jobs(&root, ctx);
         }
         if restart {
             self.restart_watcher(ctx);

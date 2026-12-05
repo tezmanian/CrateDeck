@@ -118,6 +118,34 @@ pub fn check(
     out
 }
 
+/// Folders to resume paused jobs for and to sync after a check: folders
+/// that were offline and are back (at the same place), and folders whose
+/// drive came back under another letter / mount point – those at their
+/// *new* path. Each with the drive name if known (else empty).
+pub fn to_resume(before: &DriveCheck, now: &DriveCheck) -> Vec<(PathBuf, String)> {
+    let label_of = |root: &Path| {
+        before
+            .offline
+            .iter()
+            .position(|r| r == root)
+            .and_then(|i| before.offline_labels.get(i).cloned())
+            .unwrap_or_default()
+    };
+    let mut out: Vec<(PathBuf, String)> = Vec::new();
+    for (from, to) in &now.moved {
+        if !out.iter().any(|(p, _)| p == to) {
+            out.push((to.clone(), label_of(from)));
+        }
+    }
+    for root in &before.offline {
+        let moved = now.moved.iter().any(|(f, _)| f == root);
+        if !moved && !now.offline.contains(root) && !out.iter().any(|(p, _)| p == root) {
+            out.push((root.clone(), label_of(root)));
+        }
+    }
+    out
+}
+
 impl Library {
     /// Known drives of the music folders.
     pub fn volumes(&self) -> &[VolumeRecord] {
@@ -232,6 +260,48 @@ mod tests {
         present.lock().unwrap().clear();
         let c = check(&folders, &[rec], &[m("AB12", "/media/usb1")], &exists);
         assert!(c.offline.is_empty() && c.moved.is_empty());
+    }
+
+    #[test]
+    fn back_at_the_same_or_a_new_place_resumes_and_syncs() {
+        let (a, b, c) = (
+            PathBuf::from("/media/usb1/Music"),
+            PathBuf::from("/media/usb3/Sets"),
+            PathBuf::from("/mnt/nas/Promos"),
+        );
+        let before = DriveCheck {
+            offline: vec![a.clone(), b.clone(), c.clone()],
+            offline_labels: vec!["USB".into(), "Stick".into(), String::new()],
+            ..Default::default()
+        };
+        // a: back elsewhere; b: back at the same place; c: still away.
+        let new_a = PathBuf::from("/media/usb2/Music");
+        let now = DriveCheck {
+            offline: vec![c.clone()],
+            offline_labels: vec![String::new()],
+            moved: vec![(a.clone(), new_a.clone())],
+            records: Vec::new(),
+        };
+        assert_eq!(
+            to_resume(&before, &now),
+            vec![
+                (new_a.clone(), "USB".to_string()),
+                (b.clone(), "Stick".to_string())
+            ]
+        );
+        // Offline -> moved -> at the new path, even if the folder was not
+        // known as offline before (drive moved while CrateDeck was closed).
+        let fresh = to_resume(&DriveCheck::default(), &now);
+        assert_eq!(fresh, vec![(new_a, String::new())]);
+        // Nothing changed: nothing to do.
+        assert!(to_resume(
+            &now,
+            &DriveCheck {
+                moved: Vec::new(),
+                ..now.clone()
+            }
+        )
+        .is_empty());
     }
 
     #[test]
