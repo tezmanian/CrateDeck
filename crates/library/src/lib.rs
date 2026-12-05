@@ -328,10 +328,68 @@ impl Library {
         self.update(id, |t| {
             t.bpm = bpm;
             t.grid_offset = grid_offset;
+            t.grid.clear();
             t.grid_source = GridSource::Manual;
             t.grid_locked = true;
             t.refresh_mix_points(beats);
         })
+    }
+
+    /// Store a hand-corrected (possibly variable) beatgrid; it is locked.
+    pub fn set_manual_beat_grid(
+        &mut self,
+        id: TrackId,
+        g: &analysis::grid::BeatGrid,
+    ) -> Result<()> {
+        let beats = self.mix_beats;
+        self.update(id, |t| {
+            t.set_beat_grid(g);
+            t.grid_source = GridSource::Manual;
+            t.grid_locked = true;
+            t.refresh_mix_points(beats);
+        })
+    }
+
+    /// Store the variable grid of the analysis (empty = constant tempo).
+    /// Applied like [`Library::set_analysis`]: not over locked, imported or
+    /// hand-corrected grids.
+    pub fn set_analysis_grid(
+        &mut self,
+        id: TrackId,
+        markers: Vec<analysis::grid::GridMarker>,
+    ) -> Result<()> {
+        let beats = self.mix_beats;
+        self.update(id, |t| {
+            t.auto_markers = markers.clone();
+            if t.grid_follows_analysis() {
+                let g = analysis::grid::BeatGrid::from_markers(markers);
+                if g.is_variable() {
+                    t.set_beat_grid(&g);
+                } else {
+                    t.grid.clear();
+                }
+                t.refresh_mix_points(beats);
+            }
+        })
+    }
+
+    /// Back to a constant grid with the analysed tempo (ignores a variable
+    /// analysis result). Returns the restored grid.
+    pub fn reset_grid_constant(&mut self, id: TrackId) -> Result<Option<(f64, f64)>> {
+        let beats = self.mix_beats;
+        let mut restored = None;
+        self.update(id, |t| {
+            t.grid_source = GridSource::Auto;
+            t.grid_locked = false;
+            t.grid.clear();
+            if let Some((bpm, off)) = t.auto_grid {
+                t.bpm = bpm;
+                t.grid_offset = off;
+                restored = Some((bpm, off));
+            }
+            t.refresh_mix_points(beats);
+        })?;
+        Ok(restored)
     }
 
     /// Lock or unlock the grid of a track.
@@ -351,6 +409,11 @@ impl Library {
                 t.bpm = bpm;
                 t.grid_offset = off;
                 restored = Some((bpm, off));
+            }
+            t.grid.clear();
+            let auto = analysis::grid::BeatGrid::from_markers(t.auto_markers.clone());
+            if auto.is_variable() {
+                t.set_beat_grid(&auto);
             }
             t.refresh_mix_points(beats);
         })?;
@@ -701,6 +764,20 @@ fn apply_external(t: &mut Track, e: &external::ExternalTrack) {
             t.grid_offset = g;
             t.grid_source = GridSource::Imported;
         }
+        // Several tempo markers (rekordbox TEMPO, Traktor grid markers).
+        t.grid.clear();
+        if e.tempo_points.len() > 1 {
+            let pts: Vec<(f64, f64, Option<u8>)> = e
+                .tempo_points
+                .iter()
+                .map(|&(time, bpm, bar)| (time, if bpm > 0.0 { bpm } else { e.bpm }, bar))
+                .collect();
+            let g = analysis::grid::BeatGrid::from_tempo_points(&pts);
+            if g.is_variable() {
+                t.set_beat_grid(&g);
+                t.grid_source = GridSource::Imported;
+            }
+        }
     }
     if e.duration > 0.0 {
         t.duration = e.duration;
@@ -904,6 +981,70 @@ mod tests {
         lib.set_analysis(id, 63.0, 0.4, None).unwrap();
         let t = lib.get(id).unwrap();
         assert_eq!((t.bpm, t.grid_offset), (126.0, 0.05));
+    }
+
+    #[test]
+    fn variable_grids_from_import_analysis_and_reset() {
+        use analysis::grid::{BeatGrid, GridMarker};
+        let mut lib = sample();
+        let id = lib.tracks()[0].id;
+        // Import with two tempo markers → variable grid, bpm = mean tempo.
+        lib.update(id, |t| {
+            apply_external(
+                t,
+                &external::ExternalTrack {
+                    bpm: 100.0,
+                    grid_offset: Some(0.5),
+                    tempo_points: vec![(0.5, 100.0, None), (48.5, 104.0, None)],
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+        let t = lib.get(id).unwrap().clone();
+        assert!(t.tempo_variable());
+        assert_eq!(t.grid_source, GridSource::Imported);
+        assert!((t.beat_grid().bpm_at(60.0) - 104.0).abs() < 1e-9);
+        assert!((t.grid_offset - 0.5).abs() < 1e-9, "first downbeat");
+        // The analysis does not overwrite an imported grid…
+        let var = vec![
+            GridMarker {
+                time: 0.3,
+                beat: 0,
+                bpm: 120.0,
+            },
+            GridMarker {
+                time: 32.3,
+                beat: 64,
+                bpm: 118.0,
+            },
+        ];
+        lib.set_analysis(id, 119.0, 0.3, None).unwrap();
+        lib.set_analysis_grid(id, var.clone()).unwrap();
+        assert!((lib.get(id).unwrap().beat_grid().bpm_at(60.0) - 104.0).abs() < 1e-9);
+        // …but "reset" goes back to it, "constant" to one tempo.
+        lib.reset_grid(id).unwrap();
+        let t = lib.get(id).unwrap();
+        assert_eq!(t.beat_grid(), BeatGrid::from_markers(var.clone()));
+        assert_eq!(t.grid_source, GridSource::Auto);
+        lib.reset_grid_constant(id).unwrap();
+        let t = lib.get(id).unwrap();
+        assert!(!t.tempo_variable());
+        assert_eq!((t.bpm, t.grid_offset), (119.0, 0.3));
+        // A hand-made variable grid is locked.
+        let g = BeatGrid::constant(120.0, 0.3)
+            .with_marker_at(20.0)
+            .with_bpm_at(122.0, 30.0);
+        lib.set_manual_beat_grid(id, &g).unwrap();
+        let t = lib.get(id).unwrap();
+        assert!(t.grid_locked && t.tempo_variable());
+        assert_eq!(t.beat_grid(), g);
+        // Analysis follows again for an unlocked automatic grid.
+        lib.reset_grid_constant(id).unwrap();
+        lib.set_analysis_grid(id, var.clone()).unwrap();
+        assert!(lib.get(id).unwrap().tempo_variable());
+        lib.set_analysis_grid(id, Vec::new()).unwrap();
+        assert!(!lib.get(id).unwrap().tempo_variable());
     }
 
     #[test]

@@ -82,6 +82,48 @@ pub fn mix_points(
     Some((mix_in, mix_out))
 }
 
+/// [`mix_points`] on a (possibly variable) beatgrid: bar starts and the
+/// transition length follow the local tempo. A constant grid gives exactly
+/// the result of [`mix_points`].
+pub fn mix_points_grid(
+    grid: &crate::grid::BeatGrid,
+    audible: (f64, f64),
+    transition_beats: u32,
+) -> Option<(f64, f64)> {
+    if grid.is_empty() {
+        return None;
+    }
+    if !grid.is_variable() {
+        return mix_points(
+            grid.main_bpm(),
+            grid.first_downbeat(),
+            audible,
+            transition_beats,
+        );
+    }
+    const EPS: f64 = 1e-6;
+    let (first, last) = audible;
+    let mut k_in = ((grid.beat_at(first) - EPS) / 4.0).ceil() * 4.0;
+    while grid.time_at(k_in) < 0.0 {
+        k_in += 4.0;
+    }
+    let mix_in = grid.time_at(k_in);
+    let beats = transition_beats as f64;
+    let mut k_out = ((grid.beat_at(last) - beats) / 4.0 + EPS).floor() * 4.0;
+    for _ in 0..4 {
+        if grid.time_at(k_out + beats) <= last + 1e-9 {
+            break;
+        }
+        k_out -= 4.0;
+    }
+    let mut mix_out = grid.time_at(k_out);
+    if mix_out <= mix_in {
+        let k_last = (grid.beat_at(last) / 4.0 + EPS).floor() * 4.0 - 4.0;
+        mix_out = grid.time_at(k_last).max(mix_in);
+    }
+    Some((mix_in, mix_out))
+}
+
 /// Is `t` (seconds) a bar start of the grid?
 pub fn is_bar_start(t: f64, bpm: f64, grid_offset: f64) -> bool {
     let k = (t - grid_offset) * bpm / 60.0;
@@ -129,6 +171,39 @@ mod tests {
         // Grid with an offset: still on its own bars.
         let (i, o) = mix_points(120.0, 0.25, audible, 16).unwrap();
         assert!(is_bar_start(i, 120.0, 0.25) && is_bar_start(o, 120.0, 0.25));
+    }
+
+    #[test]
+    fn variable_grid_mix_points_on_its_bars() {
+        use crate::grid::{BeatGrid, GridMarker};
+        // Constant grid: the same as before.
+        let c = BeatGrid::constant(120.0, 0.0);
+        assert_eq!(
+            mix_points_grid(&c, (4.1, 190.0), 32),
+            mix_points(120.0, 0.0, (4.1, 190.0), 32)
+        );
+        // 120 BPM, then 100 BPM from beat 64 (32 s).
+        let g = BeatGrid::from_markers(vec![
+            GridMarker {
+                time: 0.0,
+                beat: 0,
+                bpm: 120.0,
+            },
+            GridMarker {
+                time: 32.0,
+                beat: 64,
+                bpm: 100.0,
+            },
+        ]);
+        let (i, o) = mix_points_grid(&g, (4.1, 150.0), 32).unwrap();
+        assert!((i - 6.0).abs() < 1e-9, "mix-in {i}");
+        assert_eq!((g.beat_at(o).round() as i64).rem_euclid(4), 0);
+        assert!((g.beat_at(o) - g.beat_at(o).round()).abs() < 1e-9);
+        // 32 beats at 100 BPM = 19.2 s still fit before 150 s.
+        assert!(
+            o + 19.2 <= 150.0 + 1e-9 && o + 19.2 > 150.0 - 2.4 - 1e-9,
+            "mix-out {o}"
+        );
     }
 
     #[test]

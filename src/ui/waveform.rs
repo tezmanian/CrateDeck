@@ -7,6 +7,7 @@ use eframe::egui::{
     self, pos2, vec2, Align2, Color32, FontId, Mesh, Rect, Sense, Shape, Stroke, StrokeKind, Ui,
 };
 
+use analysis::grid::BeatGrid;
 use analysis::WavePoint;
 use core_audio::params::DeckStatus;
 use core_audio::HOT_CUES;
@@ -126,25 +127,17 @@ pub fn grid_lines(
     axis: &TimeAxis,
     x0: f32,
     x1: f32,
-    bpm: f64,
-    grid_offset: f64,
+    grid: &BeatGrid,
     duration: f64,
 ) -> Vec<(f32, i64)> {
-    if bpm <= 0.0 {
+    if grid.is_empty() {
         return Vec::new();
     }
-    let beat = 60.0 / bpm;
-    let k0 = ((axis.t(x0) - grid_offset) / beat).floor() as i64;
-    let k1 = ((axis.t(x1) - grid_offset) / beat).ceil() as i64;
-    if k1 - k0 > 400 {
+    let (t0, t1) = (axis.t(x0).max(0.0), axis.t(x1).min(duration));
+    if grid.beat_at(t1) - grid.beat_at(t0) > 400.0 {
         return Vec::new();
     }
-    (k0..=k1)
-        .filter_map(|k| {
-            let bt = grid_offset + k as f64 * beat;
-            (bt >= 0.0 && bt <= duration).then(|| (axis.x(bt), k))
-        })
-        .collect()
+    grid.beats_in(t0, t1).map(|(t, k)| (axis.x(t), k)).collect()
 }
 
 /// Is the grid drawn? The toggle decides, whatever the pad mode; the GRID
@@ -307,17 +300,10 @@ pub fn detail(
     }
     painter.add(Shape::mesh(mesh));
     // Beat grid: on/off with the grid toggle, always shown in grid mode.
-    if t.bpm > 0.0 && grid_visible(st.show_grid, st.grid_edit) {
-        let beat = 60.0 / t.bpm;
+    if !t.grid.is_empty() && grid_visible(st.show_grid, st.grid_edit) {
+        let beat = t.grid.beat_len_at(pos);
         {
-            let lines = grid_lines(
-                &axis,
-                rect.left(),
-                rect.right(),
-                t.bpm,
-                t.grid_offset,
-                t.duration,
-            );
+            let lines = grid_lines(&axis, rect.left(), rect.right(), &t.grid, t.duration);
             // Float positions: lines are anti-aliased, so they glide sub-pixel too.
             for (x, k) in lines {
                 let bar = k.rem_euclid(4) == 0;
@@ -353,6 +339,33 @@ pub fn detail(
                     [pos2(x, rect.top()), pos2(x, rect.bottom())],
                     Stroke::new(width, c.to_color32()),
                 );
+            }
+            // Grid mode: the tempo markers as small flags with their tempo.
+            if st.grid_edit && t.grid.is_variable() {
+                for (i, m) in t.grid.markers.iter().enumerate() {
+                    let x = axis.x(m.time);
+                    if x < rect.left() - 60.0 || x > rect.right() {
+                        continue;
+                    }
+                    let c = theme::CUE;
+                    painter.line_segment(
+                        [pos2(x, rect.top()), pos2(x, rect.bottom())],
+                        Stroke::new(1.5_f32, c),
+                    );
+                    let bpm = t.grid.bpm_at(m.time + 1e-6);
+                    let label = format!("{bpm:.1}");
+                    let w = 6.0 + 6.0 * label.len() as f32;
+                    let flag = Rect::from_min_size(pos2(x, rect.top() + 16.0), vec2(w, 13.0));
+                    painter.rect_filled(flag, 2.0, c);
+                    painter.text(
+                        flag.center(),
+                        Align2::CENTER_CENTER,
+                        label,
+                        FontId::monospace(9.5),
+                        theme::BG,
+                    );
+                    let _ = i;
+                }
             }
         }
     }
@@ -464,7 +477,7 @@ pub fn detail(
     let mut mix_input = None;
     resp.context_menu(|ui| {
         let raw: f64 = ui.data(|d| d.get_temp(at_key)).unwrap_or(pos);
-        let at = crate::automix::snap_to_beat(raw, t.bpm, t.grid_offset);
+        let at = crate::automix::snap_to_beat(raw, &t.grid);
         ui.label(
             egui::RichText::new(format!("Automix · {}", super::widgets::format_time(at)))
                 .size(11.0)
@@ -496,7 +509,7 @@ pub fn detail(
         return mix_input;
     }
     // Interaction.
-    if st.grid_edit && t.bpm > 0.0 {
+    if st.grid_edit && !t.grid.is_empty() {
         // Grid mode: dragging moves the grid with the mouse (Shift = fine).
         let fine = ui.input(|i| i.modifiers.shift);
         let scale = if fine { 0.2 } else { 1.0 };
@@ -656,7 +669,7 @@ mod tests {
         let bar = 4.0 * 60.0 / bpm;
         let pos = 20.0 * bar + bar_phase * bar;
         let axis = TimeAxis::new(0.0, 1600.0, 8.0, pos, rate);
-        grid_lines(&axis, 0.0, 1600.0, bpm, 0.0, 600.0)
+        grid_lines(&axis, 0.0, 1600.0, &BeatGrid::constant(bpm, 0.0), 600.0)
             .into_iter()
             .filter(|(_, k)| k.rem_euclid(4) == 0)
             .map(|(x, _)| x)

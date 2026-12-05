@@ -204,12 +204,29 @@ pub struct Automix {
 }
 
 /// `t` moved to the nearest beat of the grid (unchanged without a tempo).
-pub fn snap_to_beat(t: f64, bpm: f64, grid_offset: f64) -> f64 {
-    if bpm <= 0.0 {
+pub fn snap_to_beat(t: f64, grid: &analysis::grid::BeatGrid) -> f64 {
+    if grid.is_empty() {
         return t;
     }
-    let beat = 60.0 / bpm;
-    (grid_offset + ((t - grid_offset) / beat).round() * beat).max(0.0)
+    grid.nearest_beat_time(t).max(0.0)
+}
+
+/// Beat index at `t` as the engine counts it (120 BPM from 0 s without a grid).
+pub fn engine_beat(g: &analysis::grid::BeatGrid, t: f64) -> f64 {
+    if g.is_empty() {
+        t * 2.0
+    } else {
+        g.beat_at(t)
+    }
+}
+
+/// Time of a beat index as the engine counts it.
+pub fn engine_time(g: &analysis::grid::BeatGrid, beat: f64) -> f64 {
+    if g.is_empty() {
+        beat / 2.0
+    } else {
+        g.time_at(beat)
+    }
 }
 
 /// Beat index of the next bar start after `beat` (at least half a beat ahead).
@@ -751,19 +768,10 @@ impl CrateDeckApp {
             .map(|t| t.mix_points(beats))
             .unwrap_or((0.0, 0.0));
         self.automix_prepare(n.deck, n.id);
-        // Beat positions in the grids the engine uses (120 BPM if unknown).
-        let out_bpm = if cur_info.bpm > 1.0 {
-            cur_info.bpm
-        } else {
-            120.0
-        };
-        let in_bpm = if in_info.bpm > 1.0 {
-            in_info.bpm
-        } else {
-            120.0
-        };
-        let beat_now = (pos - cur_info.grid_offset) * out_bpm / 60.0;
-        let mut out_beat = ((mix_out - cur_info.grid_offset) * out_bpm / 60.0).round();
+        // Beat positions on the grids the engine uses (also variable ones).
+        let (og, ig) = (&cur_info.grid, &in_info.grid);
+        let beat_now = engine_beat(og, pos);
+        let mut out_beat = engine_beat(og, mix_out).round();
         if self.automix.skip || out_beat < beat_now + 0.5 {
             out_beat = next_bar(beat_now);
         }
@@ -771,11 +779,14 @@ impl CrateDeckApp {
             .as_ref()
             .and_then(|t| t.audible.map(|a| a.1))
             .unwrap_or(cur_info.duration);
-        let room = (end - cur_info.grid_offset) * out_bpm / 60.0 - out_beat;
+        let room = engine_beat(og, end) - out_beat;
         let cfg = &self.cfg.automix;
-        let sync = cur_info.bpm > 1.0
-            && in_info.bpm > 1.0
-            && tempo_matchable(cur_info.bpm * tempo, in_info.bpm, cfg.tempo_limit);
+        // Local tempo of both tracks where they meet.
+        let out_local = og.bpm_at(engine_time(og, out_beat));
+        let in_local = ig.bpm_at(mix_in);
+        let sync = out_local > 1.0
+            && in_local > 1.0
+            && tempo_matchable(out_local * tempo, in_local, cfg.tempo_limit);
         let (kind, length) = if sync {
             (cfg.transition(), fit_length(cfg.beats, room))
         } else {
@@ -784,7 +795,7 @@ impl CrateDeckApp {
         };
         if sync {
             // The pitch fader must reach the needed tempo.
-            let need = (cur_info.bpm * tempo / in_info.bpm - 1.0).abs() as f32;
+            let need = (out_local * tempo / in_local - 1.0).abs() as f32;
             let p = &sh.decks[n.deck];
             if need > p.pitch_range.get() * 0.95 {
                 p.pitch_range.set(if need < 0.15 { 0.16 } else { 0.5 });
@@ -795,7 +806,7 @@ impl CrateDeckApp {
             id: self.automix.plan_seq,
             outgoing: cur,
             incoming: n.deck,
-            start_beat: (mix_in - in_info.grid_offset) * in_bpm / 60.0,
+            start_beat: engine_beat(ig, mix_in),
             beats: length,
             kind,
             sync,
@@ -817,7 +828,7 @@ impl CrateDeckApp {
             sync,
         });
         self.engine.send(Command::AutoPlan(plan));
-        let out_time = cur_info.grid_offset + out_beat * 60.0 / out_bpm;
+        let out_time = engine_time(og, out_beat);
         let a = &mut self.automix;
         a.next = Some(Next {
             stage: Stage::Armed {

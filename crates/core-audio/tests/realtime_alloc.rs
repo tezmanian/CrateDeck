@@ -5,7 +5,8 @@
 //! engine like the audio driver does – four decks with stems, key shift and
 //! high-quality keylock, effects (also on single stems), the sampler with a
 //! synced loop, a sample recording, master recording and a running Automix
-//! transition with echo-out and tempo return – and expects zero.
+//! transition with echo-out and tempo return, a deck with a variable beatgrid
+//! (several tempo markers, synced) and a grid replaced while playing – and expects zero.
 //!
 //! Note: memory taken by C/C++ code (Signalsmith Stretch) does not go through
 //! Rust's allocator; the stretcher only allocates when it is created.
@@ -60,6 +61,18 @@ static A: Counting = Counting;
 
 const SR: u32 = 48_000;
 
+/// A grid whose tempo changes every 8 s around `bpm`.
+fn variable_grid(bpm: f64) -> analysis::grid::BeatGrid {
+    let mut g = analysis::grid::BeatGrid::constant(bpm, 0.0);
+    for (k, t) in [8.0, 16.0, 24.0].iter().enumerate() {
+        g = g
+            .with_marker_at(*t)
+            .with_bpm_at(bpm * (1.0 + 0.01 * (k as f64 + 1.0)), t + 1.0);
+    }
+    assert!(g.is_variable());
+    g
+}
+
 fn track(id: u64, secs: f64, hz: f32) -> Arc<TrackBuffer> {
     let n = (secs * SR as f64) as usize;
     let s: Vec<f32> = (0..n * 2)
@@ -111,8 +124,12 @@ fn audio_callback_never_allocates() {
         tx.push(Command::Load {
             deck: d,
             track: t,
-            bpm: *bpm,
-            grid_offset: 0.0,
+            grid: Arc::new(if d == 2 {
+                // Deck C: variable grid (tempo markers every 8 s), synced.
+                variable_grid(*bpm)
+            } else {
+                analysis::grid::BeatGrid::constant(*bpm, 0.0)
+            }),
             cue_point: 0.0,
             hot_cues: [None; HOT_CUES],
             start_at: if d == 1 { 2.0 * 60.0 / bpm } else { 0.0 },
@@ -211,6 +228,13 @@ fn audio_callback_never_allocates() {
             })
             .unwrap();
             tx.push(Command::ReloopExit(2)).unwrap();
+            // A grid edit arrives while playing (the old grid goes back).
+            tx.push(Command::SetBeatgrid {
+                deck: 2,
+                track_id: 3,
+                grid: Arc::new(variable_grid(121.0)),
+            })
+            .unwrap();
         }
         ARMED.with(|a| a.set(true));
         core.process(&mut out, 2);

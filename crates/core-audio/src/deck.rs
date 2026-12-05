@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use analysis::grid::BeatGrid;
+
 use crate::dsp::{hermite, PitchShifter, Smoother, SweepFilter, ThreeBandEq};
 use crate::fx::{FxKind, FxState};
 use crate::params::{DeckParams, DeckStatus, FxParams};
@@ -35,10 +37,11 @@ pub struct Deck {
     loop_in: f64,
     loop_out: f64,
     loop_active: bool,
-    /// Track tempo (0 = unknown).
+    /// Local tempo of the track at the play position (0 = unknown), kept up
+    /// to date every block from the beatgrid.
     pub bpm: f64,
-    /// First beat in frames.
-    grid_offset: f64,
+    /// Beatgrid of the track (one or more markers; empty = no tempo).
+    grid: Arc<BeatGrid>,
     /// Sync lock.
     pub sync: bool,
     /// Order in which decks were started (for choosing the sync master).
@@ -98,7 +101,7 @@ impl Deck {
             loop_out: -1.0,
             loop_active: false,
             bpm: 0.0,
-            grid_offset: 0.0,
+            grid: Arc::new(BeatGrid::default()),
             sync: false,
             started: 0,
             tempo: 1.0,
@@ -133,20 +136,65 @@ impl Deck {
             .unwrap_or(0.0)
     }
 
-    /// Length of one beat in frames (120 BPM if unknown).
+    /// Is a beatgrid known (track loaded with a tempo)?
+    #[inline]
+    pub fn has_grid(&self) -> bool {
+        self.track.is_some() && !self.grid.is_empty()
+    }
+
+    /// Is the tempo of the track variable (several grid markers)?
+    pub fn grid_variable(&self) -> bool {
+        self.grid.is_variable()
+    }
+
+    /// Update the local tempo at the play position (every block).
+    #[inline]
+    pub fn refresh_bpm(&mut self) {
+        self.bpm = if self.has_grid() {
+            self.grid.bpm_at(self.pos / self.sr)
+        } else {
+            0.0
+        };
+    }
+
+    /// Length of the beat at the play position in frames (120 BPM if
+    /// unknown).
     pub fn beat_len(&self) -> f64 {
-        let bpm = if self.bpm > 1.0 { self.bpm } else { 120.0 };
-        60.0 * self.sr / bpm
+        if self.has_grid() {
+            self.grid.beat_len_at(self.pos / self.sr) * self.sr
+        } else {
+            0.5 * self.sr
+        }
+    }
+
+    /// Fractional beat index at a position in frames (0 = a downbeat).
+    #[inline]
+    pub fn beat_index_at(&self, pos: f64) -> f64 {
+        if self.has_grid() {
+            self.grid.beat_at(pos / self.sr)
+        } else {
+            pos / (0.5 * self.sr)
+        }
+    }
+
+    /// Frame position of a (fractional) beat index.
+    #[inline]
+    pub fn frame_of_beat(&self, beat: f64) -> f64 {
+        if self.has_grid() {
+            self.grid.time_at(beat) * self.sr
+        } else {
+            beat * 0.5 * self.sr
+        }
     }
 
     /// Beat phase 0..1 at a position.
     pub fn beat_phase_at(&self, pos: f64) -> f64 {
-        ((pos - self.grid_offset) / self.beat_len()).rem_euclid(1.0)
+        self.beat_index_at(pos).rem_euclid(1.0)
     }
 
     /// Fractional beat index at the play position (0 = first downbeat).
     pub fn beat_index(&self) -> f64 {
-        (self.pos - self.grid_offset) / self.beat_len()
+        self.beat_index_at(self.pos)
     }
 
     /// Current beat phase.
@@ -156,8 +204,7 @@ impl Deck {
 
     /// Nearest beat to a position.
     pub fn nearest_beat(&self, pos: f64) -> f64 {
-        let bl = self.beat_len();
-        self.grid_offset + ((pos - self.grid_offset) / bl).round() * bl
+        self.frame_of_beat(self.beat_index_at(pos).round())
     }
 
     /// Effective BPM (track BPM × tempo).
@@ -181,22 +228,22 @@ impl Deck {
 
     /// Jump but keep the beat phase (quantized jump while playing).
     pub fn jump_quantized(&mut self, to: f64, quantize: bool) {
-        if quantize && self.playing && self.bpm > 0.0 {
-            let bl = self.beat_len();
+        if quantize && self.playing && self.has_grid() {
             let mut d = self.beat_phase() - self.beat_phase_at(to);
             if d > 0.5 {
                 d -= 1.0;
             } else if d < -0.5 {
                 d += 1.0;
             }
-            self.jump(to + d * bl);
+            let target = self.frame_of_beat(self.beat_index_at(to) + d);
+            self.jump(target);
         } else {
             self.jump(to);
         }
     }
 
     fn snap(&self, pos: f64, quantize: bool) -> f64 {
-        if quantize && self.bpm > 0.0 {
+        if quantize && self.has_grid() {
             self.nearest_beat(pos).max(0.0)
         } else {
             pos
@@ -205,21 +252,19 @@ impl Deck {
 
     // ----- commands ---------------------------------------------------------
 
-    /// Load a track.
-    #[allow(clippy::too_many_arguments)]
+    /// Load a track. Returns the replaced track and grid (to be freed off
+    /// the audio thread).
     pub fn load(
         &mut self,
         track: Arc<TrackBuffer>,
-        bpm: f64,
-        grid_offset: f64,
+        grid: Arc<BeatGrid>,
         cue_point: f64,
         hot_cues: [Option<f64>; HOT_CUES],
         start_at: f64,
         play: bool,
-    ) -> Option<Arc<TrackBuffer>> {
+    ) -> (Option<Arc<TrackBuffer>>, Arc<BeatGrid>) {
         let old = self.track.replace(track);
-        self.bpm = bpm;
-        self.grid_offset = grid_offset * self.sr;
+        let old_grid = std::mem::replace(&mut self.grid, grid);
         self.cue_point = cue_point * self.sr;
         for (h, c) in self.hot_cues.iter_mut().zip(hot_cues) {
             *h = c.map(|s| s * self.sr).unwrap_or(-1.0);
@@ -236,7 +281,8 @@ impl Deck {
         self.shifter.reset();
         self.ps_active = false;
         self.bump_cues();
-        old
+        self.refresh_bpm();
+        (old, old_grid)
     }
 
     /// Remove the track.
@@ -255,13 +301,19 @@ impl Deck {
     /// Update the beatgrid.
     /// Ignored (returns `false`) if another track is loaded. Running loops keep
     /// their length in frames; only new loops use the new grid.
-    pub fn set_beatgrid(&mut self, track_id: u64, bpm: f64, grid_offset: f64) -> bool {
+    /// `Ok(old grid)` when applied, `Err(new grid)` when not – either way the
+    /// returned grid is freed off the audio thread.
+    pub fn set_beatgrid(
+        &mut self,
+        track_id: u64,
+        grid: Arc<BeatGrid>,
+    ) -> Result<Arc<BeatGrid>, Arc<BeatGrid>> {
         if self.track.as_ref().is_some_and(|t| t.id == track_id) {
-            self.bpm = bpm;
-            self.grid_offset = grid_offset * self.sr;
-            true
+            let old = std::mem::replace(&mut self.grid, grid);
+            self.refresh_bpm();
+            Ok(old)
         } else {
-            false
+            Err(grid)
         }
     }
 
@@ -348,22 +400,28 @@ impl Deck {
         if self.track.is_none() {
             return;
         }
-        let len = beats * self.beat_len();
-        if self.loop_active && ((self.loop_out - self.loop_in) - len).abs() < 1.0 {
+        // Loop length in beats of the grid (follows tempo changes).
+        let len_from = |d: &Self, start: f64| {
+            if d.has_grid() {
+                d.frame_of_beat(d.beat_index_at(start) + beats) - start
+            } else {
+                beats * d.beat_len()
+            }
+        };
+        if self.loop_active
+            && ((self.loop_out - self.loop_in) - len_from(self, self.loop_in)).abs() < 1.0
+        {
             self.loop_active = false;
             return;
         }
-        let start = if quantize && self.bpm > 0.0 {
-            // Start on the beat we are in (floor) for short loops, the
-            // nearest beat otherwise.
-            let bl = self.beat_len();
-            let k = ((self.pos - self.grid_offset) / bl).floor();
-            self.grid_offset + k * bl
+        let start = if quantize && self.has_grid() {
+            // Start on the beat we are in.
+            self.frame_of_beat(self.beat_index().floor())
         } else {
             self.pos
         };
         self.loop_in = start.max(0.0);
-        self.loop_out = self.loop_in + len;
+        self.loop_out = self.loop_in + len_from(self, self.loop_in);
         self.loop_active = true;
         if self.pos >= self.loop_out {
             let l = self.loop_out - self.loop_in;
@@ -427,17 +485,20 @@ impl Deck {
         if self.track.is_none() {
             return;
         }
-        let d = beats * self.beat_len();
+        // In beats of the grid: the phase stays, also across tempo changes.
+        let by_beats = |d: &Self, pos: f64| d.frame_of_beat(d.beat_index_at(pos) + beats);
         if self.loop_active {
-            self.loop_in += d;
-            self.loop_out += d;
+            let (a, b) = (by_beats(self, self.loop_in), by_beats(self, self.loop_out));
+            self.loop_in = a;
+            self.loop_out = b;
         }
-        self.jump(self.pos + d);
+        let to = by_beats(self, self.pos);
+        self.jump(to);
     }
 
     /// Align the beat phase with a leader phase.
     pub fn align_phase(&mut self, leader_phase: f64) {
-        if self.bpm <= 0.0 {
+        if !self.has_grid() {
             return;
         }
         let mut d = leader_phase - self.beat_phase();
@@ -446,7 +507,8 @@ impl Deck {
         } else if d < -0.5 {
             d += 1.0;
         }
-        self.jump(self.pos + d * self.beat_len());
+        let to = self.frame_of_beat(self.beat_index() + d);
+        self.jump(to);
     }
 
     // ----- rendering --------------------------------------------------------
@@ -894,8 +956,7 @@ mod tests {
         let samples: Vec<f32> = (0..n * 2).map(|i| ((i / 2) as f32 * 0.01).sin()).collect();
         d.load(
             Arc::new(TrackBuffer::new(7, samples, sr)),
-            bpm,
-            0.0,
+            Arc::new(analysis::grid::BeatGrid::constant(bpm, 0.0)),
             0.0,
             [None; HOT_CUES],
             0.0,
@@ -950,8 +1011,7 @@ mod tests {
         let mut d = Deck::new(SR);
         d.load(
             Arc::new(TrackBuffer::new(9, mix, SR)),
-            120.0,
-            0.0,
+            Arc::new(analysis::grid::BeatGrid::constant(120.0, 0.0)),
             0.0,
             [None; HOT_CUES],
             0.0,
@@ -1212,8 +1272,7 @@ mod keylock_tests {
         let mut d = Deck::new(sr);
         d.load(
             Arc::new(TrackBuffer::new(1, s, sr)),
-            120.0,
-            0.0,
+            Arc::new(analysis::grid::BeatGrid::constant(120.0, 0.0)),
             0.0,
             [None; HOT_CUES],
             0.0,

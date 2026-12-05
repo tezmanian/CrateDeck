@@ -486,4 +486,6 @@ pub enum Garbage {
     Stems(Arc<StemBuffers>),
     /// A replaced sampler sample.
     Sample(Arc<crate::sampler::SampleBuffer>),
+    /// A replaced beatgrid.
+    Grid(Arc<analysis::grid::BeatGrid>),
 }

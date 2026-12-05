@@ -189,7 +189,11 @@ impl Ctl {
                     | DeckAction::BpmDouble
                     | DeckAction::BpmHalve
                     | DeckAction::TapTempo
-                    | DeckAction::GridLock => return false,
+                    | DeckAction::GridLock
+                    | DeckAction::GridMarkerAdd
+                    | DeckAction::GridMarkerRemove
+                    | DeckAction::GridMarkerPrev
+                    | DeckAction::GridMarkerNext => return false,
                 }
                 true
             }

@@ -59,6 +59,22 @@ ohne Tags, eine 0-Byte-Datei und eine absichtlich beschädigte Datei.
 - [ ] **Auto-Loop 4, ½, 2×, Beat Jump:** bleibt im Takt (QUANT an).
 - [ ] **GRID-Modus:** Downbeat hier, ±1 ms, BPM ±0,01, Tap Tempo. Das Grid
   sitzt danach auf den Beats, LOCK schützt es vor einer erneuten Analyse.
+- [ ] **Track mit gespieltem Schlagzeug analysieren** (Rock, Funk, Live):
+  In der Bibliothek steht „~“ vor der BPM, der Tooltip zeigt den Bereich, und
+  das Raster sitzt über den ganzen Track auf den Schlägen.
+- [ ] **Elektronischer Track:** bleibt bei einem Marker (kein „~“).
+- [ ] **GRID-Modus, MARKER → „Marker hier setzen“, dann BPM +0,01 mehrfach:**
+  Nur der Abschnitt ab dem Marker ändert sich, die Fähnchen zeigen das Tempo.
+- [ ] **MARKER → vorheriger/nächster Marker, Marker löschen, Raster
+  vereinfachen:** Springen und Löschen wirken, „vereinfachen“ ergibt ein
+  konstantes Raster.
+- [ ] **RESET bei variablem Raster:** fragt nach „Ergebnis der Analyse“ oder
+  „konstantes Raster“, beides wirkt.
+- [ ] **SYNC mit einem Track mit Tempowechsel:** Das andere Deck folgt über
+  den Marker hinweg ohne Versatz oder Sprung, die Phasenanzeige bleibt grün.
+- [ ] **Loop und Beat Jump über einen Marker hinweg:** bleiben im Takt.
+- [ ] **rekordbox-XML / Traktor-NML mit mehreren Tempo-Markern importieren:**
+  Die Marker erscheinen im GRID-Modus.
 
 ## 4. Stems
 

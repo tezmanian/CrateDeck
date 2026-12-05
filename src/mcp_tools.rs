@@ -76,8 +76,8 @@ pub fn definitions() -> Vec<Value> {
                    "beats": {"type": "number", "minimum": 0.03125, "maximum": 32}}), &["deck", "action"]),
         tool("beat_jump", "Beat Jump", "Springt um eine Anzahl Beats (negativ = zurück).",
             json!({"deck": deck_prop(), "beats": {"type": "number"}}), &["deck", "beats"]),
-        tool("set_beatgrid", "Beatgrid korrigieren", "Korrigiert BPM und Beatgrid des geladenen Tracks (konstantes Raster) und speichert es gesperrt in der Bibliothek. downbeat_here: aktuelle Position wird zur 1 des Takts; nudge_ms: Raster um ms verschieben (value, z. B. -10); set_bpm: Tempo setzen (value), der Beat an der Abspielposition bleibt; double/halve: BPM ×2 / ÷2; reset: zurück zur automatischen Analyse; lock: sperren (value 1) oder entsperren (value 0).",
-            json!({"deck": deck_prop(), "action": {"type": "string", "enum": ["downbeat_here", "nudge_ms", "set_bpm", "double", "halve", "reset", "lock"]},
+        tool("set_beatgrid", "Beatgrid korrigieren", "Korrigiert BPM und Beatgrid des geladenen Tracks und speichert es gesperrt in der Bibliothek. Bei variablem Raster (Tempo-Marker) wirkt alles auf den Abschnitt an der Abspielposition. downbeat_here: aktuelle Position wird zur 1 des Takts; nudge_ms: Raster um ms verschieben (value, z. B. -10); set_bpm: Tempo setzen (value), der Beat an der Abspielposition bleibt; double/halve: BPM ×2 / ÷2; add_marker: Tempo-Marker auf dem Beat an der Abspielposition; remove_marker: nächstgelegenen Marker löschen; simplify: konstantes Raster mit mittlerem Tempo; reset: zurück zur automatischen Analyse; reset_constant: konstantes Raster mit dem analysierten Tempo; lock: sperren (value 1) oder entsperren (value 0).",
+            json!({"deck": deck_prop(), "action": {"type": "string", "enum": ["downbeat_here", "nudge_ms", "set_bpm", "double", "halve", "add_marker", "remove_marker", "simplify", "reset", "reset_constant", "lock"]},
                    "value": {"type": "number"}}), &["deck", "action"]),
         tool("set_channel", "Kanal einstellen", "Mixer-Kanal: Lautstärke-Fader 0–1, Gain in dB (±12), EQ in dB (−60 = Kill … +6), Filter −1 (Low-Pass) … 0 (aus) … 1 (High-Pass). Nur angegebene Werte werden geändert.",
             json!({"deck": deck_prop(),
@@ -244,8 +244,13 @@ fn status(app: &CrateDeckApp) -> Value {
                 },
                 "beatgrid": app.decks[d].loaded.as_ref().map(|l| {
                     let t = app.library.get(l.id);
+                    let pos = app.decks[d].disp_pos;
                     json!({
                         "bpm": (l.bpm * 1000.0).round() / 1000.0,
+                        "local_bpm": (l.grid.bpm_at(pos) * 1000.0).round() / 1000.0,
+                        "variable": l.grid.is_variable(),
+                        "bpm_range": l.grid.is_variable().then(|| { let (a, b) = l.grid.bpm_range(); [r2(a), r2(b)] }),
+                        "markers": grid_markers_json(&l.grid),
                         "downbeat_offset_sec": (l.grid_offset * 10000.0).round() / 10000.0,
                         "locked": t.is_some_and(|t| t.grid_locked),
                         "source": t.map(|t| match t.grid_source {
@@ -325,6 +330,19 @@ fn tracks_of(app: &CrateDeckApp, ids: &[TrackId], limit: usize) -> Value {
         .map(track_json)
         .collect();
     json!({"total": ids.len(), "returned": list.len(), "tracks": list})
+}
+
+/// Grid markers as JSON (time, beat, BPM of the section).
+fn grid_markers_json(g: &analysis::grid::BeatGrid) -> Value {
+    Value::Array(
+        (0..g.markers.len())
+            .map(|i| {
+                let m = g.markers[i];
+                json!({"time_sec": (m.time * 10000.0).round() / 10000.0, "beat": m.beat,
+                       "bpm": (g.bpm_at(m.time + 1e-6) * 1000.0).round() / 1000.0})
+            })
+            .collect(),
+    )
 }
 
 /// JSON for `automix_status`.
@@ -606,14 +624,22 @@ pub fn execute(
                 ),
                 "double" => GridAction::Double,
                 "halve" => GridAction::Halve,
+                "add_marker" => GridAction::AddMarker,
+                "remove_marker" => GridAction::RemoveMarker,
+                "simplify" => GridAction::Simplify,
+                "reset_constant" => GridAction::ResetConstant,
                 "reset" => GridAction::Reset,
                 "lock" => GridAction::Lock(Some(v.is_none_or(|x| x != 0.0))),
                 other => return Err(format!("Unbekannte Aktion: {other}")),
             };
             let msg = app.grid_action(d, action)?;
             let l = app.decks[d].loaded.as_ref();
+            let pos = app.decks[d].disp_pos;
             Ok(json!({"ok": true, "message": msg,
                 "bpm": l.map(|l| (l.bpm * 1000.0).round() / 1000.0),
+                "local_bpm": l.map(|l| (l.grid.bpm_at(pos) * 1000.0).round() / 1000.0),
+                "variable": l.is_some_and(|l| l.grid.is_variable()),
+                "markers": l.map(|l| grid_markers_json(&l.grid)),
                 "downbeat_offset_sec": l.map(|l| (l.grid_offset * 10000.0).round() / 10000.0),
                 "locked": app.grid_locked(d)}))
         }

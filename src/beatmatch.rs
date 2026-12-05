@@ -39,7 +39,13 @@ impl CrateDeckApp {
     pub fn beat_reference(&self, d: usize) -> Option<usize> {
         let st = &self.engine.shared.deck_status;
         let count = self.cfg.decks();
-        let ok = |o: usize| o != d && self.decks[o].loaded.as_ref().is_some_and(|l| l.bpm > 0.0);
+        let ok = |o: usize| {
+            o != d
+                && self.decks[o]
+                    .loaded
+                    .as_ref()
+                    .is_some_and(|l| !l.grid.is_empty())
+        };
         (0..count)
             .find(|&o| ok(o) && st[o].leader.get())
             .or_else(|| (0..count).find(|&o| ok(o) && st[o].playing.get()))
@@ -47,8 +53,11 @@ impl CrateDeckApp {
 
     /// Fractional beat index of deck `d` at its displayed position.
     pub fn beat_position(&self, d: usize) -> Option<f64> {
-        let l = self.decks[d].loaded.as_ref().filter(|l| l.bpm > 0.0)?;
-        Some((self.decks[d].disp_pos - l.grid_offset) * l.bpm / 60.0)
+        let l = self.decks[d]
+            .loaded
+            .as_ref()
+            .filter(|l| !l.grid.is_empty())?;
+        Some(l.grid.beat_at(self.decks[d].disp_pos))
     }
 
     /// (phase in beats against the reference, reference deck), only while
@@ -76,7 +85,13 @@ impl CrateDeckApp {
     /// Set the pitch so deck `d` plays at `target` BPM (SYNC goes off).
     /// `Err(Some(range))`: needs a larger pitch range first.
     pub fn set_target_bpm(&mut self, d: usize, target: f64) -> Result<(), Option<f32>> {
-        let track_bpm = self.decks[d].loaded.as_ref().map(|l| l.bpm).unwrap_or(0.0);
+        // Local tempo of the track at the play position (variable grids).
+        let pos = self.decks[d].disp_pos;
+        let track_bpm = self.decks[d]
+            .loaded
+            .as_ref()
+            .map(|l| l.grid.bpm_at(pos))
+            .unwrap_or(0.0);
         let p = &self.engine.shared.decks[d];
         let v = pitch_for_target(track_bpm, target, p.pitch_range.get())?;
         if self.engine.shared.deck_status[d].sync.get() {

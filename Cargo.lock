@@ -696,6 +696,7 @@ dependencies = [
 name = "core-audio"
 version = "0.5.0"
 dependencies = [
+ "analysis",
  "audio_thread_priority",
  "cpal",
  "crossbeam-channel",

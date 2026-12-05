@@ -28,6 +28,8 @@ pub struct LoadedTrack {
     pub bpm: f64,
     /// First beat.
     pub grid_offset: f64,
+    /// Beatgrid (one marker = constant tempo; shared with the engine).
+    pub grid: Arc<analysis::grid::BeatGrid>,
     /// Duration in seconds.
     pub duration: f64,
     /// Detail waveform.
@@ -211,6 +213,7 @@ pub fn make_loaded(track: &Track, buffer: Arc<TrackBuffer>) -> LoadedTrack {
         bpm: track.bpm,
         grid_offset: track.grid_offset,
         duration: buffer.duration(),
+        grid: Arc::new(track.beat_grid()),
         wave: Arc::new(wave),
         overview: Arc::new(overview),
         buffer,

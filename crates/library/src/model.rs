@@ -101,6 +101,13 @@ pub struct Track {
     pub mix_in_manual: bool,
     /// The mix-out was set by hand (the analysis never overwrites it).
     pub mix_out_manual: bool,
+    /// Variable beatgrid (markers, tempo changes inside the track). Empty =
+    /// constant grid from `bpm` and `grid_offset` (which are kept for older
+    /// versions, display and sorting: main tempo and first downbeat).
+    pub grid: Vec<analysis::grid::GridMarker>,
+    /// Variable grid found by our own analysis (for "reset"); empty when the
+    /// analysis found a constant tempo.
+    pub auto_markers: Vec<analysis::grid::GridMarker>,
     /// Lower-cased search text (not stored).
     #[serde(skip)]
     pub search_text: String,
@@ -135,12 +142,43 @@ impl Track {
         }
     }
 
+    /// The beatgrid of the track (empty without a tempo).
+    pub fn beat_grid(&self) -> analysis::grid::BeatGrid {
+        if self.grid.len() > 1 {
+            analysis::grid::BeatGrid::from_markers(self.grid.clone())
+        } else if self.bpm > 0.0 {
+            analysis::grid::BeatGrid::constant(self.bpm, self.grid_offset)
+        } else {
+            analysis::grid::BeatGrid::default()
+        }
+    }
+
+    /// Store a beatgrid: a variable one keeps its markers, `bpm` and
+    /// `grid_offset` become its main tempo and first downbeat.
+    pub fn set_beat_grid(&mut self, g: &analysis::grid::BeatGrid) {
+        if g.is_empty() {
+            return;
+        }
+        self.bpm = g.main_bpm_over(self.duration);
+        self.grid_offset = g.first_downbeat();
+        self.grid = if g.is_variable() {
+            g.markers.clone()
+        } else {
+            Vec::new()
+        };
+    }
+
+    /// Does the tempo change inside the track?
+    pub fn tempo_variable(&self) -> bool {
+        self.grid.len() > 1
+    }
+
     /// Mix-in and mix-out for a transition of `beats` beats. Points set
     /// by hand win; the others come from the audible range and the current
     /// beatgrid (so a corrected grid moves them along).
     pub fn mix_points(&self, beats: u32) -> (f64, f64) {
         let audible = self.audible.unwrap_or((0.0, self.duration.max(0.0)));
-        let auto = analysis::mixpoints::mix_points(self.bpm, self.grid_offset, audible, beats)
+        let auto = analysis::mixpoints::mix_points_grid(&self.beat_grid(), audible, beats)
             .unwrap_or((audible.0, (audible.1 - 30.0).max(audible.0)));
         let i = match (self.mix_in_manual, self.mix_in) {
             (true, Some(v)) => v,

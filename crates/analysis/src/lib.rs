@@ -13,6 +13,8 @@
 //!   scrolling detail view and the overview.
 //! * [`stems`] – interface prepared for a future stem separator (ONNX).
 
+pub mod beatgrid;
+pub mod beattrack;
 pub mod bpm;
 pub mod grid;
 pub mod key;
@@ -44,6 +46,10 @@ pub struct AnalysisResult {
     /// First and last audible moment in seconds (silence skipped).
     #[serde(default)]
     pub audible: Option<(f64, f64)>,
+    /// Variable beatgrid (markers) when the tempo changes inside the track;
+    /// empty when the constant grid (`bpm`, `grid_offset_sec`) fits.
+    #[serde(default)]
+    pub grid: Vec<grid::GridMarker>,
 }
 
 /// Mix an interleaved stereo buffer down to mono.
@@ -58,11 +64,28 @@ pub fn downmix_stereo(interleaved: &[f32]) -> Vec<f32> {
 
 /// Run BPM, beatgrid and key detection on a mono signal.
 pub fn analyze_mono(mono: &[f32], sample_rate: u32, opts: &BpmOptions) -> AnalysisResult {
-    let bpm = detect_bpm(mono, sample_rate, opts);
+    let env = bpm::onset_envelope(mono, sample_rate);
+    let found = bpm::detect_bpm_from_envelope(&env, opts);
     let key = detect_key(mono, sample_rate);
+    // Beat tracking: the constant grid is put onto the tracked beats, and a
+    // variable grid is built when the tempo moves.
+    let (offset, grid) = match found {
+        Some(b) => {
+            let (constant, var) =
+                beattrack::analyse_grid(mono, sample_rate, &env, b.bpm, b.first_beat_sec);
+            let off = constant
+                .markers
+                .first()
+                .map(|m| m.time)
+                .unwrap_or(b.first_beat_sec);
+            (off, var.map(|g| g.markers).unwrap_or_default())
+        }
+        None => (0.0, Vec::new()),
+    };
     AnalysisResult {
-        bpm: bpm.map(|b| b.bpm).unwrap_or(0.0),
-        grid_offset_sec: bpm.map(|b| b.first_beat_sec).unwrap_or(0.0),
+        bpm: found.map(|b| b.bpm).unwrap_or(0.0),
+        grid_offset_sec: offset,
+        grid,
         key,
         duration_sec: mono.len() as f64 / sample_rate.max(1) as f64,
         loudness_lufs: None,

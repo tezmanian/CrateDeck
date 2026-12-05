@@ -19,10 +19,8 @@ pub enum Command {
         deck: usize,
         /// The decoded audio.
         track: Arc<TrackBuffer>,
-        /// Track tempo (0 = unknown).
-        bpm: f64,
-        /// First beat in seconds.
-        grid_offset: f64,
+        /// Beatgrid of the track (empty = tempo unknown).
+        grid: Arc<analysis::grid::BeatGrid>,
         /// Main cue point in seconds.
         cue_point: f64,
         /// Stored hot cues in seconds.
@@ -87,10 +85,8 @@ pub enum Command {
         deck: usize,
         /// Track id the grid belongs to (ignored if another track is loaded).
         track_id: u64,
-        /// Tempo.
-        bpm: f64,
-        /// First beat in seconds.
-        grid_offset: f64,
+        /// The new beatgrid.
+        grid: Arc<analysis::grid::BeatGrid>,
     },
     /// Play/pause toggle.
     TogglePlay(usize),

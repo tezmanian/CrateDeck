@@ -272,11 +272,38 @@ impl EngineCore {
     }
 
     fn follow(&mut self, deck: usize, align: bool) {
+        self.follow_block(deck, align, 0);
+    }
+
+    /// Tempo of a follower for the next `n` frames. Both decks are matched
+    /// by their *local* tempo at the current positions. With a variable
+    /// grid on either deck the follower is set so it advances exactly as
+    /// many beats in this block as the leader – a marker crossed inside the
+    /// block (on either deck) then costs no phase, and the tempo changes
+    /// over the block instead of jumping.
+    fn follow_block(&mut self, deck: usize, align: bool, n: usize) {
         let Some(l) = self.leader else { return };
         if l == deck || self.decks[deck].bpm <= 0.0 || self.decks[l].bpm <= 0.0 {
             return;
         }
-        let target = self.decks[l].effective_bpm() / self.decks[deck].bpm;
+        let variable = self.decks[l].grid_variable() || self.decks[deck].grid_variable();
+        let mut target = self.decks[l].effective_bpm() / self.decks[deck].bpm;
+        if variable && n > 0 && self.decks[l].playing {
+            let pl = &self.shared.decks[l];
+            let lead = &self.decks[l];
+            let rate = if pl.vinyl.get() {
+                lead.tempo
+            } else {
+                lead.tempo + pl.bend.get() as f64
+            };
+            let beats = lead.beat_index_at(lead.pos + rate * n as f64) - lead.beat_index();
+            let f = &self.decks[deck];
+            let to = f.frame_of_beat(f.beat_index() + beats);
+            let exact = (to - f.pos) / n as f64;
+            if exact.is_finite() && exact > 0.0 {
+                target = exact;
+            }
+        }
         self.decks[deck].tempo = target;
         if align && self.decks[l].playing {
             let ph = self.decks[l].beat_phase();
@@ -324,24 +351,17 @@ impl EngineCore {
             Command::Load {
                 deck,
                 track,
-                bpm,
-                grid_offset,
+                grid,
                 cue_point,
                 hot_cues,
                 start_at,
                 play,
             } => {
                 if deck < NUM_DECKS {
-                    let old = self.decks[deck].load(
-                        track,
-                        bpm,
-                        grid_offset,
-                        cue_point,
-                        hot_cues,
-                        start_at,
-                        play,
-                    );
+                    let (old, old_grid) =
+                        self.decks[deck].load(track, grid, cue_point, hot_cues, start_at, play);
                     self.discard(old);
+                    self.discard_any(Garbage::Grid(old_grid));
                     let s = self.decks[deck].take_stems();
                     self.discard_stems(s);
                     if self.decks[deck].sync {
@@ -388,11 +408,18 @@ impl EngineCore {
             Command::SetBeatgrid {
                 deck,
                 track_id,
-                bpm,
-                grid_offset,
+                grid,
             } => {
-                if deck < NUM_DECKS && self.decks[deck].set_beatgrid(track_id, bpm, grid_offset) {
-                    self.regrid_sync(deck);
+                if deck < NUM_DECKS {
+                    match self.decks[deck].set_beatgrid(track_id, grid) {
+                        Ok(old) => {
+                            self.discard_any(Garbage::Grid(old));
+                            self.regrid_sync(deck);
+                        }
+                        Err(unused) => self.discard_any(Garbage::Grid(unused)),
+                    }
+                } else {
+                    self.discard_any(Garbage::Grid(grid));
                 }
             }
             Command::TogglePlay(d) if d < NUM_DECKS => {
@@ -553,6 +580,10 @@ impl EngineCore {
     fn render_block(&mut self, n: usize) {
         let sh = Arc::clone(&self.shared);
         let mixer = &sh.mixer;
+        // Local tempo of every deck at its position (variable grids).
+        for deck in self.decks.iter_mut() {
+            deck.refresh_bpm();
+        }
         self.update_leader();
         // Tempo: leader/free decks follow their pitch fader; followers
         // follow the leader and mirror the result onto their pitch fader.
@@ -576,7 +607,7 @@ impl EngineCore {
         for d in 0..NUM_DECKS {
             if self.decks[d].sync && self.leader.is_some_and(|l| l != d) && !sh.decks[d].vinyl.get()
             {
-                self.follow(d, false);
+                self.follow_block(d, false, n);
                 let range = sh.decks[d].pitch_range.get().max(0.001) as f64;
                 let pitch = ((self.decks[d].tempo - 1.0) / range).clamp(-1.0, 1.0);
                 sh.decks[d].pitch.set(pitch as f32);
@@ -809,8 +840,8 @@ impl EngineCore {
             if rate <= 0.01 {
                 continue;
             }
-            let frames_per_beat = r.beat_len() / rate;
-            let frames = (a.beat - r.beat_index()) * frames_per_beat;
+            // Exact on the reference's grid (also across tempo markers).
+            let frames = (r.frame_of_beat(a.beat) - r.pos) / rate;
             if frames < n as f64 {
                 let k = frames.max(0.0).ceil();
                 *slot = Some((k as usize, k - frames));
@@ -1069,8 +1100,7 @@ mod tests {
         tx.push(Command::Load {
             deck,
             track: track(id, 30.0),
-            bpm,
-            grid_offset: 0.0,
+            grid: Arc::new(analysis::grid::BeatGrid::constant(bpm, 0.0)),
             cue_point: 0.0,
             hot_cues: [None; HOT_CUES],
             start_at: 0.0,
@@ -1255,8 +1285,7 @@ mod tests {
             tx.push(Command::Load {
                 deck: d,
                 track: click_track(d as u64 + 1, bpm, secs),
-                bpm,
-                grid_offset: 0.0,
+                grid: Arc::new(analysis::grid::BeatGrid::constant(bpm, 0.0)),
                 cue_point: 0.0,
                 hot_cues: [None; HOT_CUES],
                 start_at: 0.0,
@@ -1314,6 +1343,136 @@ mod tests {
                     * 1000.0
             })
             .fold(0.0, f64::max)
+    }
+
+    /// Click track: 120 BPM for 32 beats from 0 s, then 124 BPM.
+    fn tempo_change_track(id: u64, secs: f64) -> (Arc<TrackBuffer>, analysis::grid::BeatGrid) {
+        use analysis::grid::{BeatGrid, GridMarker};
+        let grid = BeatGrid::from_markers(vec![
+            GridMarker {
+                time: 0.0,
+                beat: 0,
+                bpm: 120.0,
+            },
+            GridMarker {
+                time: 16.0,
+                beat: 32,
+                bpm: 124.0,
+            },
+        ]);
+        let sr = 48_000.0;
+        let n = (secs * sr) as usize;
+        let mut s = vec![0.0f32; n * 2];
+        for (t, _) in grid.beats_in(0.0, secs - 0.01) {
+            let t0 = (t * sr).round() as usize;
+            for i in 0..96.min(n.saturating_sub(t0)) {
+                let v = (std::f32::consts::TAU * 1000.0 * i as f32 / 48_000.0).sin()
+                    * 0.8
+                    * (1.0 - i as f32 / 96.0);
+                s[2 * (t0 + i)] = v;
+                s[2 * (t0 + i) + 1] = v;
+            }
+        }
+        (Arc::new(TrackBuffer::new(id, s, 48_000)), grid)
+    }
+
+    /// Two decks, one with a tempo change, coupled by SYNC (the variable
+    /// one leads when `variable_leads`). Returns (largest click distance in
+    /// the last 10 s, largest click distance from 12–24 s around the marker,
+    /// largest relative change of the follower's advance per block).
+    fn variable_sync(variable_leads: bool, keylock: bool) -> (f64, f64, f64) {
+        let (mut e, mut tx, sh) = setup();
+        let secs = 240.0;
+        let (vt, vg) = tempo_change_track(1, secs);
+        let ct = click_track(2, 100.0, secs);
+        let (v, c) = if variable_leads { (0, 1) } else { (1, 0) };
+        let follower = 1;
+        for (d, track, grid) in [
+            (v, vt, Arc::new(vg)),
+            (
+                c,
+                ct,
+                Arc::new(analysis::grid::BeatGrid::constant(100.0, 0.0)),
+            ),
+        ] {
+            tx.push(Command::Load {
+                deck: d,
+                track,
+                grid,
+                cue_point: 0.0,
+                hot_cues: [None; HOT_CUES],
+                start_at: 0.0,
+                play: true,
+            })
+            .unwrap();
+            sh.decks[d].keylock.set(keylock);
+            sh.decks[d].pitch_range.set(0.5);
+        }
+        tx.push(Command::SetSync {
+            deck: follower,
+            on: true,
+        })
+        .unwrap();
+        let block = 256usize;
+        let mut out = vec![0.0f32; 2 * block];
+        let total = (180.0 * 48_000.0) as usize;
+        let mut onsets: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+        let mut last = [-1e9f64; 2];
+        let mut frame = 0usize;
+        let mut prev_pos = 0.0;
+        let mut prev_step = 0.0f64;
+        let mut worst_step = 0.0f64;
+        while frame < total {
+            e.process(&mut out, 2);
+            for d in 0..2 {
+                for (i, f) in e.deck_buf[d][..block].iter().enumerate() {
+                    let t = (frame + i) as f64 / 48_000.0;
+                    if f[0].abs() > 0.1 && t - last[d] > 0.2 {
+                        onsets[d].push(t);
+                        last[d] = t;
+                    }
+                }
+            }
+            let pos = e.decks[follower].pos;
+            let step = pos - prev_pos;
+            if frame > 10 * block && prev_step > 0.0 {
+                worst_step = worst_step.max((step / prev_step - 1.0).abs());
+            }
+            prev_pos = pos;
+            prev_step = step;
+            frame += block;
+        }
+        let dist = |from: f64, to: f64| {
+            onsets[0]
+                .iter()
+                .filter(|t| **t > from && **t < to)
+                .map(|a| {
+                    onsets[1]
+                        .iter()
+                        .map(|b| (a - b).abs())
+                        .fold(f64::MAX, f64::min)
+                        * 1000.0
+                })
+                .fold(0.0, f64::max)
+        };
+        (dist(170.0, 180.0), dist(12.0, 24.0), worst_step)
+    }
+
+    #[test]
+    fn sync_follows_a_variable_grid_across_its_marker() {
+        for (variable_leads, keylock) in [(true, false), (false, false), (true, true)] {
+            let (end, marker, step) = variable_sync(variable_leads, keylock);
+            eprintln!(
+                "variable grid {} (keylock {keylock}): drift after 3 min {end:.3} ms, around the marker {marker:.3} ms, largest tempo step per block {:.2} %",
+                if variable_leads { "leads" } else { "follows" },
+                step * 100.0
+            );
+            assert!(end < 5.0, "drift {end} ms");
+            assert!(marker < 5.0, "at the marker {marker} ms");
+            // 120 → 124 BPM is a 3.3 % tempo change: it may happen, but no
+            // jump of the position (a seek would be far larger).
+            assert!(step < 0.05, "follower jumped: {:.1} %", step * 100.0);
+        }
     }
 
     #[test]
@@ -1582,8 +1741,7 @@ mod tests {
         tx.push(Command::SetBeatgrid {
             deck: 1,
             track_id: 99,
-            bpm: 90.0,
-            grid_offset: 0.3,
+            grid: Arc::new(analysis::grid::BeatGrid::constant(90.0, 0.3)),
         })
         .unwrap();
         e.process(&mut out, 2);
@@ -1592,8 +1750,7 @@ mod tests {
         tx.push(Command::SetBeatgrid {
             deck: 1,
             track_id: 2,
-            bpm: 121.0,
-            grid_offset: 0.137,
+            grid: Arc::new(analysis::grid::BeatGrid::constant(121.0, 0.137)),
         })
         .unwrap();
         e.process(&mut out, 2);
@@ -1619,8 +1776,7 @@ mod tests {
         tx.push(Command::SetBeatgrid {
             deck: 0,
             track_id: 1,
-            bpm: 128.4,
-            grid_offset: quarter,
+            grid: Arc::new(analysis::grid::BeatGrid::constant(128.4, quarter)),
         })
         .unwrap();
         e.process(&mut out, 2);
@@ -1709,11 +1865,18 @@ mod tests {
         load(&mut tx, 0, 2, 120.0, false);
         let mut out = vec![0.0f32; 256];
         e.process(&mut out, 2);
-        let old = grx.pop().expect("old track returned");
-        match old {
-            Garbage::Track(t) => assert_eq!(t.id, 1),
-            _ => panic!("expected a track"),
+        // The old track and the old grids come back (nothing freed here).
+        let mut track = None;
+        let mut grids = 0;
+        while let Ok(g) = grx.pop() {
+            match g {
+                Garbage::Track(t) => track = Some(t.id),
+                Garbage::Grid(_) => grids += 1,
+                _ => panic!("unexpected garbage"),
+            }
         }
+        assert_eq!(track, Some(1), "old track returned");
+        assert_eq!(grids, 2, "both replaced grids returned");
     }
 }
 
@@ -1734,8 +1897,7 @@ mod vinyl_tests {
         tx.push(Command::Load {
             deck: 0,
             track: Arc::new(TrackBuffer::new(1, s, 48_000)),
-            bpm: 120.0,
-            grid_offset: 0.0,
+            grid: Arc::new(analysis::grid::BeatGrid::constant(120.0, 0.0)),
             cue_point: 0.0,
             hot_cues: [None; HOT_CUES],
             start_at: 10.0,
@@ -1784,8 +1946,7 @@ mod stem_tests {
         tx.push(Command::Load {
             deck: 0,
             track: Arc::new(TrackBuffer::new(5, orig, 48_000)),
-            bpm: 120.0,
-            grid_offset: 0.0,
+            grid: Arc::new(analysis::grid::BeatGrid::constant(120.0, 0.0)),
             cue_point: 0.0,
             hot_cues: [None; HOT_CUES],
             start_at: 0.5,
@@ -1827,7 +1988,11 @@ mod stem_tests {
         })
         .unwrap();
         e.process(&mut out, 2);
-        assert!(matches!(grx.pop(), Ok(Garbage::Stems(_))));
+        let mut stems = false;
+        while let Ok(g) = grx.pop() {
+            stems |= matches!(g, Garbage::Stems(_));
+        }
+        assert!(stems, "replaced stems returned");
     }
 }
 
@@ -1859,8 +2024,7 @@ mod deck_cost {
         tx.push(Command::Load {
             deck: d,
             track: Arc::new(TrackBuffer::new(id, s, 48_000)),
-            bpm: 124.0,
-            grid_offset: 0.0,
+            grid: Arc::new(analysis::grid::BeatGrid::constant(124.0, 0.0)),
             cue_point: 0.0,
             hot_cues: [None; HOT_CUES],
             start_at: 0.0,

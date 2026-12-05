@@ -81,7 +81,7 @@ Manueller Testdurchlauf vor einem Release: [docs/QA.md](docs/QA.md).
 | | Stem-Trennung (Vocals, Drums, Bass, Melodie + Acapella/Instrumental) – DSP-Verfahren ohne KI-Modell, dazu KI (Demucs) über ONNX Runtime, siehe unten | ✅ |
 | | Oberflächensprachen Deutsch / Englisch (`tr(…)` + `src/i18n_en.rs`, Test meldet fehlende Übersetzungen) | ✅ |
 | | Beatgrid und BPM manuell korrigieren (konstantes Raster): Downbeat/Beat hier, Raster ±1/10 ms, BPM ±0,01/0,1 um die Abspielposition, ×2/÷2, Tap Tempo, BPM eintippen, Zurücksetzen, Sperren – gespeichert in der Bibliothek, von Analyse und Import nicht überschrieben | ✅ |
-| | Flexible Raster mit Tempowechseln | offen |
+| | Flexible Raster mit Tempowechseln: Marker aus der Analyse (Beat-Verfolgung), aus rekordbox/Traktor oder von Hand; Sync, Loops, Quantize und Automix folgen dem lokalen Tempo | ✅ |
 | | Phrasen-Erkennung für bessere Automix-Mix-Punkte | offen |
 | | Signierte Pakete (macOS-Notarisierung, Windows-Codesignatur) | offen |
 
@@ -174,6 +174,15 @@ Installation mit Startmenü-Eintrag und Icons (`share/applications/cratedeck.des
   Rastern nur Tonart und Lautheit. Läuft SYNC, gleicht der Follower seine Phase nach
   der Änderung einmal neu an. Tastatur/MIDI: Aktionen „Grid: …“ und „Tap Tempo“
   (Standard: `Alt+T`/`Alt+Y` Tap, `Alt+Q`/`Alt+I` Downbeat hier); MCP: `set_beatgrid`.
+* **Tempowechsel (variables Raster):** Tracks mit gespieltem Schlagzeug oder
+  Tempowechsel bekommen mehrere Raster-Marker. Die Analyse findet sie selbst,
+  Importe aus rekordbox/Traktor bringen ihre mit. Im GRID-Modus erscheinen die
+  Marker als Fähnchen mit ihrem Tempo; *MARKER* setzt, löscht und springt
+  zwischen ihnen oder vereinfacht das Raster. Alle Raster-Korrekturen wirken auf
+  den Abschnitt an der Abspielposition. In der Bibliothek kennzeichnet „~“ vor
+  der BPM ein variables Tempo.
+
+  ![Variables Raster](shots/vargrid.png)
 * **Beatgrid und Beatmatching:** Die Taste *GRID* an jeder Waveform blendet das
   Raster in allen Waveforms ein oder aus (in jedem Pad-Modus; im GRID-Modus ist es
   immer sichtbar). Die Waveforms laufen in Echtzeit: Decks im gleichen Tempo haben

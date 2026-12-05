@@ -35,6 +35,8 @@ pub struct ExternalTrack {
     pub duration: f64,
     /// First beat in seconds.
     pub grid_offset: Option<f64>,
+    /// All tempo markers: (time s, BPM (0 = track tempo), bar position 1–4).
+    pub tempo_points: Vec<(f64, f64, Option<u8>)>,
     /// Main cue in seconds.
     pub cue_point: Option<f64>,
     /// Hot cues (slot, seconds, colour).
@@ -142,6 +144,10 @@ pub fn parse_rekordbox_xml(text: &str) -> Result<ExternalLibrary, ImportError> {
                     }
                     "TEMPO" => {
                         if let Some(t) = current.as_mut() {
+                            if let (Some(at), Some(b)) = (num(&a, "Inizio"), num(&a, "Bpm")) {
+                                let bar = num(&a, "Battito").map(|x| x.clamp(1.0, 4.0) as u8);
+                                t.tempo_points.push((at, b, bar));
+                            }
                             if t.grid_offset.is_none() {
                                 t.grid_offset = num(&a, "Inizio");
                                 if t.bpm <= 0.0 {
@@ -304,6 +310,14 @@ pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             t.bpm = num(&a, "BPM").unwrap_or(0.0);
                         }
                     }
+                    "GRID" => {
+                        // Traktor: <CUE_V2 TYPE="4"><GRID BPM="…"/></CUE_V2>
+                        if let (Some(t), Some(b)) = (current.as_mut(), num(&a, "BPM")) {
+                            if let Some(p) = t.tempo_points.last_mut() {
+                                p.1 = b;
+                            }
+                        }
+                    }
                     "MUSICAL_KEY" => {
                         if let Some(t) = current.as_mut() {
                             if let Some(v) = num(&a, "VALUE") {
@@ -319,6 +333,8 @@ pub fn parse_traktor_nml(text: &str) -> Result<ExternalLibrary, ImportError> {
                             let ty = num(&a, "TYPE").unwrap_or(0.0) as i32;
                             let hc = num(&a, "HOTCUE").unwrap_or(-1.0) as i32;
                             if ty == 4 {
+                                // Grid marker (its tempo may follow in a GRID element).
+                                t.tempo_points.push((start, 0.0, None));
                                 if t.grid_offset.is_none() {
                                     t.grid_offset = Some(start);
                                 }
@@ -431,6 +447,55 @@ mod tests {
             lib.playlists,
             vec![("Warmup".to_string(), vec!["2".into(), "1".into()])]
         );
+    }
+
+    /// rekordbox: a live track with three tempo sections.
+    const RB_VAR: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<DJ_PLAYLISTS Version="1.0.0"><COLLECTION Entries="1">
+<TRACK TrackID="9" Name="Live" Artist="Band" AverageBpm="121.00" Location="file://localhost/C:/Music/live.mp3">
+  <TEMPO Inizio="0.250" Bpm="120.00" Metro="4/4" Battito="1"/>
+  <TEMPO Inizio="32.252" Bpm="122.00" Metro="4/4" Battito="1"/>
+  <TEMPO Inizio="64.711" Bpm="119.50" Metro="4/4" Battito="3"/>
+</TRACK></COLLECTION></DJ_PLAYLISTS>"#;
+
+    #[test]
+    fn rekordbox_takes_every_tempo_marker() {
+        let lib = parse_rekordbox_xml(RB_VAR).unwrap();
+        let t = &lib.tracks[0];
+        assert_eq!(t.tempo_points.len(), 3);
+        assert_eq!(t.grid_offset, Some(0.25));
+        let pts: Vec<(f64, f64, Option<u8>)> = t.tempo_points.clone();
+        let g = analysis::grid::BeatGrid::from_tempo_points(&pts);
+        assert_eq!(g.markers.len(), 3);
+        // 32 s at 120 BPM = 64 beats; the third point is on beat 3 of a bar.
+        assert_eq!(g.markers[1].beat - g.markers[0].beat, 64);
+        assert_eq!(g.markers[2].beat.rem_euclid(4), 2);
+        assert!((g.bpm_at(40.0) - 122.0).abs() < 0.3);
+        assert!((g.bpm_at(90.0) - 119.5).abs() < 1e-9);
+    }
+
+    /// Traktor: two grid markers, the second with its own tempo.
+    const NML_VAR: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<NML VERSION="19"><COLLECTION ENTRIES="1">
+<ENTRY TITLE="Funk" ARTIST="Band">
+<LOCATION DIR="/:Music/:" FILE="funk.mp3" VOLUME="D:" VOLUMEID="x"></LOCATION>
+<TEMPO BPM="100.000000" BPM_QUALITY="100.000000"></TEMPO>
+<CUE_V2 NAME="Beat Marker" DISPL_ORDER="0" TYPE="4" START="500" LEN="0" REPEATS="-1" HOTCUE="-1"><GRID BPM="100.000000"></GRID></CUE_V2>
+<CUE_V2 NAME="Beat Marker" DISPL_ORDER="0" TYPE="4" START="48500" LEN="0" REPEATS="-1" HOTCUE="-1"><GRID BPM="104.000000"></GRID></CUE_V2>
+</ENTRY></COLLECTION></NML>"#;
+
+    #[test]
+    fn traktor_takes_every_grid_marker() {
+        let lib = parse_traktor_nml(NML_VAR).unwrap();
+        let t = &lib.tracks[0];
+        assert_eq!(
+            t.tempo_points,
+            vec![(0.5, 100.0, None), (48.5, 104.0, None)]
+        );
+        assert_eq!(t.grid_offset, Some(0.5));
+        let g = analysis::grid::BeatGrid::from_tempo_points(&t.tempo_points);
+        assert_eq!(g.markers[1].beat - g.markers[0].beat, 80);
+        assert!((g.bpm_at(60.0) - 104.0).abs() < 1e-9);
     }
 
     const NML: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="no" ?>

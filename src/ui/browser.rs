@@ -599,7 +599,10 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                     );
                 });
                 row.col(|ui| {
-                    let txt = if t.bpm > 0.0 {
+                    // "~" marks a variable tempo (several grid markers).
+                    let txt = if t.bpm > 0.0 && t.tempo_variable() {
+                        format!("~{:.1}", t.bpm)
+                    } else if t.bpm > 0.0 {
                         format!("{:.1}", t.bpm)
                     } else if t.analyzed {
                         "—".into()
@@ -621,11 +624,24 @@ fn table(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                             ui.allocate_exact_size(vec2(12.0, 16.0), egui::Sense::hover());
                         super::deck::paint_lock(ui.painter(), lr.center(), theme::TEXT_DIM, true);
                     }
-                    r.on_hover_text(if t.grid_locked {
+                    let mut hint = if t.grid_locked {
                         format!("{src} · {}", tr("gesperrt"))
                     } else {
                         src.to_string()
-                    });
+                    };
+                    if t.tempo_variable() {
+                        let (lo, hi) = t.beat_grid().bpm_range();
+                        hint.push_str(&tf!(
+                            "
+Tempo variabel: {:.1}–{:.1} BPM, {} Marker",
+                            "
+Variable tempo: {:.1}–{:.1} BPM, {} markers",
+                            lo,
+                            hi,
+                            t.grid.len()
+                        ));
+                    }
+                    r.on_hover_text(hint);
                 });
                 row.col(|ui| {
                     if !t.key.is_empty() {

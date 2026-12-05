@@ -452,17 +452,33 @@ impl DeckView {
                             )
                             .sense(Sense::click()),
                         )
-                        .on_hover_text(if grid_mode {
-                            tr("Klick: BPM des Tracks (Beatgrid) eingeben")
-                        } else {
-                            tr("Doppelklick: Ziel-BPM eingeben (Pitch wird gesetzt)")
+                        .on_hover_text({
+                            let mut h = if grid_mode {
+                                tr("Klick: BPM des Tracks (Beatgrid) eingeben").to_string()
+                            } else {
+                                tr("Doppelklick: Ziel-BPM eingeben (Pitch wird gesetzt)").to_string()
+                            };
+                            if let Some(t) = loaded.as_ref().filter(|t| t.grid.is_variable()) {
+                                let (lo, hi) = t.grid.bpm_range();
+                                h.push('\n');
+                                h.push_str(&tf!(
+                                    "Tempo variabel: {:.1}–{:.1} BPM ({} Marker), angezeigt wird das Tempo an der Abspielposition",
+                                    "Variable tempo: {:.1}–{:.1} BPM ({} markers), the tempo at the play position is shown",
+                                    lo,
+                                    hi,
+                                    t.grid.markers.len()
+                                ));
+                            }
+                            h
                         });
                     if r.double_clicked() && !grid_mode && bpm > 0.0 {
                         app.decks[d].tempo_edit = Some(format!("{bpm:.2}"));
                     } else if r.clicked() && grid_mode {
                         if let Some(t) = &loaded {
-                            app.decks[d].bpm_edit = Some(if t.bpm > 0.0 {
-                                format!("{:.2}", t.bpm)
+                            // Tempo of the section at the play position.
+                            let local = t.grid.bpm_at(app.decks[d].disp_pos);
+                            app.decks[d].bpm_edit = Some(if local > 0.0 {
+                                format!("{local:.2}")
                             } else {
                                 String::new()
                             });
@@ -602,9 +618,9 @@ impl DeckView {
                     .size(13.0)
                     .monospace(),
             );
-            let beat_no = loaded.as_ref().and_then(|t| {
-                (t.bpm > 0.0).then(|| ((pos - t.grid_offset) / (60.0 / t.bpm)).floor() as i64)
-            });
+            let beat_no = loaded
+                .as_ref()
+                .and_then(|t| (!t.grid.is_empty()).then(|| t.grid.beat_at(pos).floor() as i64));
             if let Some(b) = beat_no.filter(|b| *b >= 0) {
                 ui.label(
                     RichText::new(format!("{}.{}", b / 4 + 1, b % 4 + 1))
@@ -708,7 +724,8 @@ fn phase_meter(app: &CrateDeckApp, ui: &mut egui::Ui, d: usize) {
         .loaded
         .as_ref()
         .map(|l| {
-            phase * 60_000.0 / (l.bpm * app.engine.shared.deck_status[d].tempo.get().max(0.01))
+            let local = l.grid.bpm_at(app.decks[d].disp_pos).max(1.0);
+            phase * 60_000.0 / (local * app.engine.shared.deck_status[d].tempo.get().max(0.01))
         })
         .unwrap_or(0.0);
     resp.on_hover_text(tf!(
@@ -927,10 +944,13 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                         const SIZES: [f64; 8] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
                         let b = SIZES[i];
                         let len = st.loop_out.get() - st.loop_in.get();
-                        let bpm = app.decks[d].loaded.as_ref().map(|t| t.bpm).unwrap_or(0.0);
+                        // Loop length in beats of the grid (variable grids too).
+                        let beats_in_loop = app.decks[d].loaded.as_ref().map(|t| {
+                            t.grid.beat_at(st.loop_out.get()) - t.grid.beat_at(st.loop_in.get())
+                        });
                         let active = st.loop_active.get()
-                            && bpm > 0.0
-                            && (len - b * 60.0 / bpm).abs() < 0.01;
+                            && len > 0.0
+                            && beats_in_loop.is_some_and(|x| (x - b).abs() < 0.01);
                         if pad(ui, vec2(pad_w, pad_h), &beats_label(b), theme::LOOP, active)
                             .on_hover_text(tf!(
                                 "Auto-Loop {} Beats (nochmal: beenden)",
@@ -1132,7 +1152,7 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                 );
             }
             PadMode::Grid => {
-                let bw = (w - 12.0) / 5.0;
+                let bw = (w - 15.0) / 6.0;
                 let taps = app.decks[d].tap.count();
                 let tap_label = match app.decks[d].tap.bpm() {
                     Some(b) => format!("TAP {b:.1}"),
@@ -1145,12 +1165,89 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                 {
                     app.grid_action_status(d, GridAction::Tap);
                 }
-                if widgets::dj_button(ui, "RESET", vec2(bw, 20.0), small(theme::TEXT, false))
-                    .on_hover_text(tr("Zurück zum Ergebnis der automatischen Analyse"))
-                    .clicked()
-                {
-                    app.grid_action_status(d, GridAction::Reset);
+                let rr = widgets::dj_button(ui, "RESET", vec2(bw, 20.0), small(theme::TEXT, false))
+                    .on_hover_text(tr("Zurück zum Ergebnis der automatischen Analyse"));
+                // With a variable grid (or a variable analysis result) ask
+                // what to reset to.
+                let reset_popup = egui::Id::new(("grid_reset_popup", d));
+                if rr.clicked() {
+                    if app.grid_reset_needs_choice(d) {
+                        ui.memory_mut(|m| m.toggle_popup(reset_popup));
+                    } else {
+                        app.grid_action_status(d, GridAction::Reset);
+                    }
                 }
+                egui::popup_below_widget(
+                    ui,
+                    reset_popup,
+                    &rr,
+                    egui::PopupCloseBehavior::CloseOnClickOutside,
+                    |ui| {
+                        ui.set_min_width(230.0);
+                        ui.label(RichText::new(tr("Raster zurücksetzen auf …")).strong());
+                        if ui.button(tr("das Ergebnis der Analyse")).clicked() {
+                            app.grid_action_status(d, GridAction::Reset);
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                        if ui
+                            .button(tr("ein konstantes Raster (Tempo der Analyse)"))
+                            .clicked()
+                        {
+                            app.grid_action_status(d, GridAction::ResetConstant);
+                            ui.memory_mut(|m| m.close_popup());
+                        }
+                    },
+                );
+                // Tempo markers (variable grid).
+                let markers = app.decks[d]
+                    .loaded
+                    .as_ref()
+                    .map(|l| l.grid.markers.len())
+                    .unwrap_or(0);
+                let mr = widgets::dj_button(
+                    ui,
+                    &if markers > 1 {
+                        format!("MARKER {markers}")
+                    } else {
+                        "MARKER".to_string()
+                    },
+                    vec2(bw, 20.0),
+                    small(theme::CUE, markers > 1),
+                )
+                .on_hover_text(tr(
+                    "Tempo-Marker: setzen, löschen, springen – für Tracks mit Tempowechsel",
+                ));
+                let marker_popup = egui::Id::new(("grid_marker_popup", d));
+                if mr.clicked() {
+                    ui.memory_mut(|m| m.toggle_popup(marker_popup));
+                }
+                egui::popup_below_widget(
+                    ui,
+                    marker_popup,
+                    &mr,
+                    egui::PopupCloseBehavior::CloseOnClickOutside,
+                    |ui| {
+                        ui.set_min_width(230.0);
+                        for (label, action) in [
+                            (tr("Marker hier setzen"), GridAction::AddMarker),
+                            (tr("Marker löschen (nächster)"), GridAction::RemoveMarker),
+                            (tr("◀ Vorheriger Marker"), GridAction::PrevMarker),
+                            (tr("Nächster Marker ▶"), GridAction::NextMarker),
+                            (tr("Raster vereinfachen (mittleres Tempo)"), GridAction::Simplify),
+                        ] {
+                            if ui.button(label).clicked() {
+                                app.grid_action_status(d, action);
+                            }
+                        }
+                        ui.label(
+                            RichText::new(tr(
+                                "Verschieben, BPM, ×2/÷2 und Tap wirken auf den Abschnitt an der Abspielposition.",
+                            ))
+                            .size(10.5)
+                            .color(theme::TEXT_DIM),
+                        );
+                    },
+                );
                 let locked = app.grid_locked(d);
                 let r = widgets::dj_button(
                     ui,
@@ -1192,8 +1289,7 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                         if let Some(l) = app.decks[d].loaded.as_ref() {
                             let at = crate::automix::snap_to_beat(
                                 app.engine.shared.deck_status[d].position.get(),
-                                l.bpm,
-                                l.grid_offset,
+                                &l.grid,
                             );
                             app.set_mix_point(d, out, Some(at));
                         }

@@ -8,6 +8,38 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Flexible beatgrid (tempo changes inside a track):**
+  - **Markers:** a grid can consist of several markers with a constant
+    tempo between them. It is continuous at every marker. A grid with one
+    marker is the old constant grid, and old libraries load unchanged.
+  - **Analysis:** after the tempo search, a beat follower runs over the
+    whole track. It finds the best smooth path of the beat deviations
+    (deviation and tempo per beat, weighted by how clearly the music
+    pulses). If all clearly audible beats are within ±15 ms of a constant
+    grid, or of one with a slightly corrected tempo, the track keeps one
+    marker. Otherwise markers are set (at most about one per three bars).
+  - **Library:** “~” before the BPM marks a variable tempo, the tooltip
+    shows the range. The BPM shown is the mean tempo of the track.
+  - **Everywhere:** sync follows the local tempo of both decks; a crossed
+    marker costs no phase. Quantize, loops, beat jump, hot cues, the
+    sampler clock, Automix (mix points, transitions, tempo return), the
+    phase bar and the BPM display all use the local tempo. The waveforms
+    draw the grid from the markers; GRID mode shows the markers as flags
+    with their tempo.
+  - **Editing in GRID mode:** the *MARKER* button sets a marker on the
+    beat at the play position, removes the nearest one, jumps to the
+    previous/next marker, or simplifies the grid to one tempo. Shift, BPM,
+    ×2/÷2, tap and typed BPM act on the section at the play position;
+    later markers stay where they are in the music. *RESET* asks whether
+    to go back to the analysis result or to a constant grid.
+  - **Import:** every rekordbox `TEMPO` entry (`Inizio`, `Bpm`, `Battito`)
+    and every Traktor grid marker (`CUE_V2 TYPE="4"`, with its `GRID BPM`)
+    is taken over.
+  - **Control:** keyboard/MIDI actions “Grid: set marker here / remove
+    marker / to the previous / next marker”. MCP `set_beatgrid` has
+    `add_marker`, `remove_marker`, `simplify` and `reset_constant`;
+    `get_status` reports the local tempo, whether the grid is variable,
+    its range and its markers.
 - **Grid toggle:** the *GRID* button on each waveform (and a keyboard/MIDI
   action) shows or hides the beatgrid in all waveforms. The setting is saved
   and on by default.

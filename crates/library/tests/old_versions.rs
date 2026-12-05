@@ -58,6 +58,14 @@ fn check(version: &str) {
     assert!(three.stems_cached);
     assert_eq!(three.stems_source, "CrateDeck DSP");
     // Fields newer than the fixture have their defaults.
+    assert!(one.grid.is_empty() && one.auto_markers.is_empty() && !one.tempo_variable());
+    let g = one.beat_grid();
+    assert!(!g.is_variable());
+    assert!(
+        (g.beat_at(0.12) - g.beat_at(0.12).round()).abs() < 1e-9,
+        "beat on the old offset"
+    );
+    assert!((g.bpm_at(100.0) - 124.0).abs() < 1e-12);
     assert!(one.audible.is_none() && !one.mix_in_manual && !one.mix_out_manual);
     // Lists, history, folders, settings.
     let lists = lib.lists();

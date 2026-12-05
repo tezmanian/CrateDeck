@@ -600,8 +600,7 @@ impl CrateDeckApp {
         self.engine.send(Command::Load {
             deck,
             track: info.buffer.clone(),
-            bpm: info.bpm,
-            grid_offset: info.grid_offset,
+            grid: info.grid.clone(),
             cue_point: cue,
             hot_cues: hot,
             start_at: start_at.unwrap_or(cue),
@@ -797,17 +796,24 @@ impl CrateDeckApp {
                     ) {
                         tracing::warn!("Analyse konnte nicht gespeichert werden: {e}");
                     }
+                    if let Err(e) = self.library.set_analysis_grid(track, result.grid.clone()) {
+                        tracing::warn!("Raster konnte nicht gespeichert werden: {e}");
+                    }
                     if let Err(e) = self.library.set_audible(track, result.audible) {
                         tracing::warn!("Mix-Punkte konnten nicht gespeichert werden: {e}");
                     }
                     // The library decides: locked/imported/manual grids are kept.
-                    let grid = self.library.get(track).map(|t| (t.bpm, t.grid_offset));
+                    let grid = self
+                        .library
+                        .get(track)
+                        .map(|t| (t.bpm, t.grid_offset, Arc::new(t.beat_grid())));
                     for d in 0..NUM_DECKS {
                         if let Some(l) = self.decks[d].loaded.as_mut() {
                             if l.id == track {
-                                if let Some((bpm, off)) = grid.filter(|g| g.0 > 0.0) {
+                                if let Some((bpm, off, g)) = grid.clone().filter(|g| g.0 > 0.0) {
                                     l.bpm = bpm;
                                     l.grid_offset = off;
+                                    l.grid = g;
                                 }
                                 if let Some(k) = &key {
                                     l.key = k.clone();
@@ -815,8 +821,7 @@ impl CrateDeckApp {
                                 self.engine.send(Command::SetBeatgrid {
                                     deck: d,
                                     track_id: track,
-                                    bpm: l.bpm,
-                                    grid_offset: l.grid_offset,
+                                    grid: l.grid.clone(),
                                 });
                             }
                         }
@@ -1835,6 +1840,15 @@ impl CrateDeckApp {
                 self.automix.show = true;
                 self.automix_start();
             }
+        }
+        // CRATEDECK_SHOT_VARGRID=1: deck A in grid mode with a tempo marker.
+        if std::env::var("CRATEDECK_SHOT_VARGRID").is_ok() {
+            self.decks[0].pad_mode = crate::ui::deck::PadMode::Grid;
+            // At the start position of deck A (the display clock is not running yet).
+            self.decks[0].disp_pos = 47.0;
+            let _ = self.grid_action(0, crate::grid_edit::GridAction::AddMarker);
+            self.decks[0].disp_pos = 48.0;
+            let _ = self.grid_action(0, crate::grid_edit::GridAction::BpmDelta(1.5));
         }
         // CRATEDECK_SHOT_SYNC=1: deck B plays along with SYNC (aligned grids).
         if std::env::var("CRATEDECK_SHOT_SYNC").is_ok() {

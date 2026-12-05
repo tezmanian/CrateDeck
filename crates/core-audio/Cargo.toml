@@ -17,6 +17,7 @@ tracing.workspace = true
 thiserror.workspace = true
 hound.workspace = true
 stretch.workspace = true
+analysis.workspace = true
 audio_thread_priority = "0.38"
 flacenc.workspace = true
 serde.workspace = true

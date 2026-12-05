@@ -7,6 +7,8 @@
 //! `[0, 4 beats)`; shifting by whole bars keeps both the beats and the bar
 //! count unchanged.
 
+pub use crate::beatgrid::{BeatGrid, Beats, GridMarker};
+
 /// Beats per bar (4/4).
 pub const BEATS_PER_BAR: i64 = 4;
 /// Lowest / highest tempo accepted for manual input.

@@ -73,6 +73,14 @@ pub enum DeckAction {
     TapTempo,
     /// Lock/unlock the grid.
     GridLock,
+    /// Grid marker on the beat at the play position.
+    GridMarkerAdd,
+    /// Remove the grid marker nearest to the play position.
+    GridMarkerRemove,
+    /// Jump to the previous grid marker.
+    GridMarkerPrev,
+    /// Jump to the next grid marker.
+    GridMarkerNext,
 }
 
 /// Every action that can be bound to a key or MIDI button.
@@ -116,7 +124,7 @@ pub enum Action {
     GridToggle,
 }
 
-const DECK_ACTIONS: [DeckAction; 42] = [
+const DECK_ACTIONS: [DeckAction; 46] = [
     DeckAction::Play,
     DeckAction::Cue,
     DeckAction::Sync,
@@ -159,6 +167,10 @@ const DECK_ACTIONS: [DeckAction; 42] = [
     DeckAction::BpmHalve,
     DeckAction::TapTempo,
     DeckAction::GridLock,
+    DeckAction::GridMarkerAdd,
+    DeckAction::GridMarkerRemove,
+    DeckAction::GridMarkerPrev,
+    DeckAction::GridMarkerNext,
 ];
 
 impl DeckAction {
@@ -198,6 +210,10 @@ impl DeckAction {
             DeckAction::BpmHalve => "bpm_halve".into(),
             DeckAction::TapTempo => "tap".into(),
             DeckAction::GridLock => "grid_lock".into(),
+            DeckAction::GridMarkerAdd => "grid_marker_add".into(),
+            DeckAction::GridMarkerRemove => "grid_marker_remove".into(),
+            DeckAction::GridMarkerPrev => "grid_marker_prev".into(),
+            DeckAction::GridMarkerNext => "grid_marker_next".into(),
         }
     }
 
@@ -239,6 +255,10 @@ impl DeckAction {
             DeckAction::BpmHalve => tr("Grid: BPM ÷2").into(),
             DeckAction::TapTempo => tr("Tap Tempo").into(),
             DeckAction::GridLock => tr("Grid sperren/entsperren").into(),
+            DeckAction::GridMarkerAdd => tr("Grid: Marker hier setzen").into(),
+            DeckAction::GridMarkerRemove => tr("Grid: Marker löschen").into(),
+            DeckAction::GridMarkerPrev => tr("Grid: zum vorherigen Marker").into(),
+            DeckAction::GridMarkerNext => tr("Grid: zum nächsten Marker").into(),
         }
     }
 

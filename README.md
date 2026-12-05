@@ -83,7 +83,7 @@ Manual test run before a release: [docs/QA.md](docs/QA.md).
 | | Stem separation (vocals, drums, bass, melody + acapella/instrumental) – DSP method without a model, plus AI (Demucs) via ONNX Runtime, see below | ✅ |
 | | Interface languages German / English | ✅ |
 | | Manual beatgrid and BPM correction (constant grid): downbeat/beat here, grid ±1/10 ms, BPM ±0.01/0.1 around the play position, ×2/÷2, tap tempo, typed BPM, reset, lock – saved in the library, never overwritten by analysis or import | ✅ |
-| | Flexible grids with tempo changes | open |
+| | Flexible grids with tempo changes: markers from the analysis (beat following), from rekordbox/Traktor or set by hand; sync, loops, quantize and Automix follow the local tempo | ✅ |
 | | Phrase detection for better Automix mix points | open |
 | | Signed packages (macOS notarisation, Windows code signing) | open |
 
@@ -177,6 +177,14 @@ Installation with a menu entry and icons (`share/applications/cratedeck.desktop`
   the analysis only updates key and loudness. With SYNC running, the follower
   re-aligns its phase once after the change. Keyboard/MIDI: actions “Grid: …” and
   “Tap tempo” (defaults `Alt+T`/`Alt+Y` tap, `Alt+Q`/`Alt+I` downbeat here); MCP: `set_beatgrid`.
+* **Tempo changes (variable grid):** tracks with played drums or tempo changes
+  get several grid markers. The analysis finds them itself, and imports from
+  rekordbox/Traktor bring theirs. In GRID mode the markers appear as flags with
+  their tempo; *MARKER* sets, removes and jumps between them or simplifies the
+  grid. All grid edits act on the section at the play position. In the
+  library “~” before the BPM marks a variable tempo.
+
+  ![Variable grid](shots/vargrid.png)
 * **Beatgrid and beatmatching:** the *GRID* button on each waveform shows or
   hides the beatgrid in all waveforms (any pad mode; GRID mode always shows it).
   The waveforms are drawn in real time: decks at the same tempo have equally wide
