@@ -74,22 +74,30 @@ impl Selection {
         self.ids.is_empty()
     }
 
-    /// The selected tracks in view order (selected tracks no longer in the
-    /// view come last).
+    /// The selected tracks in view order. Only tracks in the view count: a
+    /// track hidden by the search or a filter is never acted on.
     pub fn ordered(&self, view: &[TrackId]) -> Vec<TrackId> {
-        let mut out: Vec<TrackId> = view.iter().copied().filter(|i| self.contains(*i)).collect();
-        if out.len() < self.ids.len() {
-            let seen: HashSet<TrackId> = out.iter().copied().collect();
-            let mut rest: Vec<TrackId> = self
-                .ids
-                .iter()
-                .copied()
-                .filter(|i| !seen.contains(i))
-                .collect();
-            rest.sort_unstable();
-            out.extend(rest);
+        if self.ids.is_empty() {
+            return Vec::new();
         }
-        out
+        view.iter().copied().filter(|i| self.contains(*i)).collect()
+    }
+
+    /// The view changed (search, filter, other list): hidden tracks leave
+    /// the selection; anchor and focus move to a visible selected track.
+    pub fn restrict_to(&mut self, view: &[TrackId]) {
+        if self.ids.is_empty() && self.anchor.is_none() && self.focus.is_none() {
+            return;
+        }
+        let visible: HashSet<TrackId> = view.iter().copied().collect();
+        self.ids.retain(|i| visible.contains(i));
+        let first = view.iter().copied().find(|i| self.ids.contains(i));
+        if self.focus.is_some_and(|f| !self.ids.contains(&f)) {
+            self.focus = first;
+        }
+        if self.anchor.is_some_and(|a| !visible.contains(&a)) {
+            self.anchor = self.focus.or(first);
+        }
     }
 
     /// What an action on the row `id` acts on: the whole selection if the
@@ -161,7 +169,45 @@ mod tests {
         s.select_all(&V);
         s.retain(|i| i % 2 == 0);
         assert_eq!(s.ordered(&V), vec![10, 12, 14]);
-        // Selected tracks filtered out of the view come last.
-        assert_eq!(s.ordered(&[14]), vec![14, 10, 12]);
+        // Selected tracks filtered out of the view are not acted on.
+        assert_eq!(s.ordered(&[14]), vec![14]);
+    }
+
+    #[test]
+    fn hidden_tracks_leave_the_selection_and_are_never_removed() {
+        let mut lib = library::Library::in_memory();
+        let ids = lib
+            .add_scanned(
+                ["a", "b", "c", "d", "e"]
+                    .iter()
+                    .map(|n| library::Track {
+                        path: format!("/m/{n}.mp3").into(),
+                        title: n.to_string(),
+                        ..Default::default()
+                    })
+                    .collect(),
+            )
+            .unwrap();
+        let mut s = Selection::default();
+        s.click(&ids, ids[0], false, false);
+        s.click(&ids, ids[3], true, false);
+        assert_eq!(s.len(), 4);
+        // The search hides track 1.
+        let view: Vec<TrackId> = ids.iter().copied().filter(|i| *i != ids[1]).collect();
+        s.restrict_to(&view);
+        assert_eq!(s.len(), 3, "shown count = visible selection");
+        let targets = s.targets(&view, ids[2]);
+        assert_eq!(targets, vec![ids[0], ids[2], ids[3]]);
+        lib.remove(&targets).unwrap();
+        assert_eq!(lib.len(), 2);
+        assert!(lib.get(ids[1]).is_some(), "the hidden track stays");
+        // Anchor and focus hidden: they move to a visible selected track.
+        s.click(&view, ids[0], false, false);
+        s.click(&view, ids[4], false, true);
+        s.restrict_to(&[ids[0]]);
+        assert_eq!(s.focus, Some(ids[0]));
+        assert_eq!(s.anchor, Some(ids[0]));
+        s.restrict_to(&[]);
+        assert!(s.is_empty() && s.focus.is_none() && s.anchor.is_none());
     }
 }

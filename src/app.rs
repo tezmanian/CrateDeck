@@ -1677,6 +1677,15 @@ impl CrateDeckApp {
                     true
                 });
             }
+            // Tracks the search or a filter hides leave the selection.
+            self.browser.selection.restrict_to(&view);
+            if self
+                .browser
+                .selected
+                .is_some_and(|s| !self.browser.selection.contains(s) && !view.contains(&s))
+            {
+                self.browser.selected = self.browser.selection.focus;
+            }
             self.browser.view = view;
             self.browser.view_key = Some(key);
             self.browser.view_rev = rev;
