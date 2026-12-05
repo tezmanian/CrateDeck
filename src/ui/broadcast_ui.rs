@@ -98,6 +98,8 @@ pub fn on_air_button(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
 
 /// Settings → Broadcast.
 pub fn settings_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+    super::sandbox_ui::setting(app, ui);
+    ui.separator();
     ui.label(RichText::new(tr("Server-Profile")).strong());
     let mut sel = app
         .cfg

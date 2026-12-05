@@ -13,6 +13,7 @@ pub mod mixer;
 pub mod models_tab;
 pub mod sampler_extra;
 pub mod sampler_ui;
+pub mod sandbox_ui;
 pub mod settings;
 pub mod sidebar;
 pub mod suggest;
@@ -43,6 +44,7 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
                 .inner_margin(egui::Margin::symmetric(8, 4)),
         )
         .show(ctx, |ui| top_bar(app, ui, ctx));
+    sandbox_ui::banner(app, ctx);
 
     egui::TopBottomPanel::top("waves")
         .frame(
@@ -86,6 +88,7 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
                 .inner_margin(egui::Margin::symmetric(8, 4)),
         )
         .show(ctx, |ui| {
+            let area = ui.available_rect_before_wrap();
             let total_w = ui.available_width();
             let mixer_w = 330.0f32.min(total_w * 0.3);
             let deck_w = ((total_w - mixer_w - 16.0) / 2.0).max(200.0);
@@ -111,6 +114,9 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
                     deck::deck_panel(app, ui, d, ctx);
                 });
             });
+            let used =
+                egui::Rect::from_min_max(area.min, egui::pos2(area.max.x, ui.min_rect().max.y));
+            sandbox_ui::frame(app, ui, used);
             ui.add_space(4.0);
             mixer::fx_row(app, ui);
         });
@@ -121,6 +127,7 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
     crate::library_windows::windows(app, ctx);
     midi_ui::windows(app, ctx);
     broadcast_ui::password_dialog(app, ctx);
+    sandbox_ui::dialog(app, ctx);
     browser::remove_dialog(app, ctx);
     sampler_extra::banks_window(app, ctx);
     sampler_extra::editor_window(app, ctx);
@@ -267,6 +274,8 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             }
             ui.add_space(4.0);
             broadcast_ui::on_air_button(app, ui);
+            ui.add_space(4.0);
+            sandbox_ui::button(app, ui);
             ui.add_space(6.0);
             // Audio health.
             let xr = m.xruns.get();
@@ -380,6 +389,13 @@ fn waves(app: &mut CrateDeckApp, ui: &mut egui::Ui, _ctx: &egui::Context) {
         st.mix = app.mix_marks(d);
         st.rate = app.display_rate(d);
         st.show_grid = app.cfg.show_grid;
+        // Sandbox: where the audience is, as a shadow line.
+        if app.sandbox_on() {
+            let master = &app.engine.master_view().deck_status[d];
+            if master.track_id.get() == app.engine.shared.deck_status[d].track_id.get() {
+                st.slip = Some(master.position.get());
+            }
+        }
         st.link_to = app
             .link_target(d)
             .filter(|_| app.mix_link.is_none() && app.engine.shared.deck_status[d].playing.get());

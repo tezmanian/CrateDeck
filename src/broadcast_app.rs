@@ -173,7 +173,8 @@ impl CrateDeckApp {
                 });
             }
         }
-        if self.broadcast.running.is_none() {
+        // The screen shows the sandbox copy: the title waits.
+        if self.broadcast.running.is_none() || self.sandbox_on() {
             return;
         }
         let now = Instant::now();

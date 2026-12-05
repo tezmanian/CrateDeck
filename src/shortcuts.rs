@@ -121,6 +121,8 @@ pub enum Action {
     FocusSearch,
     /// Start/stop recording.
     ToggleRecord,
+    /// Sandbox on/off.
+    Sandbox,
     /// Effect unit on/off.
     FxToggle(usize),
     /// Sampler slot 0..16 (press = trigger, release = gate release).
@@ -357,6 +359,7 @@ impl Action {
             Action::LibDown,
             Action::FocusSearch,
             Action::ToggleRecord,
+            Action::Sandbox,
             Action::FxToggle(0),
             Action::FxToggle(1),
         ]);
@@ -392,6 +395,7 @@ impl Action {
             Action::LibDown => "library.down".into(),
             Action::FocusSearch => "library.search".into(),
             Action::ToggleRecord => "master.record".into(),
+            Action::Sandbox => "sandbox".into(),
             Action::FxToggle(u) => format!("fx{}.on", u + 1),
             Action::SamplerSlot(k) => format!("sampler.slot{}", k + 1),
             Action::SamplerStopAll => "sampler.stop_all".into(),
@@ -427,6 +431,7 @@ impl Action {
             Action::LibDown => tr("Bibliothek: nächster Track").into(),
             Action::FocusSearch => tr("Suche fokussieren").into(),
             Action::ToggleRecord => tr("Aufnahme starten/stoppen").into(),
+            Action::Sandbox => tr("Sandbox ein/aus").into(),
             Action::FxToggle(u) => tf!("FX {} ein/aus", "FX {} on/off", u + 1),
             Action::SamplerSlot(k) => format!("Sampler {}", k + 1),
             Action::SamplerStopAll => tr("Sampler: alle stoppen").into(),
@@ -578,6 +583,7 @@ pub fn default_shortcuts() -> BTreeMap<String, String> {
     put(Action::LibDown, "ArrowDown");
     put(Action::FocusSearch, "Ctrl+F");
     put(Action::ToggleRecord, "Ctrl+R");
+    put(Action::Sandbox, "Ctrl+B");
     put(Action::FxToggle(0), "F1");
     put(Action::FxToggle(1), "F2");
     m

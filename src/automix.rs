@@ -611,6 +611,11 @@ impl CrateDeckApp {
 
     /// Called once per frame.
     pub fn automix_tick(&mut self, ctx: &egui::Context) {
+        // In the sandbox the screen shows the copy: Automix keeps its hands
+        // off (a running transition goes on in the engine).
+        if self.sandbox_on() {
+            return;
+        }
         if self.automix.dirty && !self.demo_mode {
             self.automix.dirty = false;
             let _ = self

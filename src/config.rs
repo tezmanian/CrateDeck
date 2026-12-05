@@ -110,6 +110,8 @@ pub struct AppConfig {
     pub audio_offer_declined: Vec<String>,
     /// Live broadcast servers and options.
     pub broadcast: crate::broadcast::profiles::BroadcastConfig,
+    /// What to do with cue changes when leaving the sandbox.
+    pub sandbox_keep: crate::sandbox_app::KeepCues,
 }
 
 impl AppConfig {
@@ -216,6 +218,7 @@ impl Default for AppConfig {
             phrase_cues: false,
             audio_offer_declined: Vec::new(),
             broadcast: Default::default(),
+            sandbox_keep: Default::default(),
         }
     }
 }

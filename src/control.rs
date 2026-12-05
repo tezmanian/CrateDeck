@@ -284,7 +284,11 @@ impl Ctl {
             Action::SamplerPage | Action::SampleRecord => false,
             Action::AutomixToggle | Action::AutomixSkip | Action::AutomixReselect => false,
             Action::GridToggle | Action::ChannelFx(_) | Action::ChannelFxNext => false,
-            Action::LibUp | Action::LibDown | Action::FocusSearch | Action::ToggleRecord => false,
+            Action::LibUp
+            | Action::LibDown
+            | Action::FocusSearch
+            | Action::ToggleRecord
+            | Action::Sandbox => false,
         }
     }
 

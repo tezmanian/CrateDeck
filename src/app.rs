@@ -24,10 +24,10 @@ pub struct DeckUi {
     pub loaded: Option<LoadedTrack>,
     /// Title of a track being decoded.
     pub loading: Option<String>,
-    gen: u64,
-    saved_cues: Option<(f64, [f64; HOT_CUES])>,
-    play_secs: f64,
-    recorded: bool,
+    pub(crate) gen: u64,
+    pub(crate) saved_cues: Option<(f64, [f64; HOT_CUES])>,
+    pub(crate) play_secs: f64,
+    pub(crate) recorded: bool,
     /// Smoothed meter values (L/R).
     pub meter: [f32; 2],
     /// Cue button held with the mouse.
@@ -358,6 +358,8 @@ pub struct CrateDeckApp {
     pub drives: crate::drives::Drives,
     /// Library preview player (headphones only).
     pub preview: crate::preview_player::PreviewPlayer,
+    /// Sandbox (headphones only).
+    pub sandbox: crate::sandbox_app::SandboxState,
     /// Live broadcast (ON AIR).
     pub broadcast: crate::broadcast_app::BroadcastState,
     /// Tracks whose vocal regions are being found.
@@ -504,6 +506,7 @@ impl CrateDeckApp {
             covers: crate::covers::Covers::new(cc.egui_ctx.clone()),
             files: crate::file_state::FileState::new(cc.egui_ctx.clone()),
             preview: Default::default(),
+            sandbox: Default::default(),
             broadcast: Default::default(),
             vocals_jobs: Default::default(),
             vocals_scanned: false,
@@ -857,6 +860,7 @@ impl CrateDeckApp {
         let pos: Vec<f64> = (0..NUM_DECKS)
             .map(|d| self.engine.shared.deck_status[d].position.get())
             .collect();
+        self.drop_sandbox();
         let r = self.engine.restart(&self.cfg.audio, self.demo_mode);
         self.reload_decks_after_restart(ctx);
         for (d, p) in pos.into_iter().enumerate() {
@@ -1247,6 +1251,7 @@ impl CrateDeckApp {
             }
             Action::FocusSearch => self.browser.focus_search = true,
             Action::ToggleRecord => self.toggle_recording(),
+            Action::Sandbox => self.toggle_sandbox(),
             _ => {}
         }
     }
@@ -1542,6 +1547,10 @@ impl CrateDeckApp {
     // ----- per-frame bookkeeping -------------------------------------------
 
     fn persist_cues_and_history(&mut self, dt: f64) {
+        // The sandbox is not what the audience hears: nothing is saved.
+        if self.sandbox_on() {
+            return;
+        }
         for d in 0..NUM_DECKS {
             let st = &self.engine.shared.deck_status[d];
             let Some(info) = self.decks[d].loaded.as_ref() else {
@@ -2379,6 +2388,7 @@ impl eframe::App for CrateDeckApp {
         self.vocals_tick(ctx);
         self.preview_tick();
         self.broadcast_tick();
+        self.sandbox_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.controller_tick(ctx);
         self.update_display_positions(dt);

@@ -51,6 +51,7 @@ mod sample_rec;
 mod sampler;
 mod sampler_banks;
 mod samples;
+mod sandbox_app;
 mod selection;
 mod shortcuts;
 mod stems_cache;
