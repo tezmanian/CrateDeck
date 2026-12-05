@@ -80,6 +80,9 @@ pub struct DeckParams {
     /// Platter movement in seconds of track that the engine has not played
     /// yet (added by MIDI/GUI while touched, taken by the audio thread).
     pub jog_delta: AtomicF64,
+    /// SLIP: scratches, loops, held hot cues and reverse leave the track in
+    /// time (a shadow position plays on; the deck jumps back to it).
+    pub slip: Flag,
 }
 
 impl Default for DeckParams {
@@ -111,6 +114,7 @@ impl Default for DeckParams {
             auto_hpf: AtomicF32::new(0.0),
             jog_touch: Flag::new(false),
             jog_delta: AtomicF64::new(0.0),
+            slip: Flag::new(false),
         }
     }
 }
@@ -178,6 +182,10 @@ pub struct MixerParams {
     pub quantize: Flag,
     /// Keylock quality: Signalsmith Stretch (true) or the light built-in shifter.
     pub keylock_hq: Flag,
+    /// Length of BRAKE / SPINBACK: beats if `brake_in_beats`, else seconds.
+    pub brake_len: AtomicF32,
+    /// `brake_len` counts beats (of the deck at its tempo).
+    pub brake_in_beats: Flag,
 }
 
 impl Default for MixerParams {
@@ -194,6 +202,8 @@ impl Default for MixerParams {
             limiter: Flag::new(true),
             quantize: Flag::new(true),
             keylock_hq: Flag::new(true),
+            brake_len: AtomicF32::new(1.0),
+            brake_in_beats: Flag::new(false),
         }
     }
 }
@@ -278,6 +288,18 @@ pub struct DeckStatus {
     pub pos_stamp_ns: AtomicU64Cell,
     /// Playback speed (tempo × bend, 0 when stopped) at the last update.
     pub speed: AtomicF64,
+    /// Slip shadow position in seconds (negative = not running).
+    pub slip_position: AtomicF64,
+    /// Plays backwards (REVERSE or CENSOR).
+    pub reverse: Flag,
+    /// CENSOR held.
+    pub censor: Flag,
+    /// Brake or spinback running.
+    pub braking: Flag,
+    /// Hand on the platter (jog or mouse).
+    pub scratching: Flag,
+    /// A start on a beat of another deck is armed (Automix, Mix Point Link).
+    pub armed: Flag,
 }
 
 impl Default for DeckStatus {
@@ -304,6 +326,12 @@ impl Default for DeckStatus {
             pos_seq: AtomicU64Cell::new(0),
             pos_stamp_ns: AtomicU64Cell::new(0),
             speed: AtomicF64::new(0.0),
+            slip_position: AtomicF64::new(-1.0),
+            reverse: Flag::new(false),
+            censor: Flag::new(false),
+            braking: Flag::new(false),
+            scratching: Flag::new(false),
+            armed: Flag::new(false),
         }
     }
 }

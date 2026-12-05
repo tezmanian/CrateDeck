@@ -112,6 +112,48 @@ pub enum Command {
         /// Pad 0..8.
         index: usize,
     },
+    /// Hot cue pad released (with SLIP: back to the shadow position).
+    HotCueUp {
+        /// Deck index.
+        deck: usize,
+        /// Pad 0..8.
+        index: usize,
+    },
+    /// REVERSE on/off: play backwards at the tempo.
+    Reverse {
+        /// Deck index.
+        deck: usize,
+        /// Backwards?
+        on: bool,
+    },
+    /// CENSOR held (`on`) / released: backwards, then back to where the
+    /// track would be.
+    Censor {
+        /// Deck index.
+        deck: usize,
+        /// Held?
+        on: bool,
+    },
+    /// BRAKE (or SPINBACK) to a standstill over the time set in the mixer
+    /// parameters.
+    Brake {
+        /// Deck index.
+        deck: usize,
+        /// Spinback instead of a brake.
+        spinback: bool,
+    },
+    /// Loop roll held (`on`) / released: a loop of `beats`, afterwards the
+    /// deck continues where it would have been.
+    LoopRoll {
+        /// Deck index.
+        deck: usize,
+        /// Loop length in beats.
+        beats: f64,
+        /// Held?
+        on: bool,
+    },
+    /// Cancel an armed start (StartAtBeat) of a deck.
+    Disarm(usize),
     /// Delete a hot cue.
     DeleteHotCue {
         /// Deck index.

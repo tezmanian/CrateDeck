@@ -2,7 +2,6 @@
 //! glues workers, keyboard, MIDI and the views together.
 
 use crate::i18n::tr;
-use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -65,6 +64,12 @@ pub struct DeckUi {
     pub stem_view_filter: bool,
     /// The mouse holds the big waveform (scratch).
     pub scratch_mouse: bool,
+    /// Momentary pads held with the mouse (hot cues with slip, rolls, censor).
+    pub pad_held: [bool; 8],
+    /// Length of the loop roll held with the mouse (beats).
+    pub roll_beats: f64,
+    /// The last brake pad pressed was SPINBACK.
+    pub last_brake_back: bool,
 }
 
 /// Library browser state.
@@ -218,7 +223,7 @@ pub struct CrateDeckApp {
     pub cue_meter: f32,
     screenshot: Option<Screenshot>,
     keymap: Vec<(KeyCombo, Action)>,
-    held: HashSet<Key>,
+    held: std::collections::HashMap<Key, Action>,
     last_frame: Instant,
     frame_clock: crate::playhead::FrameClock,
     /// (frame interval, update cost) samples, recorded in screenshot mode.
@@ -341,7 +346,7 @@ impl CrateDeckApp {
                 requested_at: 0,
             }),
             keymap: Vec::new(),
-            held: HashSet::new(),
+            held: Default::default(),
             last_frame: Instant::now(),
             frame_clock: Default::default(),
             frame_stats: Vec::new(),
@@ -419,10 +424,27 @@ impl CrateDeckApp {
         sh.mixer.quantize.set(self.cfg.quantize);
         sh.mixer.keylock_hq.set(self.cfg.keylock_hq);
         sh.mixer.xfader_curve.set(self.cfg.crossfader_curve);
+        self.apply_mixer_settings_brake();
         for deck in &sh.decks {
             deck.pitch_range.set(self.cfg.pitch_range);
             deck.keylock.set(self.cfg.keylock_default);
         }
+    }
+
+    /// Set the BRAKE / SPINBACK length (saved).
+    pub fn set_brake_len(&mut self, len: f32, in_beats: bool) {
+        self.cfg.brake_len = len;
+        self.cfg.brake_in_beats = in_beats;
+        self.apply_mixer_settings_brake();
+        if !self.demo_mode {
+            self.cfg.save();
+        }
+    }
+
+    fn apply_mixer_settings_brake(&self) {
+        let m = &self.engine.shared.mixer;
+        m.brake_len.set(self.cfg.brake_len);
+        m.brake_in_beats.set(self.cfg.brake_in_beats);
     }
 
     /// Rebuild the key → action table from the settings.
@@ -1086,20 +1108,14 @@ impl CrateDeckApp {
                         .map(|(_, a)| *a);
                     if let Some(a) = found {
                         if a.is_momentary() {
-                            self.held.insert(k);
+                            self.held.insert(k, a);
                         }
                         self.perform(a, true, ctx);
                     }
-                } else if self.held.remove(&k) {
-                    // Release momentary actions regardless of modifiers.
-                    let found = self
-                        .keymap
-                        .iter()
-                        .find(|(c, a)| c.key == k && a.is_momentary())
-                        .map(|(_, a)| *a);
-                    if let Some(a) = found {
-                        self.perform(a, false, ctx);
-                    }
+                } else if let Some(a) = self.held.remove(&k) {
+                    // Release the action the key pressed (whatever the
+                    // modifiers are now).
+                    self.perform(a, false, ctx);
                 }
             }
         }
@@ -1853,6 +1869,17 @@ impl CrateDeckApp {
             let _ = self.grid_action(0, crate::grid_edit::GridAction::AddMarker);
             self.decks[0].disp_pos = 48.0;
             let _ = self.grid_action(0, crate::grid_edit::GridAction::BpmDelta(1.5));
+        }
+        // CRATEDECK_SHOT_PERFORM=1: deck A in FX pad mode with SLIP and a
+        // running 1-beat loop (shadow line), deck B in loop mode.
+        if std::env::var("CRATEDECK_SHOT_PERFORM").is_ok() {
+            self.decks[0].pad_mode = crate::ui::deck::PadMode::Fx;
+            self.decks[1].pad_mode = crate::ui::deck::PadMode::Loop;
+            self.engine.shared.decks[0].slip.set(true);
+            self.engine.send(Command::AutoLoop {
+                deck: 0,
+                beats: 1.0,
+            });
         }
         // CRATEDECK_SHOT_SYNC=1: deck B plays along with SYNC (aligned grids).
         if std::env::var("CRATEDECK_SHOT_SYNC").is_ok() {

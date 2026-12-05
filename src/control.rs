@@ -123,7 +123,39 @@ impl Ctl {
                             p.bend.set(0.0);
                         }
                     }
+                    DeckAction::Censor => {
+                        self.engine.send(Command::Censor {
+                            deck: d,
+                            on: pressed,
+                        });
+                    }
+                    DeckAction::Roll(i) => {
+                        self.engine.send(Command::LoopRoll {
+                            deck: d,
+                            beats: crate::shortcuts::ROLL_SIZES[i as usize % 5],
+                            on: pressed,
+                        });
+                    }
+                    DeckAction::HotCue(i) if !pressed => {
+                        self.engine.send(Command::HotCueUp {
+                            deck: d,
+                            index: i as usize,
+                        });
+                    }
                     _ if !pressed => {}
+                    DeckAction::Slip => {
+                        p.slip.toggle();
+                    }
+                    DeckAction::Reverse => {
+                        let on = !sh.deck_status[d].reverse.get();
+                        self.engine.send(Command::Reverse { deck: d, on });
+                    }
+                    DeckAction::Brake | DeckAction::Spinback => {
+                        self.engine.send(Command::Brake {
+                            deck: d,
+                            spinback: a == DeckAction::Spinback,
+                        });
+                    }
                     DeckAction::Play => {
                         self.engine.send(Command::TogglePlay(d));
                     }

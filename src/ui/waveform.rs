@@ -41,6 +41,8 @@ pub struct WaveState {
     pub show_grid: bool,
     /// Holding the mouse scratches (deck playing, mouse scratch on).
     pub scratch: bool,
+    /// Slip: where the track would be without the scratch/loop/reverse (s).
+    pub slip: Option<f64>,
 }
 
 /// What the user did on the detail waveform.
@@ -72,6 +74,7 @@ impl WaveState {
             rate: 1.0,
             show_grid: true,
             scratch: false,
+            slip: Some(st.slip_position.get()).filter(|p| *p >= 0.0),
         }
     }
 }
@@ -450,6 +453,23 @@ pub fn detail(
                 label,
                 FontId::proportional(9.0),
                 theme::BG,
+            );
+        }
+    }
+    // Slip shadow: a thin line where the track would be now.
+    if let Some(sp) = st.slip {
+        let x = axis.x(sp);
+        if x >= rect.left() && x <= rect.right() {
+            painter.line_segment(
+                [pos2(x, rect.top()), pos2(x, rect.bottom())],
+                Stroke::new(1.0_f32, theme::CUE),
+            );
+            painter.text(
+                pos2(x + 3.0, rect.top() + 2.0),
+                Align2::LEFT_TOP,
+                "SLIP",
+                FontId::proportional(9.0),
+                theme::CUE,
             );
         }
     }

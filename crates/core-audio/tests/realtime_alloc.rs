@@ -7,7 +7,8 @@
 //! synced loop, a sample recording, master recording and a running Automix
 //! transition with echo-out and tempo return, a deck with a variable beatgrid
 //! (several tempo markers, synced) and a grid replaced while playing, a jog
-//! scratch with spin-up – and expects zero.
+//! scratch with spin-up, slip with loop roll, censor, reverse and a held hot
+//! cue, brake and spinback – and expects zero.
 //!
 //! Note: memory taken by C/C++ code (Signalsmith Stretch) does not go through
 //! Rust's allocator; the stretcher only allocates when it is created.
@@ -244,6 +245,42 @@ fn audio_callback_never_allocates() {
             jog.jog_delta.add(if b % 40 < 20 { 0.004 } else { -0.006 });
         } else if b == 1500 {
             jog.jog_touch.set(false);
+        }
+        // Slip, loop roll, censor, reverse, hot cue held, brake, spinback.
+        let cmd = match b {
+            1600 => {
+                shared.decks[2].slip.set(true);
+                Some(Command::LoopRoll {
+                    deck: 2,
+                    beats: 0.25,
+                    on: true,
+                })
+            }
+            1700 => Some(Command::LoopRoll {
+                deck: 2,
+                beats: 0.25,
+                on: false,
+            }),
+            1750 => Some(Command::Censor { deck: 3, on: true }),
+            1850 => Some(Command::Censor { deck: 3, on: false }),
+            1900 => Some(Command::Reverse { deck: 2, on: true }),
+            2000 => Some(Command::Reverse { deck: 2, on: false }),
+            2050 => Some(Command::HotCue { deck: 2, index: 1 }),
+            2060 => Some(Command::HotCue { deck: 2, index: 1 }),
+            2120 => Some(Command::HotCueUp { deck: 2, index: 1 }),
+            2150 => Some(Command::Brake {
+                deck: 3,
+                spinback: true,
+            }),
+            2400 => Some(Command::Play(3)),
+            2500 => Some(Command::Brake {
+                deck: 3,
+                spinback: false,
+            }),
+            _ => None,
+        };
+        if let Some(c) = cmd {
+            tx.push(c).unwrap();
         }
         ARMED.with(|a| a.set(true));
         core.process(&mut out, 2);

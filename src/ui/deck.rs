@@ -41,12 +41,15 @@ pub enum PadMode {
     Key,
     /// Sampler slots (two pages of 8).
     Sampler,
+    /// Performance effects: Slip, Reverse, Censor, Brake, Spinback, Rolls.
+    Fx,
 }
 
 impl PadMode {
-    pub const ALL: [PadMode; 7] = [
+    pub const ALL: [PadMode; 8] = [
         PadMode::HotCues,
         PadMode::Loop,
+        PadMode::Fx,
         PadMode::Stems,
         PadMode::BeatJump,
         PadMode::Grid,
@@ -62,6 +65,7 @@ impl PadMode {
             PadMode::Grid => "GRID",
             PadMode::Key => "KEY",
             PadMode::Sampler => "SAMPLER",
+            PadMode::Fx => "FX",
         }
     }
 }
@@ -642,6 +646,39 @@ impl DeckView {
                 };
                 ui.painter().rect_filled(br, 2.0, fill);
             }
+            // Performance states that change what is heard.
+            let p = &sh.decks[d];
+            if p.slip.get() {
+                let running = st.slip_position.get() >= 0.0;
+                if ui
+                    .add(
+                        egui::Label::new(
+                            RichText::new("SLIP")
+                                .size(10.5)
+                                .strong()
+                                .color(if running { theme::BG } else { theme::CUE })
+                                .background_color(if running {
+                                    theme::CUE
+                                } else {
+                                    Color32::TRANSPARENT
+                                }),
+                        )
+                        .sense(Sense::click()),
+                    )
+                    .on_hover_text(tr("Slip an – Klick: aus"))
+                    .clicked()
+                {
+                    p.slip.set(false);
+                }
+            }
+            if st.reverse.get() {
+                ui.label(
+                    RichText::new(if st.censor.get() { "CENSOR" } else { "REV" })
+                        .size(10.5)
+                        .strong()
+                        .color(theme::RED),
+                );
+            }
             if st.leader.get() {
                 ui.label(RichText::new(tr("MASTER")).size(10.5).strong().color(color));
             } else {
@@ -894,6 +931,137 @@ fn pad(
     resp
 }
 
+/// Press/release of the primary mouse button on a pad (right-click is
+/// left to the pad's own menu).
+fn primary_momentary(ui: &egui::Ui, resp: &egui::Response, held: &mut bool) -> Option<bool> {
+    let down = resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down());
+    if down && !*held {
+        *held = true;
+        Some(true)
+    } else if !down && *held {
+        *held = false;
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// A loop-roll pad: press starts the roll, release ends it.
+fn roll_pad(
+    app: &mut CrateDeckApp,
+    ui: &egui::Ui,
+    r: &egui::Response,
+    d: usize,
+    i: usize,
+    beats: f64,
+) {
+    match primary_momentary(ui, r, &mut app.decks[d].pad_held[i]) {
+        Some(true) => {
+            app.decks[d].roll_beats = beats;
+            app.engine.send(Command::LoopRoll {
+                deck: d,
+                beats,
+                on: true,
+            });
+        }
+        Some(false) => {
+            app.engine.send(Command::LoopRoll {
+                deck: d,
+                beats: app.decks[d].roll_beats,
+                on: false,
+            });
+        }
+        None => {}
+    }
+}
+
+/// One pad of the FX mode: SLIP, REVERSE, CENSOR, BRAKE / SPINBACK and
+/// three short loop rolls.
+fn fx_pad(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, i: usize, size: egui::Vec2) {
+    let sh = app.engine.shared.clone();
+    let st = &sh.deck_status[d];
+    let p = &sh.decks[d];
+    let has_track = app.decks[d].loaded.is_some();
+    const ROLLS: [f64; 3] = [1.0 / 16.0, 0.125, 0.25];
+    match i {
+        0 => {
+            let on = p.slip.get();
+            if pad(ui, size, "SLIP", theme::CUE, on)
+                .on_hover_text(tr(
+                    "Slip: Scratch, Loop, gehaltener Hot Cue und Reverse lassen den Track im Hintergrund weiterlaufen – danach geht es im Takt weiter",
+                ))
+                .clicked()
+            {
+                app.ctl.perform(Action::Deck(d, DeckAction::Slip), true);
+            }
+        }
+        1 => {
+            let on = st.reverse.get() && !st.censor.get();
+            if pad(ui, size, "REVERSE", theme::LOOP, on)
+                .on_hover_text(tr(
+                    "Reverse: rückwärts im gleichen Tempo (nochmal: vorwärts)",
+                ))
+                .clicked()
+                && has_track
+            {
+                app.ctl.perform(Action::Deck(d, DeckAction::Reverse), true);
+            }
+        }
+        2 => {
+            let held = app.decks[d].pad_held[i];
+            let r = pad(ui, size, "CENSOR", theme::RED, held || st.censor.get()).on_hover_text(tr(
+                "Censor: gedrückt halten spielt rückwärts, beim Loslassen geht es im Takt weiter",
+            ));
+            if let Some(on) = primary_momentary(ui, &r, &mut app.decks[d].pad_held[i]) {
+                app.ctl.perform(Action::Deck(d, DeckAction::Censor), on);
+            }
+        }
+        3 | 4 => {
+            let back = i == 4;
+            let label = if back { "SPINBACK" } else { "BRAKE" };
+            let lit = st.braking.get() && app.decks[d].last_brake_back == back;
+            let len = crate::config::brake_label(app.cfg.brake_len, app.cfg.brake_in_beats);
+            if pad(ui, size, label, theme::DECK_B, lit)
+                .on_hover_text(if back {
+                    tf!(
+                        "Spinback: kurz schnell rückwärts, dann Stopp ({len})",
+                        "Spinback: a quick spin backwards, then stop ({len})"
+                    )
+                } else {
+                    tf!(
+                        "Brake: bremst bis zum Stillstand wie ein Plattenspieler ({len})",
+                        "Brake: slows down to a stop like a turntable ({len})"
+                    )
+                })
+                .clicked()
+            {
+                app.decks[d].last_brake_back = back;
+                let a = if back {
+                    DeckAction::Spinback
+                } else {
+                    DeckAction::Brake
+                };
+                app.ctl.perform(Action::Deck(d, a), true);
+            }
+        }
+        _ => {
+            let b = ROLLS[i - 5];
+            let held = app.decks[d].pad_held[i];
+            let r = pad(
+                ui,
+                size,
+                &format!("ROLL {}", beats_label(b)),
+                theme::LOOP,
+                held,
+            )
+            .on_hover_text(tr(
+                "Loop-Roll: gedrückt halten, beim Loslassen läuft der Track im Takt weiter",
+            ));
+            roll_pad(app, ui, &r, d, i, b);
+        }
+    }
+}
+
 /// Mode switches + 2×4 pad grid + one mode-specific row.
 fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
     let sh = app.engine.shared.clone();
@@ -932,17 +1100,49 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             app.hot_colors[d][i],
                             set,
                         )
-                        .on_hover_text(tr("Klick: setzen/springen · Rechtsklick: löschen"));
+                        .on_hover_text(tr(
+                            "Klick: setzen/springen · Rechtsklick: löschen · mit SLIP: spielt solange gedrückt",
+                        ));
                         let shift = ui.input(|inp| inp.modifiers.shift);
-                        if r.secondary_clicked() || (r.clicked() && shift) {
+                        if r.secondary_clicked() {
                             app.engine.send(Command::DeleteHotCue { deck: d, index: i });
-                        } else if r.clicked() {
-                            app.engine.send(Command::HotCue { deck: d, index: i });
+                        } else {
+                            // Press jumps, release ends a slip hold.
+                            match primary_momentary(ui, &r, &mut app.decks[d].pad_held[i]) {
+                                Some(true) if shift => {
+                                    app.engine.send(Command::DeleteHotCue { deck: d, index: i });
+                                }
+                                Some(true) => {
+                                    app.engine.send(Command::HotCue { deck: d, index: i });
+                                }
+                                Some(false) => {
+                                    app.engine.send(Command::HotCueUp { deck: d, index: i });
+                                }
+                                None => {}
+                            }
                         }
                     }
+                    PadMode::Loop if row == 1 => {
+                        // Loop rolls: held = loop, released = back in time.
+                        const ROLLS: [f64; 4] = [0.125, 0.25, 0.5, 1.0];
+                        let shift = ui.input(|inp| inp.modifiers.shift);
+                        let b = ROLLS[col];
+                        let held = app.decks[d].pad_held[i];
+                        let r = pad(
+                            ui,
+                            vec2(pad_w, pad_h),
+                            &format!("ROLL {}", beats_label(b)),
+                            theme::LOOP,
+                            held,
+                        )
+                        .on_hover_text(tr(
+                            "Loop-Roll: gedrückt halten, beim Loslassen läuft der Track im Takt weiter (Shift: halbe Länge)",
+                        ));
+                        roll_pad(app, ui, &r, d, i, if shift { b / 2.0 } else { b });
+                    }
                     PadMode::Loop => {
-                        const SIZES: [f64; 8] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
-                        let b = SIZES[i];
+                        const SIZES: [f64; 4] = [1.0, 2.0, 4.0, 8.0];
+                        let b = SIZES[col];
                         let len = st.loop_out.get() - st.loop_in.get();
                         // Loop length in beats of the grid (variable grids too).
                         let beats_in_loop = app.decks[d].loaded.as_ref().map(|t| {
@@ -1023,6 +1223,7 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                             app.engine.send(Command::BeatJump { deck: d, beats: b });
                         }
                     }
+                    PadMode::Fx => fx_pad(app, ui, d, i, vec2(pad_w, pad_h)),
                     PadMode::Sampler => {
                         let slot = app.sampler.page.min(1) * 8 + i;
                         super::sampler_ui::sampler_pad(app, ui, slot, vec2(pad_w, pad_h));
@@ -1137,6 +1338,43 @@ fn pads(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, ctl: &Ctl) {
                 }
             }
             PadMode::Sampler => super::sampler_ui::sampler_row(app, ui, w),
+            PadMode::Fx => {
+                ui.label(
+                    RichText::new(tr("Brake/Spinback:"))
+                        .size(11.0)
+                        .color(theme::TEXT_DIM),
+                );
+                let cur = (app.cfg.brake_len, app.cfg.brake_in_beats);
+                let mut sel = cur;
+                egui::ComboBox::from_id_salt(("brake_len", d))
+                    .width(84.0)
+                    .selected_text(crate::config::brake_label(cur.0, cur.1))
+                    .show_ui(ui, |ui| {
+                        for c in crate::config::BRAKE_CHOICES {
+                            ui.selectable_value(&mut sel, c, crate::config::brake_label(c.0, c.1));
+                        }
+                    });
+                if sel != cur {
+                    app.set_brake_len(sel.0, sel.1);
+                }
+                let slip = p.slip.get();
+                let text = if let Some(sp) = Some(st.slip_position.get()).filter(|x| *x >= 0.0) {
+                    tf!(
+                        "Slip läuft: zurück bei {}",
+                        "Slip running: back at {}",
+                        widgets::format_time(sp)
+                    )
+                } else if slip {
+                    tr("SLIP an: Scratch, Loop, Hot Cue halten, Reverse bleiben im Takt").to_string()
+                } else {
+                    tr("Censor und Roll springen immer im Takt zurück").to_string()
+                };
+                ui.label(RichText::new(text).size(11.0).color(if slip {
+                    theme::CUE
+                } else {
+                    theme::TEXT_DIM
+                }));
+            }
             PadMode::Key => {
                 let text = match app.played_key(d) {
                     Some(pk) => crate::key_shift::played_tooltip(&pk),

@@ -296,10 +296,12 @@ impl EngineCore {
             } else {
                 lead.tempo + pl.bend.get() as f64
             };
-            let beats = lead.beat_index_at(lead.pos + rate * n as f64) - lead.beat_index();
+            // On the timelines (slip shadows while they run).
+            let beats =
+                lead.beat_index_at(lead.timeline_pos() + rate * n as f64) - lead.beat_index();
             let f = &self.decks[deck];
             let to = f.frame_of_beat(f.beat_index() + beats);
-            let exact = (to - f.pos) / n as f64;
+            let exact = (to - f.timeline_pos()) / n as f64;
             if exact.is_finite() && exact > 0.0 {
                 target = exact;
             }
@@ -332,6 +334,10 @@ impl EngineCore {
 
     fn handle(&mut self, cmd: Command) {
         let q = self.shared.mixer.quantize.get();
+        // SLIP as it is now (hot cues and loops check it when they start).
+        for (d, deck) in self.decks.iter_mut().enumerate() {
+            deck.slip_mode = self.shared.decks[d].slip.get();
+        }
         // Any transport action on a deck cancels its armed start.
         match &cmd {
             Command::Play(d)
@@ -447,6 +453,19 @@ impl EngineCore {
             Command::DeleteHotCue { deck, index } if deck < NUM_DECKS => {
                 self.decks[deck].delete_hot_cue(index)
             }
+            Command::HotCueUp { deck, index } if deck < NUM_DECKS => {
+                self.decks[deck].hot_cue_up(index)
+            }
+            Command::Reverse { deck, on } if deck < NUM_DECKS => self.decks[deck].set_reverse(on),
+            Command::Censor { deck, on } if deck < NUM_DECKS => self.decks[deck].set_censor(on),
+            Command::Brake { deck, spinback } if deck < NUM_DECKS => {
+                let len = self.brake_frames(deck);
+                self.decks[deck].brake(len, spinback);
+            }
+            Command::LoopRoll { deck, beats, on } if deck < NUM_DECKS => {
+                self.decks[deck].loop_roll(beats, on, q)
+            }
+            Command::Disarm(d) if d < NUM_DECKS => self.armed[d] = None,
             Command::AutoLoop { deck, beats } if deck < NUM_DECKS => {
                 self.decks[deck].auto_loop(beats, q)
             }
@@ -575,6 +594,19 @@ impl EngineCore {
             done += n;
         }
         self.publish();
+    }
+
+    /// Length of BRAKE / SPINBACK on deck `d` in output frames.
+    fn brake_frames(&self, d: usize) -> f64 {
+        let m = &self.shared.mixer;
+        let len = m.brake_len.get().clamp(0.05, 16.0) as f64;
+        if m.brake_in_beats.get() {
+            let deck = &self.decks[d];
+            let rate = deck.tempo.abs().max(0.05);
+            len * deck.beat_len() / rate
+        } else {
+            len * self.sr as f64
+        }
     }
 
     fn render_block(&mut self, n: usize) {
@@ -841,7 +873,7 @@ impl EngineCore {
                 continue;
             }
             // Exact on the reference's grid (also across tempo markers).
-            let frames = (r.frame_of_beat(a.beat) - r.pos) / rate;
+            let frames = (r.frame_of_beat(a.beat) - r.timeline_pos()) / rate;
             if frames < n as f64 {
                 let k = frames.max(0.0).ceil();
                 *slot = Some((k as usize, k - frames));
@@ -1068,6 +1100,7 @@ impl EngineCore {
             let st = &self.shared.deck_status[d];
             deck.publish(st, stamp);
             st.leader.set(self.leader == Some(d) && deck.sync);
+            st.armed.set(self.armed[d].is_some());
         }
     }
 }
@@ -1374,6 +1407,122 @@ mod tests {
             }
         }
         (Arc::new(TrackBuffer::new(id, s, 48_000)), grid)
+    }
+
+    /// Deck A plays clicks at 100 BPM, deck B (tempo change 120 → 124 at
+    /// 16 s) follows with SYNC. `action` 1: an 1/4-beat loop roll on B for 8
+    /// beats from 13 s (across the tempo marker), 2: CENSOR for 8 beats,
+    /// 3: a scratch with SLIP. Returns (B's position, B's phase − A's phase)
+    /// at 20 s.
+    fn slip_run(action: u8) -> (f64, f64) {
+        let (mut e, mut tx, sh) = setup();
+        let (vt, vg) = tempo_change_track(2, 60.0);
+        tx.push(Command::Load {
+            deck: 0,
+            track: click_track(1, 100.0, 60.0),
+            grid: Arc::new(analysis::grid::BeatGrid::constant(100.0, 0.0)),
+            cue_point: 0.0,
+            hot_cues: [None; HOT_CUES],
+            start_at: 0.0,
+            play: true,
+        })
+        .unwrap();
+        tx.push(Command::Load {
+            deck: 1,
+            track: vt,
+            grid: Arc::new(vg),
+            cue_point: 0.0,
+            hot_cues: [None; HOT_CUES],
+            start_at: 0.3,
+            play: true,
+        })
+        .unwrap();
+        tx.push(Command::SetSync { deck: 1, on: true }).unwrap();
+        sh.decks[1].slip.set(action == 3);
+        let block = 256;
+        let mut out = vec![0.0f32; 2 * block];
+        let (mut frame, mut began, mut released) = (0usize, None, false);
+        while frame < 20 * 48_000 {
+            if action != 0 && frame >= 13 * 48_000 && began.is_none() {
+                match action {
+                    1 => tx
+                        .push(Command::LoopRoll {
+                            deck: 1,
+                            beats: 0.25,
+                            on: true,
+                        })
+                        .unwrap(),
+                    2 => tx.push(Command::Censor { deck: 1, on: true }).unwrap(),
+                    _ => sh.decks[1].jog_touch.set(true),
+                }
+                began = Some(e.decks[1].beat_index());
+            }
+            if let Some(b0) = began {
+                if action == 3 && !released {
+                    sh.decks[1]
+                        .jog_delta
+                        .add(if frame % 9_600 < 4_800 { 0.002 } else { -0.004 });
+                }
+                if !released && e.decks[1].beat_index() >= b0 + 8.0 {
+                    match action {
+                        1 => tx
+                            .push(Command::LoopRoll {
+                                deck: 1,
+                                beats: 0.25,
+                                on: false,
+                            })
+                            .unwrap(),
+                        2 => tx.push(Command::Censor { deck: 1, on: false }).unwrap(),
+                        _ => sh.decks[1].jog_touch.set(false),
+                    }
+                    released = true;
+                }
+            }
+            e.process(&mut out, 2);
+            frame += block;
+        }
+        assert!(action == 0 || released, "action {action} ended");
+        assert!(e.decks[1].slip_position().is_none());
+        let mut ph = e.decks[1].beat_phase() - e.decks[0].beat_phase();
+        ph -= ph.round();
+        (e.decks[1].pos, ph)
+    }
+
+    #[test]
+    fn slip_roll_censor_and_scratch_end_exactly_in_time_with_the_sync_master() {
+        let (reference, ph0) = slip_run(0);
+        assert!(ph0.abs() < 1e-6, "synced: phase {ph0}");
+        for action in [1, 2, 3] {
+            let (pos, ph) = slip_run(action);
+            assert!(
+                (pos - reference).abs() <= 1.0,
+                "action {action}: {pos} vs {reference}"
+            );
+            assert!(ph.abs() < 1e-6, "action {action}: phase {ph}");
+        }
+    }
+
+    #[test]
+    fn brake_length_in_beats_follows_the_tempo() {
+        let (mut e, mut tx, sh) = setup();
+        load(&mut tx, 0, 1, 120.0, true);
+        sh.mixer.brake_len.set(2.0);
+        sh.mixer.brake_in_beats.set(true);
+        let mut out = vec![0.0f32; 2 * 128];
+        e.process(&mut out, 2);
+        tx.push(Command::Brake {
+            deck: 0,
+            spinback: false,
+        })
+        .unwrap();
+        let mut blocks = 0;
+        while e.decks[0].playing && blocks < 2_000 {
+            e.process(&mut out, 2);
+            blocks += 1;
+        }
+        // 2 beats at 120 BPM = 1 s = 375 blocks of 128 frames.
+        assert!((blocks - 375i32).abs() <= 1, "{blocks} blocks");
+        assert!(sh.deck_status[0].braking.get() || !e.decks[0].playing);
     }
 
     /// Two decks, one with a tempo change, coupled by SYNC (the variable

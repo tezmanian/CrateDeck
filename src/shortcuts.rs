@@ -83,7 +83,22 @@ pub enum DeckAction {
     GridMarkerNext,
     /// Jog wheel top touched (held): scratch mode.
     JogTouch,
+    /// SLIP on/off.
+    Slip,
+    /// REVERSE on/off.
+    Reverse,
+    /// CENSOR (held).
+    Censor,
+    /// BRAKE to a stop.
+    Brake,
+    /// SPINBACK to a stop.
+    Spinback,
+    /// Loop roll (held), index into [`ROLL_SIZES`].
+    Roll(u8),
 }
+
+/// Loop roll lengths of the MIDI/keyboard actions (beats).
+pub const ROLL_SIZES: [f64; 5] = [1.0 / 16.0, 1.0 / 8.0, 0.25, 0.5, 1.0];
 
 /// Every action that can be bound to a key or MIDI button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -126,7 +141,7 @@ pub enum Action {
     GridToggle,
 }
 
-const DECK_ACTIONS: [DeckAction; 47] = [
+const DECK_ACTIONS: [DeckAction; 57] = [
     DeckAction::Play,
     DeckAction::Cue,
     DeckAction::Sync,
@@ -174,6 +189,16 @@ const DECK_ACTIONS: [DeckAction; 47] = [
     DeckAction::GridMarkerPrev,
     DeckAction::GridMarkerNext,
     DeckAction::JogTouch,
+    DeckAction::Slip,
+    DeckAction::Reverse,
+    DeckAction::Censor,
+    DeckAction::Brake,
+    DeckAction::Spinback,
+    DeckAction::Roll(0),
+    DeckAction::Roll(1),
+    DeckAction::Roll(2),
+    DeckAction::Roll(3),
+    DeckAction::Roll(4),
 ];
 
 impl DeckAction {
@@ -218,6 +243,15 @@ impl DeckAction {
             DeckAction::GridMarkerPrev => "grid_marker_prev".into(),
             DeckAction::GridMarkerNext => "grid_marker_next".into(),
             DeckAction::JogTouch => "jog_touch".into(),
+            DeckAction::Slip => "slip".into(),
+            DeckAction::Reverse => "reverse".into(),
+            DeckAction::Censor => "censor".into(),
+            DeckAction::Brake => "brake".into(),
+            DeckAction::Spinback => "spinback".into(),
+            DeckAction::Roll(i) => format!(
+                "roll_{}",
+                crate::ui::deck::beats_label(ROLL_SIZES[i as usize % 5]).replace('/', "_")
+            ),
         }
     }
 
@@ -264,6 +298,15 @@ impl DeckAction {
             DeckAction::GridMarkerPrev => tr("Grid: zum vorherigen Marker").into(),
             DeckAction::GridMarkerNext => tr("Grid: zum nächsten Marker").into(),
             DeckAction::JogTouch => tr("Jog berühren (Scratch)").into(),
+            DeckAction::Slip => tr("Slip ein/aus").into(),
+            DeckAction::Reverse => tr("Reverse ein/aus").into(),
+            DeckAction::Censor => tr("Censor (halten)").into(),
+            DeckAction::Brake => "Brake".into(),
+            DeckAction::Spinback => "Spinback".into(),
+            DeckAction::Roll(i) => format!(
+                "Roll {}",
+                crate::ui::deck::beats_label(ROLL_SIZES[i as usize % 5])
+            ),
         }
     }
 
@@ -271,7 +314,13 @@ impl DeckAction {
     pub fn is_momentary(self) -> bool {
         matches!(
             self,
-            DeckAction::Cue | DeckAction::BendUp | DeckAction::BendDown | DeckAction::JogTouch
+            DeckAction::Cue
+                | DeckAction::BendUp
+                | DeckAction::BendDown
+                | DeckAction::JogTouch
+                | DeckAction::Censor
+                | DeckAction::Roll(_)
+                | DeckAction::HotCue(_)
         )
     }
 }

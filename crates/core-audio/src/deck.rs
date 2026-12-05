@@ -23,6 +23,9 @@ const SCRATCH_MAX: f64 = 8.0;
 /// (0 → normal speed in 0.2 s, like a direct-drive turntable).
 const SPIN_UP: f64 = 5.0;
 
+/// Spinback: starting speed backwards (× the speed before).
+const SPINBACK_SPEED: f64 = 3.0;
+
 /// How the playhead moves apart from normal playback.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Motion {
@@ -32,6 +35,37 @@ pub enum Motion {
     Scratch,
     /// Platter let go: the motor brings it back to the normal speed.
     SpinUp,
+    /// Brake (turntable switched off) or spinback until standstill.
+    Stop {
+        /// Output frames done.
+        done: f64,
+        /// Length in output frames.
+        len: f64,
+        /// Rate when it started.
+        from: f64,
+        /// Spinback (quick backwards spin) instead of a brake.
+        back: bool,
+    },
+}
+
+/// Reasons why the slip shadow runs (bits). While any is active, the
+/// shadow position plays on at normal speed; when the last one ends, the
+/// deck continues there.
+pub mod slip {
+    /// Scratch (SLIP on).
+    pub const SCRATCH: u8 = 1;
+    /// Loop (SLIP on).
+    pub const LOOP: u8 = 2;
+    /// Loop roll (always).
+    pub const ROLL: u8 = 4;
+    /// Hot cue held (SLIP on).
+    pub const HOTCUE: u8 = 8;
+    /// Reverse (SLIP on).
+    pub const REVERSE: u8 = 16;
+    /// Censor (always).
+    pub const CENSOR: u8 = 32;
+    /// Reasons that only count while SLIP is on.
+    pub const OPTIONAL: u8 = SCRATCH | LOOP | HOTCUE | REVERSE;
 }
 
 /// The deck as seen by the audio thread.
@@ -108,6 +142,21 @@ pub struct Deck {
     /// A stopped deck was let go after a scratch: it does not drift on
     /// while its sound fades out.
     hold_still: bool,
+    /// SLIP button state (read from the parameters).
+    pub slip_mode: bool,
+    /// Why the slip shadow runs ([`slip`] bits, 0 = not running).
+    slip_mask: u8,
+    /// Slip shadow: where the track would be without the scratch, loop,
+    /// reverse … (frames, advances at normal speed).
+    slip_pos: f64,
+    /// Plays backwards at the tempo (REVERSE).
+    reverse: bool,
+    /// Plays backwards while held (CENSOR).
+    censor: bool,
+    /// Loop (in, out, active) before a loop roll replaced it.
+    roll_saved: (f64, f64, bool),
+    /// Hot cue held in slip mode.
+    hotcue_held: Option<usize>,
 }
 
 impl Deck {
@@ -165,6 +214,175 @@ impl Deck {
             scratch_ramp: (0.0, 0.0),
             scratch_from_stop: false,
             hold_still: false,
+            slip_mode: false,
+            slip_mask: 0,
+            slip_pos: 0.0,
+            reverse: false,
+            censor: false,
+            roll_saved: (-1.0, -1.0, false),
+            hotcue_held: None,
+        }
+    }
+
+    // ----- slip, reverse, censor, brake, roll --------------------------------
+
+    /// Position that counts for the beat (sync, quantize, tempo): the slip
+    /// shadow while it runs, else the play position.
+    #[inline]
+    pub fn timeline_pos(&self) -> f64 {
+        if self.slip_mask != 0 {
+            self.slip_pos
+        } else {
+            self.pos
+        }
+    }
+
+    /// Slip shadow position in frames, if it runs.
+    pub fn slip_position(&self) -> Option<f64> {
+        (self.slip_mask != 0).then_some(self.slip_pos)
+    }
+
+    /// A reason for the shadow starts (the shadow starts at the play
+    /// position if it was not running).
+    fn slip_begin(&mut self, cause: u8) {
+        if self.slip_mask == 0 {
+            self.slip_pos = self.pos;
+        }
+        self.slip_mask |= cause;
+    }
+
+    /// A reason ends; the last one sends the deck to the shadow position.
+    fn slip_end(&mut self, cause: u8) {
+        if self.slip_mask & cause == 0 {
+            return;
+        }
+        self.slip_mask &= !cause;
+        if self.slip_mask == 0 {
+            let to = self.slip_pos;
+            self.jump(to);
+        }
+    }
+
+    /// SLIP switched off: the optional reasons end without a jump back.
+    fn slip_mode_changed(&mut self, on: bool) {
+        self.slip_mode = on;
+        if !on {
+            self.slip_mask &= !slip::OPTIONAL;
+        }
+    }
+
+    /// Plays backwards (reverse or censor).
+    pub fn backwards(&self) -> bool {
+        self.reverse || self.censor
+    }
+
+    /// REVERSE on/off: backwards at the tempo (with SLIP: back to the
+    /// shadow when switched off).
+    pub fn set_reverse(&mut self, on: bool) {
+        if self.track.is_none() || on == self.reverse {
+            return;
+        }
+        self.reverse = on;
+        if on {
+            if self.slip_mode {
+                self.slip_begin(slip::REVERSE);
+            }
+        } else {
+            self.slip_end(slip::REVERSE);
+        }
+    }
+
+    /// CENSOR held/released: backwards, then always back to the shadow.
+    pub fn set_censor(&mut self, on: bool) {
+        if self.track.is_none() || on == self.censor {
+            return;
+        }
+        self.censor = on;
+        if on {
+            self.slip_begin(slip::CENSOR);
+        } else {
+            self.slip_end(slip::CENSOR);
+        }
+    }
+
+    /// BRAKE (or SPINBACK): slow down to a standstill over `len` output
+    /// frames, then stop. Only on a playing deck.
+    pub fn brake(&mut self, len: f64, spinback: bool) {
+        if !self.playing || self.motion == Motion::Scratch || self.track.is_none() {
+            return;
+        }
+        if matches!(self.motion, Motion::Stop { .. }) {
+            return;
+        }
+        // From the speed it plays at now (tempo, bend, direction).
+        let from = if self.cur_rate.abs() > 0.01 {
+            self.cur_rate
+        } else {
+            self.tempo
+        };
+        self.motion = Motion::Stop {
+            done: 0.0,
+            len: len.max(16.0),
+            from,
+            back: spinback,
+        };
+    }
+
+    /// Loop roll pressed (`on`) or released: a loop of `beats` from the
+    /// beat (or fraction) the deck is in; on release the deck continues
+    /// where it would have been (always slip).
+    pub fn loop_roll(&mut self, beats: f64, on: bool, quantize: bool) {
+        if self.track.is_none() {
+            return;
+        }
+        if !on {
+            if self.slip_mask & slip::ROLL != 0 {
+                let (a, b, act) = self.roll_saved;
+                self.loop_in = a;
+                self.loop_out = b;
+                self.loop_active = act;
+                self.slip_end(slip::ROLL);
+            }
+            return;
+        }
+        let beats = beats.clamp(1.0 / 32.0, 32.0);
+        if self.slip_mask & slip::ROLL == 0 {
+            self.roll_saved = (self.loop_in, self.loop_out, self.loop_active);
+        }
+        self.slip_begin(slip::ROLL);
+        let b = self.beat_index_at(self.pos);
+        let step = beats.min(1.0);
+        let start = if quantize && self.has_grid() {
+            (b / step).floor() * step
+        } else {
+            b
+        };
+        self.loop_in = self.frame_of_beat(start).max(0.0);
+        self.loop_out = self.frame_of_beat(start + beats);
+        self.loop_active = self.loop_out > self.loop_in;
+        if self.loop_active && self.pos >= self.loop_out {
+            let l = self.loop_out - self.loop_in;
+            self.pos = self.loop_in + (self.pos - self.loop_in).rem_euclid(l);
+        }
+    }
+
+    /// A hot cue was released (slip mode: back to the shadow).
+    pub fn hot_cue_up(&mut self, index: usize) {
+        if self.hotcue_held == Some(index) {
+            self.hotcue_held = None;
+            self.slip_end(slip::HOTCUE);
+        }
+    }
+
+    /// Keep the LOOP slip reason in line with the loop state (after a loop
+    /// command).
+    fn loop_slip(&mut self) {
+        let roll = self.slip_mask & slip::ROLL != 0;
+        let has = self.slip_mask & slip::LOOP != 0;
+        if self.loop_active && !roll && !has && self.slip_mode {
+            self.slip_begin(slip::LOOP);
+        } else if !self.loop_active && has {
+            self.slip_end(slip::LOOP);
         }
     }
 
@@ -193,6 +411,9 @@ impl Deck {
             self.hold_still = false;
             self.scratch_from_stop = !self.playing;
             self.jog_left = 0.0;
+            if self.slip_mode {
+                self.slip_begin(slip::SCRATCH);
+            }
         } else if !touch && scratching {
             self.release_platter();
         }
@@ -209,13 +430,20 @@ impl Deck {
     /// Hand off the platter.
     fn release_platter(&mut self) {
         self.jog_left = 0.0;
+        let slipped = self.slip_mask & slip::SCRATCH != 0;
         if self.scratch_from_stop && !self.playing {
             // A stopped record stays stopped.
             self.motion = Motion::Normal;
             self.cur_rate = 0.0;
             self.hold_still = true;
+        } else if slipped {
+            // Slip: playback goes on at the shadow, at full speed.
+            self.motion = Motion::Normal;
         } else {
             self.motion = Motion::SpinUp;
+        }
+        if slipped {
+            self.slip_end(slip::SCRATCH);
         }
     }
 
@@ -224,15 +452,50 @@ impl Deck {
     /// varispeed motions change the rate per sample, so nothing steps.
     #[inline]
     fn next_rate(&mut self, normal: f64, i: usize, n: usize) -> f64 {
+        let dir = if self.backwards() { -1.0 } else { 1.0 };
         let r = match self.motion {
             Motion::Normal if self.hold_still && !self.playing => 0.0,
-            Motion::Normal => normal,
+            Motion::Normal => normal * dir,
             Motion::Scratch => {
                 let (a, b) = self.scratch_ramp;
                 a + (b - a) * (i + 1) as f64 / n as f64
             }
+            Motion::Stop { .. } if !self.playing => {
+                // Stopped by pause/cue meanwhile.
+                self.motion = Motion::Normal;
+                0.0
+            }
+            Motion::Stop {
+                done,
+                len,
+                from,
+                back,
+            } => {
+                let t = (done / len).min(1.0);
+                let r = if back {
+                    // Pushed backwards, then slowing down to a stop.
+                    -from.abs().max(0.5) * SPINBACK_SPEED * (1.0 - t) * (1.0 - t)
+                } else {
+                    // Motor off: constant deceleration.
+                    from * (1.0 - t)
+                };
+                if done + 1.0 >= len {
+                    self.motion = Motion::Normal;
+                    self.playing = false;
+                    self.cue_held = false;
+                    self.hold_still = true;
+                } else {
+                    self.motion = Motion::Stop {
+                        done: done + 1.0,
+                        len,
+                        from,
+                        back,
+                    };
+                }
+                r
+            }
             Motion::SpinUp => {
-                let target = if self.playing { normal } else { 0.0 };
+                let target = if self.playing { normal * dir } else { 0.0 };
                 let step = SPIN_UP / self.sr;
                 let r = if self.cur_rate < target {
                     (self.cur_rate + step).min(target)
@@ -271,7 +534,7 @@ impl Deck {
     #[inline]
     pub fn refresh_bpm(&mut self) {
         self.bpm = if self.has_grid() {
-            self.grid.bpm_at(self.pos / self.sr)
+            self.grid.bpm_at(self.timeline_pos() / self.sr)
         } else {
             0.0
         };
@@ -281,7 +544,7 @@ impl Deck {
     /// unknown).
     pub fn beat_len(&self) -> f64 {
         if self.has_grid() {
-            self.grid.beat_len_at(self.pos / self.sr) * self.sr
+            self.grid.beat_len_at(self.timeline_pos() / self.sr) * self.sr
         } else {
             0.5 * self.sr
         }
@@ -312,14 +575,15 @@ impl Deck {
         self.beat_index_at(pos).rem_euclid(1.0)
     }
 
-    /// Fractional beat index at the play position (0 = first downbeat).
+    /// Fractional beat index on the timeline (0 = first downbeat): at the
+    /// slip shadow while it runs, else at the play position.
     pub fn beat_index(&self) -> f64 {
-        self.beat_index_at(self.pos)
+        self.beat_index_at(self.timeline_pos())
     }
 
-    /// Current beat phase.
+    /// Current beat phase (on the timeline).
     pub fn beat_phase(&self) -> f64 {
-        self.beat_phase_at(self.pos)
+        self.beat_phase_at(self.timeline_pos())
     }
 
     /// Nearest beat to a position.
@@ -426,6 +690,10 @@ impl Deck {
         self.cur_rate = 0.0;
         self.jog_left = 0.0;
         self.hold_still = false;
+        self.slip_mask = 0;
+        self.reverse = false;
+        self.censor = false;
+        self.hotcue_held = None;
     }
 
     /// Update the beatgrid.
@@ -450,6 +718,10 @@ impl Deck {
     /// Start playback.
     pub fn play(&mut self) {
         self.hold_still = false;
+        if matches!(self.motion, Motion::Stop { .. }) {
+            // Play during a brake: the motor takes over again.
+            self.motion = Motion::SpinUp;
+        }
         if self.track.is_some() {
             if self.cue_held {
                 self.cue_latched = true;
@@ -511,6 +783,11 @@ impl Deck {
             self.hot_cues[index] = self.snap(self.pos, quantize);
             self.bump_cues();
         } else {
+            if self.slip_mode && self.hotcue_held.is_none() {
+                // Slip: the cue plays while held, then back to the shadow.
+                self.slip_begin(slip::HOTCUE);
+                self.hotcue_held = Some(index);
+            }
             self.jump_quantized(h, quantize);
             if !self.playing {
                 self.playing = true;
@@ -543,17 +820,19 @@ impl Deck {
             && ((self.loop_out - self.loop_in) - len_from(self, self.loop_in)).abs() < 1.0
         {
             self.loop_active = false;
+            self.loop_slip();
             return;
         }
         let start = if quantize && self.has_grid() {
             // Start on the beat we are in.
-            self.frame_of_beat(self.beat_index().floor())
+            self.frame_of_beat(self.beat_index_at(self.pos).floor())
         } else {
             self.pos
         };
         self.loop_in = start.max(0.0);
         self.loop_out = self.loop_in + len_from(self, self.loop_in);
         self.loop_active = true;
+        self.loop_slip();
         if self.pos >= self.loop_out {
             let l = self.loop_out - self.loop_in;
             self.pos = self.loop_in + (self.pos - self.loop_in).rem_euclid(l);
@@ -576,6 +855,7 @@ impl Deck {
             if out > self.loop_in + 16.0 {
                 self.loop_out = out;
                 self.loop_active = true;
+                self.loop_slip();
                 if self.pos >= out {
                     self.jump(self.loop_in);
                 }
@@ -587,8 +867,10 @@ impl Deck {
     pub fn reloop_exit(&mut self) {
         if self.loop_active {
             self.loop_active = false;
+            self.loop_slip();
         } else if self.loop_in >= 0.0 && self.loop_out > self.loop_in {
             self.loop_active = true;
+            self.loop_slip();
             if self.pos > self.loop_out || self.pos < self.loop_in {
                 self.jump(self.loop_in);
             }
@@ -639,7 +921,12 @@ impl Deck {
             d += 1.0;
         }
         let to = self.frame_of_beat(self.beat_index() + d);
-        self.jump(to);
+        if self.slip_mask != 0 {
+            // Slipping: the shadow is what plays in time.
+            self.slip_pos = to;
+        } else {
+            self.jump(to);
+        }
     }
 
     // ----- rendering --------------------------------------------------------
@@ -729,10 +1016,11 @@ impl Deck {
             return;
         }
         let n_block = out.len();
+        self.slip_mode_changed(params.slip.get());
         self.update_motion(params, rate, n_block, params.vinyl.get());
-        // Scratching, spinning up, braking: the pitch follows the speed
-        // like on vinyl (no keylock, no key shift until normal again).
-        let varispeed = self.motion != Motion::Normal;
+        // Scratching, spinning up, braking, backwards: the pitch follows the
+        // speed like on vinyl (no keylock, no key shift until normal again).
+        let varispeed = self.motion != Motion::Normal || self.backwards();
         // High-quality keylock (Signalsmith Stretch) works on blocks and has
         // a latency. To stay on the beat, the track is read ahead by that
         // latency (× rate), so the stretched output lines up with `pos`.
@@ -858,8 +1146,13 @@ impl Deck {
             .any(|(r, s)| !s.idle(r.enabled && r.mask != 0));
         let stem_busy = filters_active || fx_active;
         let mut moved = 0.0;
+        let normal = rate;
         for (i, f) in out.iter_mut().enumerate() {
-            let rate = self.next_rate(rate, i, n_block);
+            let rate = self.next_rate(normal, i, n_block);
+            // Slip shadow: plays on at normal speed (in the local tempo).
+            if self.slip_mask != 0 && self.playing {
+                self.slip_pos = (self.slip_pos + normal).min(frames);
+            }
             let run = self.run.next(if self.moving() { 1.0 } else { 0.0 });
             // Smoothed stem gains (click-free muting).
             let mut g = [1.0f32; 4];
@@ -1086,6 +1379,12 @@ impl Deck {
         for (a, v) in st.stem_peak.iter().zip(self.stem_peak) {
             a.fetch_max(v);
         }
+        st.slip_position
+            .set(self.slip_position().map(|p| p / sr).unwrap_or(-1.0));
+        st.reverse.set(self.backwards());
+        st.censor.set(self.censor);
+        st.braking.set(matches!(self.motion, Motion::Stop { .. }));
+        st.scratching.set(self.motion == Motion::Scratch);
         st.beat_phase.set(if self.bpm > 0.0 {
             self.beat_phase() as f32
         } else {
@@ -1545,6 +1844,167 @@ mod tests {
         }
         assert_eq!(d.motion(), Motion::Normal);
         assert!(d.ps_active, "keylock back after the spin-up");
+    }
+
+    /// A deck with a 220 Hz sine (smooth, so any discontinuity shows) at
+    /// 120 BPM, playing from `at` seconds.
+    fn sine_deck(secs: f64, at: f64) -> Deck {
+        let sr = 48_000;
+        let n = (secs * sr as f64) as usize;
+        let s: Vec<f32> = (0..n * 2)
+            .map(|i| (std::f32::consts::TAU * 220.0 * (i / 2) as f32 / sr as f32).sin() * 0.5)
+            .collect();
+        let mut d = Deck::new(sr);
+        d.load(
+            Arc::new(TrackBuffer::new(5, s, sr)),
+            Arc::new(analysis::grid::BeatGrid::constant(120.0, 0.0)),
+            0.0,
+            [None; HOT_CUES],
+            at,
+            true,
+        );
+        d
+    }
+
+    /// Render `frames` frames in blocks of 256; returns the left channel.
+    fn play_for(d: &mut Deck, p: &DeckParams, frames: usize) -> Vec<f32> {
+        let mut out = Vec::with_capacity(frames);
+        let mut left = frames;
+        while left > 0 {
+            let mut buf = vec![[0.0f32; 2]; left.min(256)];
+            d.render(&mut buf, p, 1.0, false, &[], 0);
+            out.extend(buf.iter().map(|f| f[0]));
+            left -= buf.len();
+        }
+        out
+    }
+
+    fn max_step(x: &[f32]) -> f32 {
+        x.windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0f32, f32::max)
+    }
+
+    /// Largest sample step of a 0.5 · 220 Hz sine at rate 1: 0.0144. A jump
+    /// back to the shadow is crossfaded over 2 ms, which adds at most
+    /// 1.0 / 96 – a hard jump would step by up to 1.0.
+    const SMOOTH: f32 = 0.04;
+
+    #[test]
+    fn reverse_plays_backwards_at_the_tempo_without_clicks() {
+        let mut d = sine_deck(10.0, 5.0);
+        let p = DeckParams::default();
+        let mut out = play_for(&mut d, &p, 4_096);
+        let at = d.pos;
+        d.set_reverse(true);
+        out.extend(play_for(&mut d, &p, 48_000));
+        assert!((d.pos - (at - 48_000.0)).abs() < 1e-6, "backwards 1 s");
+        d.set_reverse(false);
+        out.extend(play_for(&mut d, &p, 4_096));
+        assert!(d.pos > at - 48_000.0, "forwards again");
+        assert!(max_step(&out) < SMOOTH, "click {}", max_step(&out));
+    }
+
+    #[test]
+    fn brake_stops_after_the_set_time_and_spinback_goes_back_first() {
+        let mut d = sine_deck(10.0, 5.0);
+        let p = DeckParams::default();
+        let mut out = play_for(&mut d, &p, 2_048);
+        d.brake(48_000.0, false);
+        let mut rates = Vec::new();
+        let mut stopped_at = None;
+        let mut buf = vec![[0.0f32; 2]; 64];
+        for k in 0..1_000 {
+            d.render(&mut buf, &p, 1.0, false, &[], 0);
+            out.extend(buf.iter().map(|f| f[0]));
+            rates.push(d.cur_rate);
+            if !d.playing && stopped_at.is_none() {
+                stopped_at = Some((k + 1) * 64);
+            }
+        }
+        let t = stopped_at.expect("stopped") as f64 / 48_000.0;
+        assert!((t - 1.0).abs() < 0.01, "stopped after {t} s");
+        assert!(rates.windows(2).all(|w| w[1] <= w[0] + 1e-12), "slows down");
+        assert!(max_step(&out) < SMOOTH, "click {}", max_step(&out));
+        // Spinback: backwards first, then a stop.
+        let mut d = sine_deck(10.0, 5.0);
+        let _ = play_for(&mut d, &p, 2_048);
+        let at = d.pos;
+        d.brake(24_000.0, true);
+        let _ = play_for(&mut d, &p, 2_048);
+        assert!(d.pos < at, "spins back");
+        let out = play_for(&mut d, &p, 30_000);
+        assert!(!d.playing);
+        assert!(max_step(&out) < 0.1, "click {}", max_step(&out));
+    }
+
+    #[test]
+    fn censor_and_slip_loop_return_to_the_shadow() {
+        let p = DeckParams::default();
+        // Reference: plain playback.
+        let mut r = sine_deck(20.0, 2.0);
+        let _ = play_for(&mut r, &p, 48_000 * 3);
+        // Censor for 1 s, then back.
+        let mut d = sine_deck(20.0, 2.0);
+        let mut out = play_for(&mut d, &p, 48_000);
+        d.set_censor(true);
+        out.extend(play_for(&mut d, &p, 48_000));
+        assert!(d.pos < 3.0 * 48_000.0 - 40_000.0, "played backwards");
+        d.set_censor(false);
+        out.extend(play_for(&mut d, &p, 48_000));
+        assert!((d.pos - r.pos).abs() <= 1.0, "{} vs {}", d.pos, r.pos);
+        assert!(max_step(&out) < SMOOTH, "click {}", max_step(&out));
+        // SLIP + a 1-beat loop for 3 s: continues where it would have been.
+        let mut d = sine_deck(20.0, 2.0);
+        p.slip.set(true);
+        let _ = play_for(&mut d, &p, 48_000);
+        d.auto_loop(1.0, true);
+        let _ = play_for(&mut d, &p, 48_000);
+        assert!(d.slip_position().is_some());
+        d.reloop_exit();
+        let _ = play_for(&mut d, &p, 48_000);
+        assert!((d.pos - r.pos).abs() <= 1.0, "{} vs {}", d.pos, r.pos);
+        // Without SLIP the loop keeps its place.
+        p.slip.set(false);
+        let mut d = sine_deck(20.0, 2.0);
+        let _ = play_for(&mut d, &p, 48_000);
+        d.auto_loop(1.0, true);
+        let _ = play_for(&mut d, &p, 48_000);
+        d.reloop_exit();
+        assert!(d.slip_position().is_none());
+        assert!(d.pos < 3.0 * 48_000.0 + 24_000.0, "still in the loop");
+    }
+
+    #[test]
+    fn slip_hot_cue_held_and_roll_restore_the_loop() {
+        let p = DeckParams::default();
+        p.slip.set(true);
+        let mut r = sine_deck(20.0, 2.0);
+        let _ = play_for(&mut r, &p, 48_000 * 2);
+        let mut d = sine_deck(20.0, 2.0);
+        d.hot_cues[0] = 0.5 * 48_000.0;
+        d.slip_mode = true;
+        let _ = play_for(&mut d, &p, 48_000);
+        d.hot_cue(0, false);
+        let _ = play_for(&mut d, &p, 24_000);
+        assert!(d.pos < 2.0 * 48_000.0, "plays from the cue");
+        d.hot_cue_up(0);
+        let _ = play_for(&mut d, &p, 24_000);
+        assert!((d.pos - r.pos).abs() <= 1.0, "{} vs {}", d.pos, r.pos);
+        // A roll keeps a manual loop that was set before.
+        p.slip.set(false);
+        let mut d = sine_deck(20.0, 2.0);
+        d.loop_in = 48_000.0;
+        d.loop_out = 96_000.0;
+        d.loop_roll(0.25, true, true);
+        assert!(d.loop_active && (d.loop_out - d.loop_in - 6_000.0).abs() < 1.0);
+        let _ = play_for(&mut d, &p, 24_000);
+        d.loop_roll(0.25, false, true);
+        assert_eq!(
+            (d.loop_in, d.loop_out, d.loop_active),
+            (48_000.0, 96_000.0, false)
+        );
+        assert!(d.slip_position().is_none());
     }
 
     #[test]

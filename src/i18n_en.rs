@@ -546,4 +546,18 @@ pub const EN: &[(&str, &str)] = &[
     ("Wie eine Schallplatte: 1,8 s pro Umdrehung", "Like a record: 1.8 s per turn"),
     ("„Jog berühren“ (Note) schaltet auf Scratch, „Jog drehen“ (relativer Regler) bewegt dann die Platte; ohne Berührung ist Drehen Pitch Bend.", "“Jog touch” (note) switches to scratching, “Jog turn” (relative control) then moves the record; without touch, turning bends the pitch."),
     ("Mit der Maus scratchen: große Waveform eines laufenden Decks gedrückt halten und ziehen", "Scratch with the mouse: hold and drag the big waveform of a playing deck"),
+    // Slip, reverse, censor, brake, roll.
+    ("Slip ein/aus", "Slip on/off"),
+    ("Reverse ein/aus", "Reverse on/off"),
+    ("Censor (halten)", "Censor (hold)"),
+    ("Slip an – Klick: aus", "Slip on – click: off"),
+    ("Slip: Scratch, Loop, gehaltener Hot Cue und Reverse lassen den Track im Hintergrund weiterlaufen – danach geht es im Takt weiter", "Slip: scratches, loops, held hot cues and reverse let the track run on in the background – afterwards it continues in time"),
+    ("Reverse: rückwärts im gleichen Tempo (nochmal: vorwärts)", "Reverse: backwards at the same tempo (again: forwards)"),
+    ("Censor: gedrückt halten spielt rückwärts, beim Loslassen geht es im Takt weiter", "Censor: hold to play backwards, on release it continues in time"),
+    ("Loop-Roll: gedrückt halten, beim Loslassen läuft der Track im Takt weiter", "Loop roll: hold it, on release the track continues in time"),
+    ("Klick: setzen/springen · Rechtsklick: löschen · mit SLIP: spielt solange gedrückt", "Click: set/jump · right-click: delete · with SLIP: plays while held"),
+    ("Loop-Roll: gedrückt halten, beim Loslassen läuft der Track im Takt weiter (Shift: halbe Länge)", "Loop roll: hold it, on release the track continues in time (Shift: half length)"),
+    ("Brake/Spinback:", "Brake/spinback:"),
+    ("SLIP an: Scratch, Loop, Hot Cue halten, Reverse bleiben im Takt", "SLIP on: scratch, loop, held hot cue and reverse stay in time"),
+    ("Censor und Roll springen immer im Takt zurück", "Censor and roll always return in time"),
 ];

@@ -86,6 +86,42 @@ pub struct AppConfig {
     /// Holding and dragging the big waveform of a playing deck scratches
     /// (off: dragging always seeks).
     pub mouse_scratch: bool,
+    /// Length of BRAKE / SPINBACK (beats if `brake_in_beats`, else seconds).
+    pub brake_len: f32,
+    /// `brake_len` counts beats.
+    pub brake_in_beats: bool,
+}
+
+/// Brake lengths offered in the UI: (length, in beats).
+pub const BRAKE_CHOICES: [(f32, bool); 7] = [
+    (1.0, true),
+    (2.0, true),
+    (4.0, true),
+    (0.5, false),
+    (1.0, false),
+    (2.0, false),
+    (4.0, false),
+];
+
+/// Label of a brake length ("1 Beat", "2 s").
+pub fn brake_label(len: f32, beats: bool) -> String {
+    let n = if len.fract() == 0.0 {
+        format!("{len:.0}")
+    } else {
+        format!("{len}")
+    };
+    if beats {
+        if len == 1.0 {
+            "1 Beat".to_string()
+        } else {
+            format!("{n} Beats")
+        }
+    } else {
+        format!(
+            "{} s",
+            n.replace('.', if crate::i18n::is_en() { "." } else { "," })
+        )
+    }
 }
 
 impl Default for AppConfig {
@@ -127,6 +163,8 @@ impl Default for AppConfig {
             timecode: Default::default(),
             mcp_port: crate::mcp::DEFAULT_PORT,
             mouse_scratch: true,
+            brake_len: 1.0,
+            brake_in_beats: false,
         }
     }
 }
