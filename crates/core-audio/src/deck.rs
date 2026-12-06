@@ -1111,7 +1111,7 @@ impl Deck {
         let beat0 = self.beat_index();
         let beat_step = rate / self.beat_len().max(1.0);
         self.slip_mode_changed(params.slip.get());
-        self.update_motion(params, rate, n_block, params.vinyl.get());
+        self.update_motion(params, rate, n_block, params.vinyl_on());
         // Scratching, spinning up, braking, backwards: the pitch follows the
         // speed like on vinyl (no keylock, no key shift until normal again).
         let varispeed = self.motion != Motion::Normal || self.backwards();

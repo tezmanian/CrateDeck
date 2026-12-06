@@ -64,6 +64,20 @@ pub struct DeckParams {
     pub vinyl_speed: AtomicF32,
     /// Timecode signal quality 0..1.
     pub vinyl_signal: AtomicF32,
+    /// Timecode mode: 0 = absolute, 1 = relative, 2 = internal (see `TcMode`).
+    pub tc_mode: AtomicU32Cell,
+    /// Absolute record position in seconds (< 0 = not known).
+    pub tc_pos: AtomicF64,
+    /// Seconds left until the lead-out of the record (< 0 = not known).
+    pub tc_remaining: AtomicF32,
+    /// Confidence of the absolute position 0..1.
+    pub tc_abs_quality: AtomicF32,
+    /// Set when the deck left absolute mode by itself (record end).
+    pub tc_auto_switched: Flag,
+    /// Recent carrier samples for the X/Y scope (L, R interleaved).
+    pub tc_scope: [AtomicF32; 128],
+    /// Write index into `tc_scope` (in pairs).
+    pub tc_scope_idx: AtomicU32Cell,
     /// Stem volumes 0..1: vocals, drums, bass, melody (used once stems exist).
     pub stems: [AtomicF32; 4],
     /// Stem filters −1 (low-pass) … 0 (off) … +1 (high-pass), same order.
@@ -107,6 +121,13 @@ impl Default for DeckParams {
             vinyl: Flag::new(false),
             vinyl_speed: AtomicF32::new(0.0),
             vinyl_signal: AtomicF32::new(0.0),
+            tc_mode: AtomicU32Cell::new(1),
+            tc_pos: AtomicF64::new(-1.0),
+            tc_remaining: AtomicF32::new(-1.0),
+            tc_abs_quality: AtomicF32::new(0.0),
+            tc_auto_switched: Flag::new(false),
+            tc_scope: std::array::from_fn(|_| AtomicF32::new(0.0)),
+            tc_scope_idx: AtomicU32Cell::new(0),
             stems: std::array::from_fn(|_| AtomicF32::new(1.0)),
             stem_filter: std::array::from_fn(|_| AtomicF32::new(0.0)),
             key_shift: AtomicF32::new(0.0),
@@ -121,6 +142,11 @@ impl Default for DeckParams {
 }
 
 impl DeckParams {
+    /// Timecode vinyl drives the deck (vinyl on and mode not "internal").
+    pub fn vinyl_on(&self) -> bool {
+        self.vinyl.get() && self.tc_mode.get() != 2
+    }
+
     /// Automix multipliers back to neutral.
     pub fn reset_auto(&self) {
         self.auto_vol.set(1.0);
@@ -692,6 +718,7 @@ impl DeckParams {
         cp_flag(&self.vinyl, &o.vinyl);
         cp_f32(&self.vinyl_speed, &o.vinyl_speed);
         cp_f32(&self.vinyl_signal, &o.vinyl_signal);
+        cp_u32(&self.tc_mode, &o.tc_mode);
         for (a, b) in self.stems.iter().zip(&o.stems) {
             cp_f32(a, b);
         }

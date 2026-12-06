@@ -2,6 +2,7 @@
 //! "null" output that drives the engine from a timer thread when no device
 //! is available (or when the app runs headless for screenshots).
 
+use crate::timecode_abs::AbsDecoder;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -538,7 +539,7 @@ pub fn start_timecode(
         buffer_size: cpal::BufferSize::Default,
     };
     // Decoders are created here; the callback only uses them.
-    let decoders: Vec<(usize, usize, TimecodeDecoder)> = cfg
+    let decoders: Vec<(usize, usize, TimecodeDecoder, AbsDecoder)> = cfg
         .channels
         .iter()
         .enumerate()
@@ -548,6 +549,7 @@ pub fn start_timecode(
                     d,
                     c as usize,
                     TimecodeDecoder::new(rate, cfg.kind, cfg.invert[d], cfg.rpm45),
+                    AbsDecoder::new(rate, cfg.kind, cfg.invert[d]),
                 )
             })
         })
@@ -572,7 +574,7 @@ pub fn start_timecode(
 fn build_input<T>(
     device: &cpal::Device,
     cfg: &cpal::StreamConfig,
-    mut decoders: Vec<(usize, usize, crate::timecode::TimecodeDecoder)>,
+    mut decoders: Vec<(usize, usize, crate::timecode::TimecodeDecoder, AbsDecoder)>,
     shared: Arc<Shared>,
 ) -> Result<cpal::Stream, String>
 where
@@ -581,6 +583,7 @@ where
 {
     let ch = cfg.channels as usize;
     let mut promoted = false;
+    let mut scope_n = 0u32;
     let rate = cfg.sample_rate.0;
     let data_cb = move |data: &[T], _: &cpal::InputCallbackInfo| {
         if !promoted {
@@ -590,16 +593,33 @@ where
         }
         // Real-time: no allocation, no locks – decode and publish atomics.
         for frame in data.chunks_exact(ch.max(1)) {
-            for (_, c, dec) in decoders.iter_mut() {
+            scope_n = scope_n.wrapping_add(1);
+            for (d, c, dec, abs) in decoders.iter_mut() {
                 let l = <f32 as FromSample<T>>::from_sample_(frame[*c]);
                 let r = <f32 as FromSample<T>>::from_sample_(frame[*c + 1]);
                 dec.push(l, r);
+                abs.push(l, r);
+                if scope_n % 24 == 0 {
+                    let p = &shared.decks[*d];
+                    let i = p.tc_scope_idx.get() as usize % 64;
+                    p.tc_scope[i * 2].set(l);
+                    p.tc_scope[i * 2 + 1].set(r);
+                    p.tc_scope_idx.set((i as u32 + 1) % 64);
+                }
             }
         }
-        for (d, _, dec) in decoders.iter() {
+        for (d, _, dec, abs) in decoders.iter() {
             let p = &shared.decks[*d];
             p.vinyl_speed.set(dec.speed());
             p.vinyl_signal.set(dec.quality());
+            let rd = abs.reading();
+            p.tc_pos.set(rd.seconds.unwrap_or(-1.0));
+            p.tc_abs_quality.set(rd.quality);
+            let f = abs.format();
+            p.tc_remaining.set(match rd.cycles {
+                Some(c) => (f.safe as f64 - c as f64) as f32 / f.resolution as f32,
+                None => -1.0,
+            });
         }
     };
     let err_cb = |e: cpal::StreamError| tracing::error!("Timecode-Eingang: {e}");

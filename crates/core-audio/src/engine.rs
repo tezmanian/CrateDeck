@@ -10,6 +10,9 @@
 //! * never frees memory: replaced track buffers are sent back to the GUI
 //!   thread through a second ring buffer and dropped there.
 
+/// How far (seconds) the deck may be from the record position before it jumps.
+const ABS_TOLERANCE_S: f64 = 0.04;
+
 use std::sync::Arc;
 
 use rtrb::{Consumer, Producer};
@@ -190,7 +193,7 @@ impl EngineCore {
             })?;
         let deck = &self.decks[m];
         let p = &sh.decks[m];
-        let rate = if p.vinyl.get() {
+        let rate = if p.vinyl_on() {
             deck.tempo
         } else {
             deck.tempo + p.bend.get() as f64
@@ -308,7 +311,7 @@ impl EngineCore {
         if variable && n > 0 && self.decks[l].playing {
             let pl = &self.shared.decks[l];
             let lead = &self.decks[l];
-            let rate = if pl.vinyl.get() {
+            let rate = if pl.vinyl_on() {
                 lead.tempo
             } else {
                 lead.tempo + pl.bend.get() as f64
@@ -703,6 +706,35 @@ impl EngineCore {
         }
     }
 
+    /// Absolute timecode mode: put the deck where the record says it is.
+    ///
+    /// Only a confirmed position is followed, and only when the deck is more
+    /// than [`ABS_TOLERANCE_S`] away (the relative speed carries it in between,
+    /// so there are no clicks). Without a confirmed position – or in relative
+    /// mode – nothing happens, so switching modes never makes the deck jump.
+    /// At the lead-out of the record the deck changes to relative mode.
+    fn follow_absolute(&mut self, sh: &Shared, d: usize) {
+        let p = &sh.decks[d];
+        if p.tc_mode.get() != 0 {
+            return;
+        }
+        let pos_s = p.tc_pos.get();
+        if pos_s < 0.0 {
+            return;
+        }
+        let rem = p.tc_remaining.get();
+        // (the remaining time is valid whenever the position is)
+        if rem < 0.5 {
+            p.tc_mode.set(1);
+            p.tc_auto_switched.set(true);
+            return;
+        }
+        let target = pos_s * self.sr as f64;
+        if (self.decks[d].pos - target).abs() > ABS_TOLERANCE_S * self.sr as f64 {
+            self.decks[d].jump(target);
+        }
+    }
+
     pub(crate) fn render_block(&mut self, n: usize) {
         let sh = Arc::clone(&self.shared);
         let mixer = &sh.mixer;
@@ -718,20 +750,21 @@ impl EngineCore {
             let following = self.decks[d].sync
                 && self.leader.is_some_and(|l| l != d)
                 && self.decks[d].bpm > 0.0;
-            if p.vinyl.get() {
+            if p.vinyl_on() {
                 // Timecode vinyl: speed and direction come from the turntable;
                 // the deck "plays" whenever the record moves.
                 let s = p.vinyl_speed.get() as f64;
                 self.decks[d].tempo = s;
                 if self.decks[d].track.is_some() {
                     self.decks[d].playing = s.abs() > 0.002;
+                    self.follow_absolute(&sh, d);
                 }
             } else if !following {
                 self.decks[d].tempo = 1.0 + p.pitch.get() as f64 * p.pitch_range.get() as f64;
             }
         }
         for d in 0..NUM_DECKS {
-            if self.decks[d].sync && self.leader.is_some_and(|l| l != d) && !sh.decks[d].vinyl.get()
+            if self.decks[d].sync && self.leader.is_some_and(|l| l != d) && !sh.decks[d].vinyl_on()
             {
                 self.follow_block(d, false, n);
                 let range = sh.decks[d].pitch_range.get().max(0.001) as f64;
@@ -949,7 +982,7 @@ impl EngineCore {
     fn render_deck(&mut self, sh: &Shared, d: usize, from: usize, to: usize) {
         let p = &sh.decks[d];
         // Vinyl control: the turntable alone sets the speed (no bend).
-        let rate = if p.vinyl.get() {
+        let rate = if p.vinyl_on() {
             self.decks[d].tempo
         } else {
             self.decks[d].tempo + p.bend.get() as f64
@@ -2792,6 +2825,52 @@ mod vinyl_tests {
         p.vinyl_speed.set(0.0);
         e.process(&mut out, 2);
         assert!(!shared.deck_status[0].playing.get());
+    }
+
+    #[test]
+    fn absolute_mode_follows_record_position_and_switches_without_jump() {
+        let shared = Arc::new(Shared::new());
+        let (mut tx, rx) = rtrb::RingBuffer::new(64);
+        let (gtx, _grx) = rtrb::RingBuffer::new(8);
+        let mut e = EngineCore::new(shared.clone(), 48_000, rx, gtx, None);
+        let s: Vec<f32> = (0..48_000 * 40 * 2)
+            .map(|i| ((i / 2) as f32 * 0.02).sin())
+            .collect();
+        tx.push(Command::Load {
+            deck: 0,
+            track: Arc::new(TrackBuffer::new(1, s, 48_000)),
+            grid: Arc::new(analysis::grid::BeatGrid::constant(120.0, 0.0)),
+            cue_point: 0.0,
+            hot_cues: [None; HOT_CUES],
+            start_at: 10.0,
+            play: false,
+        })
+        .unwrap();
+        let p = &shared.decks[0];
+        p.vinyl.set(true);
+        p.vinyl_speed.set(1.0);
+        let mut out = vec![0.0f32; 2 * 4800];
+        // Absolute: the needle was dropped at 25 s of the record.
+        p.tc_mode.set(0);
+        p.tc_pos.set(25.0);
+        p.tc_remaining.set(600.0);
+        e.process(&mut out, 2);
+        let a = shared.deck_status[0].position.get();
+        assert!(a > 24.99 && a < 25.12, "{a}");
+        // Relative: a different record position must not move the deck.
+        p.tc_mode.set(1);
+        p.tc_pos.set(3.0);
+        e.process(&mut out, 2);
+        let b = shared.deck_status[0].position.get();
+        assert!((b - a - 0.1).abs() < 0.02, "{a} {b}");
+        // Absolute, but the record is at its end: back to relative by itself.
+        p.tc_mode.set(0);
+        p.tc_remaining.set(0.2);
+        e.process(&mut out, 2);
+        let c = shared.deck_status[0].position.get();
+        assert!((c - b - 0.1).abs() < 0.02, "{b} {c}");
+        assert_eq!(p.tc_mode.get(), 1);
+        assert!(p.tc_auto_switched.get());
     }
 }
 

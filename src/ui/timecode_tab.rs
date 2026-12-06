@@ -188,11 +188,12 @@ pub fn timecode_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             ui.label(RichText::new(tr("Aus")).color(theme::TEXT_DIM));
         }
     }
+    absolute_panel(app, ui);
     ui.label(
         RichText::new(tr(
             "Tipp: Die Signalanzeige sollte bei laufender Platte grün sein. Läuft das Deck \
-             rückwärts, „Richtung umkehren“ aktivieren. Absoluter Modus (Nadelposition = \
-             Trackposition) wird noch nicht unterstützt.",
+             rückwärts, „Richtung umkehren“ aktivieren. Im absoluten Modus entspricht die \
+             Nadelposition der Trackposition, im relativen folgt das Deck nur der Bewegung.",
         ))
         .color(theme::TEXT_DIM),
     );
@@ -223,4 +224,99 @@ pub fn signal_meter(app: &CrateDeckApp, ui: &mut egui::Ui, d: usize) {
     .on_hover_text(tr(
         "Tempo der Platte relativ zu 0 % (stehende Platte = −100 %)",
     ));
+}
+
+/// Timecode modes of a deck (values of `DeckParams::tc_mode`).
+const MODES: [(u32, &str); 3] = [(0, "Absolut"), (1, "Relativ"), (2, "Intern")];
+
+/// Per deck: mode, record position, quality, record end, X/Y scope.
+fn absolute_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+    ui.add_space(8.0);
+    ui.label(RichText::new(tr("Modus je Deck")).strong());
+    let sh = app.engine.shared.clone();
+    for d in 0..core_audio::NUM_DECKS {
+        if app.cfg.timecode.channels[d].is_none() {
+            continue;
+        }
+        let p = &sh.decks[d];
+        ui.horizontal(|ui| {
+            ui.label(format!("Deck {}", crate::shortcuts::deck_letter(d)));
+            let cur = p.tc_mode.get();
+            let name = MODES.iter().find(|m| m.0 == cur).map_or("?", |m| m.1);
+            egui::ComboBox::from_id_salt(("tc_mode", d))
+                .width(100.0)
+                .selected_text(tr(name))
+                .show_ui(ui, |ui| {
+                    for (v, n) in MODES {
+                        if ui.selectable_label(cur == v, tr(n)).clicked() {
+                            // Switching never moves the deck: absolute mode
+                            // only follows the record once a position is read.
+                            p.tc_mode.set(v);
+                            p.tc_auto_switched.set(false);
+                        }
+                    }
+                })
+                .response
+                .on_hover_text(tr(
+                    "Absolut: Nadelposition = Trackposition. Relativ: das Deck folgt nur der \
+                     Bewegung. Intern: Platte ignorieren, Deck läuft normal.",
+                ));
+            let pos = p.tc_pos.get();
+            let q = p.tc_abs_quality.get();
+            if pos >= 0.0 {
+                let s = pos as u32;
+                ui.label(
+                    RichText::new(format!(
+                        "{}:{:02}.{}",
+                        s / 60,
+                        s % 60,
+                        (pos.fract() * 10.0) as u32
+                    ))
+                    .monospace(),
+                );
+            } else {
+                ui.label(RichText::new(tr("keine Position")).color(theme::TEXT_DIM));
+            }
+            let (r, _) = ui.allocate_exact_size(egui::vec2(60.0, 10.0), egui::Sense::hover());
+            ui.painter().rect_filled(r, 2.0, theme::METER_BG);
+            let fill = egui::Rect::from_min_size(r.min, egui::vec2(r.width() * q, r.height()));
+            ui.painter()
+                .rect_filled(fill, 2.0, if q > 0.6 { theme::PLAY } else { theme::CUE });
+            let rem = p.tc_remaining.get();
+            if pos >= 0.0 && rem < 30.0 {
+                ui.label(
+                    RichText::new(tf!(
+                        "Plattenende in {} s",
+                        "Record end in {} s",
+                        rem.max(0.0) as u32
+                    ))
+                    .color(theme::RED)
+                    .strong(),
+                );
+            }
+            if p.tc_auto_switched.get() {
+                ui.label(
+                    RichText::new(tr("am Plattenende auf Relativ umgeschaltet")).color(theme::CUE),
+                );
+            }
+            scope(ui, p);
+        });
+    }
+}
+
+/// X/Y scope of the carrier: a circle means a healthy stereo signal.
+fn scope(ui: &mut egui::Ui, p: &core_audio::params::DeckParams) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
+    ui.painter().rect_filled(r, 3.0, theme::METER_BG);
+    let c = r.center();
+    let k = r.width() * 0.45;
+    for i in 0..64 {
+        let x = p.tc_scope[i * 2].get().clamp(-1.0, 1.0);
+        let y = p.tc_scope[i * 2 + 1].get().clamp(-1.0, 1.0);
+        ui.painter().circle_filled(
+            egui::pos2(c.x + x * k * 2.0, c.y - y * k * 2.0),
+            1.0,
+            theme::PLAY,
+        );
+    }
 }
