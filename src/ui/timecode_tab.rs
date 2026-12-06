@@ -14,8 +14,9 @@ pub fn timecode_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         RichText::new(tr(
             "Timecode-Vinyl (DVS): Plattenspieler mit Timecode-Platten steuern die Decks. \
              Die Plattenspieler werden an die Eingänge eines Audio-Interfaces angeschlossen \
-             (Phono/Line-Umschalter beachten). CrateDeck arbeitet im relativen Modus: Tempo, \
-             Richtung und Scratches folgen der Platte, Nadel anheben stoppt das Deck. \
+             (Phono/Line-Umschalter beachten). Im relativen Modus (Standard) folgen Tempo, \
+             Richtung und Scratches der Platte, im absoluten Modus auch die Nadelposition; \
+             Nadel anheben stoppt das Deck. \
              Den Modus pro Deck mit der Taste VINYL einschalten.",
         ))
         .color(theme::TEXT_DIM),
