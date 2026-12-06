@@ -413,6 +413,14 @@ fn live_input_microphone_and_absolute_timecode_never_allocate() {
     let (mut tx, rx) = rtrb::RingBuffer::<Command>::new(256);
     let (gtx, mut grx) = rtrb::RingBuffer::new(64);
     let mut core = EngineCore::new(shared.clone(), SR, rx, gtx, None);
+    // The sandbox, switched on and off while the live deck and the
+    // microphone run.
+    let (_, none) = rtrb::RingBuffer::new(1);
+    let (sgtx, mut sgrx) = rtrb::RingBuffer::new(256);
+    core.attach_sandbox(
+        EngineCore::new(shared.clone(), SR, none, sgtx, None),
+        Arc::new(Shared::with_epoch(shared.epoch)),
+    );
     // Setup outside the callbacks (GUI side): a live deck A, a track on B.
     shared.live.rate.set(SR);
     shared.decks[0].live.set(true);
@@ -477,6 +485,9 @@ fn live_input_microphone_and_absolute_timecode_never_allocate() {
             1000 => shared.decks[1].tc_mode.set(1),
             1100 => shared.live.rate.set(0),
             1200 => shared.live.rate.set(SR),
+            400 => tx.push(Command::Sandbox(true)).unwrap(),
+            1000 => tx.push(Command::Sandbox(false)).unwrap(),
+            1300 => tx.push(Command::Sandbox(true)).unwrap(),
             _ => {}
         }
         shared.decks[1].tc_pos.set(5.0 + b as f64 * 0.005);
@@ -485,6 +496,7 @@ fn live_input_microphone_and_absolute_timecode_never_allocate() {
         core.process(&mut out, 2);
         ARMED.with(|a| a.set(false));
         while grx.pop().is_ok() {}
+        while sgrx.pop().is_ok() {}
     }
     assert_eq!(
         EVENTS.load(Ordering::Relaxed),

@@ -106,6 +106,11 @@ pub struct EngineCore {
     cue_vol: Smoother,
     /// Live inputs: one reader per deck and one for the microphone.
     live_reader: Vec<crate::live::LiveReader>,
+    /// The live input of this block per deck (real core: pulled from the
+    /// bus; sandbox core: a copy of the real core's).
+    live_blocks: Vec<Vec<[f32; 2]>>,
+    /// Deck position (seconds of input, in output frames) of the live decks.
+    live_pos: [f64; NUM_DECKS],
     mic_strip: crate::live::MicStrip,
     talk: crate::live::Talkover,
     /// Microphone after its strip (mono duplicated to stereo).
@@ -161,6 +166,8 @@ impl EngineCore {
             cue_mix: Smoother::new(0.0, 10.0, srf),
             cue_vol: Smoother::new(0.8, 10.0, srf),
             live_reader: vec![crate::live::LiveReader::default(); NUM_DECKS + 1],
+            live_blocks: vec![vec![[0.0; 2]; MAX_BLOCK]; NUM_DECKS],
+            live_pos: [0.0; NUM_DECKS],
             mic_strip: Default::default(),
             talk: Default::default(),
             mic_buf: vec![[0.0; 2]; MAX_BLOCK],
@@ -758,6 +765,9 @@ impl EngineCore {
 
     pub(crate) fn render_block(&mut self, n: usize) {
         let sh = Arc::clone(&self.shared);
+        if !self.headphones_only {
+            self.fill_live_blocks(n);
+        }
         let mixer = &sh.mixer;
         // Local tempo of every deck at its position (variable grids).
         for deck in self.decks.iter_mut() {
@@ -928,18 +938,20 @@ impl EngineCore {
         // the master (and with it the recording and the broadcast).
         let mut phones_sub = false;
         if !self.headphones_only {
-            let mp = &sh.mic;
-            let rate = sh.live.rate.get();
+            // Inputs live in the home block (not in the frozen copy).
+            let home = Arc::clone(&self.home);
+            let mp = &home.mic;
+            let rate = home.live.rate.get();
             if mp.on.get() && rate != 0 {
                 let ratio = rate as f64 / self.sr as f64;
                 let blk = n as f64 * ratio;
-                let target = if sh.live.direct.get() {
+                let target = if home.live.direct.get() {
                     blk * 0.5 + 16.0
                 } else {
                     blk * 2.0 + 64.0
                 };
                 self.live_reader[NUM_DECKS].pull(
-                    &sh.live_bus[NUM_DECKS],
+                    &home.live_bus[NUM_DECKS],
                     ratio,
                     target,
                     &mut self.mic_buf[..n],
@@ -1062,44 +1074,72 @@ impl EngineCore {
     }
 
     /// Render frames `from..to` of deck `d` into its buffer.
+    /// Pull the live inputs once per block into the block buffers. The input
+    /// bus is read by the real core only (also during the sandbox, from the
+    /// live block `home`, which the frozen copy does not have); the sandbox
+    /// core gets a copy of the blocks, so the master keeps hearing the input
+    /// whatever the DJ does in the sandbox.
+    fn fill_live_blocks(&mut self, n: usize) {
+        let home = Arc::clone(&self.home);
+        let in_rate = home.live.rate.get();
+        for d in 0..NUM_DECKS {
+            let own = self.shared.decks[d].live.get();
+            // A deck is live for the master (frozen copy) or only in the
+            // sandbox (live block): either way its block is needed.
+            if !own && !home.decks[d].live.get() {
+                self.live_reader[d].reset();
+                continue;
+            }
+            if in_rate == 0 {
+                self.live_blocks[d][..n].iter_mut().for_each(|f| *f = [0.0; 2]);
+                self.live_reader[d].reset();
+                continue;
+            }
+            let ratio = in_rate as f64 / self.sr as f64;
+            // Latency: two blocks of safety, or the least that works.
+            let blk = n as f64 * ratio;
+            let target = if home.live.direct.get() {
+                blk * 0.5 + 16.0
+            } else {
+                blk * 2.0 + 64.0
+            };
+            let dist =
+                self.live_reader[d].pull(&home.live_bus[d], ratio, target, &mut self.live_blocks[d][..n]);
+            home.live
+                .latency_ms
+                .set(((dist + blk) / in_rate as f64 * 1000.0) as f32);
+            self.live_pos[d] = self.live_reader[d].pos / ratio;
+            if own {
+                self.decks[d].pos = self.live_pos[d];
+            }
+        }
+    }
+
     /// A deck playing a live input: the frames come from the input bus and
     /// go through the same channel strip (trim, EQ, filter, channel effect)
     /// as a track. The deck "position" is the input position in seconds, so
     /// the grid the beat tracker sends lines up with what is heard.
     fn render_live(&mut self, sh: &Shared, d: usize, from: usize, to: usize) {
         let p = &sh.decks[d];
-        let in_rate = sh.live.rate.get();
+        // The block was pulled from the input once per block (the real core)
+        // or handed over by the real core (the sandbox): see
+        // `fill_live_blocks`.
         let buf = &mut self.deck_buf[d][from..to];
-        if in_rate == 0 {
-            // No input device: silence.
-            buf.iter_mut().for_each(|f| *f = [0.0; 2]);
-            self.live_reader[d].reset();
-        } else {
-            let ratio = in_rate as f64 / self.sr as f64;
-            // Latency: two blocks of safety, or the least that works.
-            let blk = (to - from) as f64 * ratio;
-            let target = if sh.live.direct.get() {
-                blk * 0.5 + 16.0
-            } else {
-                blk * 2.0 + 64.0
-            };
-            let dist = self.live_reader[d].pull(&sh.live_bus[d], ratio, target, buf);
-            sh.live
-                .latency_ms
-                .set(((dist + blk) / in_rate as f64 * 1000.0) as f32);
-            // Trim and level / clip meter.
-            let g = crate::live::db_to_gain(p.live_gain_db.get());
-            let mut peak = 0.0f32;
-            for f in buf.iter_mut() {
-                f[0] *= g;
-                f[1] *= g;
-                peak = peak.max(f[0].abs()).max(f[1].abs());
-            }
-            p.live_level.set(peak.max(p.live_level.get() * 0.9));
-            if peak >= 0.995 {
-                p.live_clip.set(true);
-            }
-            self.decks[d].pos = self.live_reader[d].pos / ratio;
+        buf.copy_from_slice(&self.live_blocks[d][from..to]);
+        // Trim and level / clip meter.
+        let g = crate::live::db_to_gain(p.live_gain_db.get());
+        let mut peak = 0.0f32;
+        for f in buf.iter_mut() {
+            f[0] *= g;
+            f[1] *= g;
+            peak = peak.max(f[0].abs()).max(f[1].abs());
+        }
+        p.live_level.set(peak.max(p.live_level.get() * 0.9));
+        if peak >= 0.995 {
+            p.live_clip.set(true);
+        }
+        if self.headphones_only {
+            self.decks[d].pos = self.live_pos[d];
         }
         let deck = &mut self.decks[d];
         deck.tempo = 1.0;
@@ -1462,6 +1502,10 @@ impl EngineCore {
             return;
         };
         if sb.active || sb.fade > 0.0 {
+            for d in 0..NUM_DECKS {
+                sb.core.live_blocks[d][..n].copy_from_slice(&self.live_blocks[d][..n]);
+            }
+            sb.core.live_pos = self.live_pos;
             sb.core.render_block(n);
             let m = sb.core.shared.mixer.cue_mix.get();
             let v = sb.core.shared.mixer.cue_volume.get();
@@ -3343,6 +3387,97 @@ mod live_tests {
         assert!((rms(&after) / base - 1.0).abs() < 0.1);
     }
 
+
+    /// An engine with a sandbox (headphones on channels 3/4).
+    fn sandbox_engine() -> (EngineCore, Producer<Command>, Arc<Shared>) {
+        let (e, tx, sh) = engine();
+        let mut e = e;
+        let (_, none) = rtrb::RingBuffer::new(1);
+        let (gtx, grx) = rtrb::RingBuffer::new(256);
+        std::mem::forget(grx);
+        let core = EngineCore::new(sh.clone(), 48_000, none, gtx, None);
+        e.attach_sandbox(core, Arc::new(Shared::with_epoch(sh.epoch)));
+        sh.mixer.cue_channel.set(2);
+        (e, tx, sh)
+    }
+
+    /// One block of input, one block of output with 4 channels:
+    /// (master, headphones).
+    fn step4(
+        e: &mut EngineCore,
+        sh: &Shared,
+        n: &mut usize,
+        deck: f32,
+        mic: f32,
+    ) -> (Vec<f32>, Vec<f32>) {
+        for _ in 0..BLOCK {
+            let t = *n as f32 / 48_000.0;
+            let s = (t * 440.0 * std::f32::consts::TAU).sin();
+            sh.live_bus[0].push(deck * s, deck * s);
+            let m = (t * 1000.0 * std::f32::consts::TAU).sin();
+            sh.live_bus[NUM_DECKS].push(mic * m, mic * m);
+            *n += 1;
+        }
+        let mut out = vec![0.0f32; 4 * BLOCK];
+        e.process(&mut out, 4);
+        let mut m = Vec::new();
+        let mut c = Vec::new();
+        for f in out.chunks(4) {
+            m.extend_from_slice(&f[0..2]);
+            c.extend_from_slice(&f[2..4]);
+        }
+        (m, c)
+    }
+
+    /// The live deck and the microphone with talkover, with and without
+    /// the sandbox switched on in the middle: the master must be the same
+    /// to the bit, and the headphones hear the live deck in the sandbox.
+    #[test]
+    fn live_deck_and_microphone_stay_on_the_master_during_the_sandbox() {
+        let run = |sandbox: bool| {
+            let (mut e, mut tx, sh) = sandbox_engine();
+            sh.live.rate.set(48_000);
+            sh.decks[0].fader.set(1.0);
+            load_live(&mut tx, &sh, 0, 120.0);
+            sh.mic.on.set(true);
+            sh.mic.talk_on.set(true);
+            let mut n = 0;
+            let mut master = Vec::new();
+            let mut phones = Vec::new();
+            for b in 0..200 {
+                if sandbox && b == 40 {
+                    tx.push(Command::Sandbox(true)).unwrap();
+                }
+                if sandbox && b == 45 {
+                    // The DJ messes with the sandbox copy.
+                    sh.decks[0].fader.set(0.0);
+                    sh.decks[0].eq[1].set(0.0);
+                    sh.mixer.master_volume.set(0.1);
+                    sh.decks[0].live_gain_db.set(-20.0);
+                }
+                // Speaking from block 90 on (inside the sandbox).
+                let mic = if b >= 90 { 0.3 } else { 0.0 };
+                let (m, c) = step4(&mut e, &sh, &mut n, 0.5, mic);
+                master.extend(m);
+                phones.extend(c);
+            }
+            (master, phones, sh.mic.ducking_db.get())
+        };
+        let (reference, _, ref_duck) = run(false);
+        let (with_sandbox, phones, duck) = run(true);
+        let first = reference
+            .iter()
+            .zip(&with_sandbox)
+            .position(|(a, b)| a.to_bits() != b.to_bits());
+        assert_eq!(first, None, "the master differs at sample {first:?}");
+        assert!(rms(&with_sandbox[with_sandbox.len() - 2 * BLOCK * 20..]) > 0.02, "audible");
+        // Talkover works on the master while the sandbox is on.
+        assert!(duck > 10.0 && ref_duck > 10.0, "{duck} {ref_duck}");
+        // The headphones hear the live deck (then the sandbox copy, which
+        // the DJ has turned down – before that it is audible).
+        let early = &phones[2 * BLOCK * 41..2 * BLOCK * 44];
+        assert!(rms(early) > 0.01, "the headphones hear the live deck: {}", rms(early));
+    }
     #[test]
     fn microphone_off_adds_nothing() {
         let (mut e, _tx, sh) = engine();

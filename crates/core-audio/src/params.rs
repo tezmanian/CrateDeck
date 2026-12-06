@@ -748,6 +748,8 @@ impl DeckParams {
         cp_flag(&self.vinyl, &o.vinyl);
         cp_f32(&self.vinyl_speed, &o.vinyl_speed);
         cp_f32(&self.vinyl_signal, &o.vinyl_signal);
+        cp_flag(&self.live, &o.live);
+        cp_f32(&self.live_gain_db, &o.live_gain_db);
         cp_u32(&self.tc_mode, &o.tc_mode);
         for (a, b) in self.stems.iter().zip(&o.stems) {
             cp_f32(a, b);
