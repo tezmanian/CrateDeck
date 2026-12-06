@@ -30,15 +30,18 @@ pub enum TimecodeType {
     Carrier1000,
     /// 2 kHz carrier (Traktor-style control vinyl).
     Carrier2000,
+    /// 2 kHz carrier, Traktor Scratch MK2 position code.
+    Carrier2000Mk2,
     /// 1.3 kHz carrier (MixVibes-style control vinyl).
     Carrier1300,
 }
 
 impl TimecodeType {
     /// All types for selection lists.
-    pub const ALL: [TimecodeType; 3] = [
+    pub const ALL: [TimecodeType; 4] = [
         TimecodeType::Carrier1000,
         TimecodeType::Carrier2000,
+        TimecodeType::Carrier2000Mk2,
         TimecodeType::Carrier1300,
     ];
 
@@ -46,7 +49,7 @@ impl TimecodeType {
     pub fn carrier_hz(self) -> f32 {
         match self {
             TimecodeType::Carrier1000 => 1000.0,
-            TimecodeType::Carrier2000 => 2000.0,
+            TimecodeType::Carrier2000 | TimecodeType::Carrier2000Mk2 => 2000.0,
             TimecodeType::Carrier1300 => 1300.0,
         }
     }
@@ -55,7 +58,8 @@ impl TimecodeType {
     pub fn label(self) -> &'static str {
         match self {
             TimecodeType::Carrier1000 => "1 kHz (Serato-kompatibel)",
-            TimecodeType::Carrier2000 => "2 kHz (Traktor-kompatibel)",
+            TimecodeType::Carrier2000 => "2 kHz (Traktor-kompatibel, MK1)",
+            TimecodeType::Carrier2000Mk2 => "2 kHz (Traktor-kompatibel, MK2)",
             TimecodeType::Carrier1300 => "1,3 kHz (MixVibes-kompatibel)",
         }
     }

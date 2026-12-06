@@ -38,6 +38,7 @@ pub mod sampler;
 pub mod sandbox;
 pub mod tap;
 pub mod timecode;
+pub mod timecode_abs;
 pub mod track;
 
 use std::sync::{Arc, Mutex};
