@@ -29,6 +29,9 @@ pub struct MixLink {
     pub in_time: f64,
     /// Automix transition plan sent with it (if "like Automix").
     pub plan_id: Option<u32>,
+    /// Made outside the sandbox: it runs on the real master and goes on
+    /// while the sandbox is on. A link made in the sandbox only exists there.
+    pub master: bool,
     /// The engine reported the start as armed at least once.
     armed_seen: bool,
     /// GUI frames since the link was made (the engine needs a callback).
@@ -87,6 +90,12 @@ impl CrateDeckApp {
     pub fn link_mix_points(&mut self, from: usize, to: Option<usize>) -> Result<String, String> {
         if self.automix.state != crate::automix::RunState::Off {
             return Err(tr("Mix Point Link geht nicht, solange Automix läuft").into());
+        }
+        if self.sandbox_on() && self.mix_link.is_some_and(|l| l.master) {
+            return Err(tr(
+                "Ein Link auf dem echten Master läuft noch – erst aufheben, dann in der Sandbox neu setzen",
+            )
+            .into());
         }
         let sh = self.engine.shared.clone();
         let Some(out_info) = self.decks[from].loaded.clone() else {
@@ -183,6 +192,7 @@ impl CrateDeckApp {
             out_beat: plan.out_beat,
             in_time: plan.in_time,
             plan_id,
+            master: !self.sandbox_on(),
             armed_seen: false,
             age: 0,
         });
@@ -209,14 +219,35 @@ impl CrateDeckApp {
 
     fn unlink_quietly(&mut self) {
         if let Some(l) = self.mix_link.take() {
-            if !self.engine.shared.deck_status[l.to].playing.get() {
-                self.engine.send(Command::Disarm(l.to));
-                if l.plan_id
-                    .is_some_and(|id| id == self.engine.shared.automix.plan_id.get())
-                {
-                    self.engine.send(Command::AutoCancel);
+            // A sandbox link has nothing left to cancel once the sandbox is gone.
+            if !l.master && !self.sandbox_on() {
+                return;
+            }
+            let sh = self.link_sh(&l);
+            if !sh.deck_status[l.to].playing.get() {
+                self.link_send(&l, Command::Disarm(l.to));
+                if l.plan_id.is_some_and(|id| id == sh.automix.plan_id.get()) {
+                    self.link_send(&l, Command::AutoCancel);
                 }
             }
+        }
+    }
+
+    /// The parameter/status block a link runs on.
+    fn link_sh(&self, l: &MixLink) -> std::sync::Arc<core_audio::Shared> {
+        if l.master {
+            self.master_sh()
+        } else {
+            self.engine.shared.clone()
+        }
+    }
+
+    /// Send a command to where the link runs.
+    fn link_send(&self, l: &MixLink, cmd: Command) {
+        if l.master {
+            self.send_master(cmd);
+        } else {
+            self.engine.send(cmd);
         }
     }
 
@@ -238,6 +269,12 @@ impl CrateDeckApp {
     /// Beats until the linked deck starts (for the countdown).
     pub fn link_beats_left(&self) -> Option<f64> {
         let l = self.mix_link?;
+        if l.master && self.sandbox_on() {
+            // The screen shows the sandbox: count on the real master deck.
+            let info = self.master_loaded(l.from)?;
+            let pos = self.master_sh().deck_status[l.from].position.get();
+            return Some((l.out_beat - engine_beat(&info.grid, pos)).max(0.0));
+        }
         let info = self.decks[l.from].loaded.as_ref()?;
         let now = engine_beat(&info.grid, self.decks[l.from].disp_pos);
         Some((l.out_beat - now).max(0.0))
@@ -247,7 +284,12 @@ impl CrateDeckApp {
     /// cancelled (play/cue/load on the deck, the playing deck stopped).
     pub fn mix_link_tick(&mut self) {
         let Some(mut l) = self.mix_link else { return };
-        let st = &self.engine.shared.deck_status;
+        if !l.master && !self.sandbox_on() {
+            self.mix_link = None;
+            return;
+        }
+        let sh = self.link_sh(&l);
+        let st = &sh.deck_status;
         l.age = l.age.saturating_add(1);
         let armed = st[l.to].armed.get();
         if armed {

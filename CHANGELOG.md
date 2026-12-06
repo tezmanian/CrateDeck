@@ -25,6 +25,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **Sandbox:** try anything in the headphones while the audience hears the mix
   unchanged; button, `Ctrl+B`, MIDI target `sandbox`, banner and frame, a
   MASTER shadow line, cue and grid changes kept or discarded on leaving.
+  Automix, Mix Point Link and the broadcast titles keep working on the real
+  master while the sandbox is on, however long it lasts.
 - **Master tap:** one copy of the master for recording and broadcast (and
   later AirPlay), each with its own queue; recording works as before.
 - **Controllers plug and play:** ports are watched in the background; a

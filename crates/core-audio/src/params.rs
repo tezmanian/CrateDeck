@@ -158,6 +158,18 @@ pub struct AutomixStatus {
     pub incoming: AtomicU32Cell,
 }
 
+impl AutomixStatus {
+    /// Copy the status of `o` (the sandbox hands the master's transition
+    /// status back and forth with its frozen block).
+    pub fn copy_from(&self, o: &AutomixStatus) {
+        self.plan_id.set(o.plan_id.get());
+        self.phase.set(o.phase.get());
+        self.progress.set(o.progress.get());
+        self.outgoing.set(o.outgoing.get());
+        self.incoming.set(o.incoming.get());
+    }
+}
+
 /// Master section parameters.
 #[derive(Debug)]
 pub struct MixerParams {

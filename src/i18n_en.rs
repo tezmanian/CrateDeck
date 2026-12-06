@@ -844,4 +844,5 @@ pub const EN: &[(&str, &str)] = &[
     ("nur AirPlay (Soundkarte: nur Kopfhörer)", "AirPlay only (sound card: headphones only)"),
     ("verbunden", "connected"),
     ("zusätzlich zur Soundkarte", "in addition to the sound card"),
+    ("Ein Link auf dem echten Master läuft noch – erst aufheben, dann in der Sandbox neu setzen", "A link on the real master is still running – cancel it first, then set a new one in the sandbox"),
 ];

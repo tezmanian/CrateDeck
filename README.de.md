@@ -308,8 +308,8 @@ Format), Playlist-Ordner mit einer Smart Playlist und die Vorschläge.*
   und echten Master, die Linie MASTER zeigt, wo das Publikum ist. Beim
   Verlassen ist alles wie vorher; Cue- und Grid-Änderungen kannst du behalten
   oder verwerfen. Braucht einen Kopfhörer-Ausgang; kostet während der Sandbox
-  etwa die doppelte Rechenleistung. Automix beginnt solange keinen neuen
-  Übergang.
+  etwa die doppelte Rechenleistung. Automix läuft solange auf dem echten
+  Master weiter (Laden, Übergänge, Titel).
 
 ### Controller
 

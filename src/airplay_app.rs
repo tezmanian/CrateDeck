@@ -282,7 +282,7 @@ impl CrateDeckApp {
 
     /// Track information on the speakers when a track starts being heard.
     fn airplay_title(&mut self) {
-        if self.airplay.output.is_none() || self.sandbox_on() {
+        if self.airplay.output.is_none() {
             return;
         }
         let secs = self
@@ -301,10 +301,8 @@ impl CrateDeckApp {
         let Some(track) = self.airplay.lead.current() else {
             return;
         };
-        let t = self
-            .decks
-            .iter()
-            .filter_map(|d| d.loaded.as_ref())
+        let t = (0..core_audio::NUM_DECKS)
+            .filter_map(|d| self.master_loaded(d))
             .find(|l| l.id == track)
             .map(|l| (l.title.clone(), l.artist.clone()));
         if let (Some((title, artist)), Some(o)) = (t, &self.airplay.output) {

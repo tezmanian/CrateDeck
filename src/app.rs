@@ -303,6 +303,9 @@ pub struct CrateDeckApp {
     pub import_progress: Option<(usize, usize)>,
     /// Smoothed master meter.
     pub master_meter: [f32; 2],
+    /// Level of each deck as the real master has it (the screen's meters
+    /// show the sandbox while it is on); used for "which track is heard".
+    pub master_deck_meter: [[f32; 2]; NUM_DECKS],
     /// Smoothed sampler channel meter.
     pub sampler_meter: f32,
     /// Smoothed headphone meter.
@@ -473,6 +476,7 @@ impl CrateDeckApp {
             status,
             import_progress: None,
             master_meter: [0.0; 2],
+            master_deck_meter: [[0.0; 2]; NUM_DECKS],
             sampler_meter: 0.0,
             cue_meter: 0.0,
             screenshot: screenshot.map(|path| Screenshot {
@@ -913,6 +917,10 @@ impl CrateDeckApp {
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
                 WorkerMsg::Loaded { deck, gen, info } => {
+                    if gen & crate::sandbox_app::MASTER_GEN != 0 {
+                        self.master_load_done(deck, gen, *info);
+                        continue;
+                    }
                     if self.decks[deck].gen != gen {
                         continue;
                     }
@@ -994,7 +1002,15 @@ impl CrateDeckApp {
                     self.queue_vocals(&[track], ctx);
                 }
                 WorkerMsg::LoadFailed { deck, gen, error } => {
-                    if self.decks[deck].gen == gen {
+                    if gen & crate::sandbox_app::MASTER_GEN != 0 {
+                        if self.sandbox.master_gens[deck] == gen {
+                            self.automix_load_failed();
+                            self.set_status(
+                                tf!("Laden fehlgeschlagen: {error}", "Loading failed: {error}"),
+                                true,
+                            );
+                        }
+                    } else if self.decks[deck].gen == gen {
                         self.decks[deck].loading = None;
                         self.set_status(
                             tf!("Laden fehlgeschlagen: {error}", "Loading failed: {error}"),
@@ -1622,6 +1638,22 @@ impl CrateDeckApp {
         for ch in 0..2 {
             let v = sh.master.peak[ch].take();
             self.master_meter[ch] = v.max(self.master_meter[ch] * decay);
+        }
+        // The real master's deck levels: the screen's own, or (sandbox on)
+        // those of the frozen master block.
+        if self.sandbox.on.is_some() {
+            let m = self.engine.master_shared();
+            for d in 0..NUM_DECKS {
+                for ch in 0..2 {
+                    let v = m.deck_status[d].peak[ch].take();
+                    let x = &mut self.master_deck_meter[d][ch];
+                    *x = v.max(*x * decay);
+                }
+            }
+        } else {
+            for d in 0..NUM_DECKS {
+                self.master_deck_meter[d] = self.decks[d].meter;
+            }
         }
         let sv = sh.sampler_status.peak[0]
             .take()

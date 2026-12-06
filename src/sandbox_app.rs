@@ -64,6 +64,10 @@ impl Changes {
     }
 }
 
+/// Generation numbers of loads for the real master (Automix during the
+/// sandbox) carry this bit, so they are told apart from the screen's loads.
+pub const MASTER_GEN: u64 = 1 << 62;
+
 /// State of the sandbox.
 #[derive(Default)]
 pub struct SandboxState {
@@ -71,6 +75,9 @@ pub struct SandboxState {
     pub on: Option<Snapshot>,
     /// Waiting for the answer "keep the changes?".
     pub ask: Option<Changes>,
+    /// Latest master load per deck (generation), for loads done by Automix.
+    pub master_gens: [u64; NUM_DECKS],
+    master_seq: u64,
 }
 
 fn grid_differs(a: &Track, b: &Track) -> bool {
@@ -96,6 +103,140 @@ impl CrateDeckApp {
     /// Is the sandbox on?
     pub fn sandbox_on(&self) -> bool {
         self.sandbox.on.is_some()
+    }
+
+    /// The block of parameters and status the real master plays with. While
+    /// the sandbox is on this is the frozen copy, not what the screen shows.
+    pub fn master_sh(&self) -> std::sync::Arc<core_audio::Shared> {
+        self.engine.master_shared()
+    }
+
+    /// Send a command to the real master, also while the sandbox is on.
+    pub fn send_master(&self, cmd: Command) -> bool {
+        self.engine.send_master(cmd)
+    }
+
+    /// The track on a deck of the real master (the screen shows the sandbox
+    /// copy while it is on).
+    pub fn master_loaded(&self, d: usize) -> Option<&LoadedTrack> {
+        match &self.sandbox.on {
+            Some(s) => s.decks.get(d)?.loaded.as_ref(),
+            None => self.decks[d].loaded.as_ref(),
+        }
+    }
+
+    /// Set what the real master's deck shows (screen or the sandbox's memory
+    /// of it).
+    pub fn master_set_loaded(&mut self, d: usize, info: Option<LoadedTrack>) {
+        match self.sandbox.on.as_mut() {
+            Some(s) => s.decks[d].loaded = info,
+            None => self.decks[d].loaded = info,
+        }
+    }
+
+    /// Auto-gain note of the real master's deck.
+    pub fn master_set_auto_gain(&mut self, d: usize, v: Option<(f64, f64)>) {
+        match self.sandbox.on.as_mut() {
+            Some(s) => s.decks[d].auto_gain = v,
+            None => self.decks[d].auto_gain = v,
+        }
+    }
+
+    /// Load a track onto a deck of the real master. Outside the sandbox this
+    /// is the normal load; inside, the screen's deck stays as it is and the
+    /// track goes to the master only.
+    pub fn load_track_master(&mut self, deck: usize, id: TrackId, ctx: &eframe::egui::Context) {
+        if !self.sandbox_on() {
+            self.load_track(deck, id, ctx);
+            return;
+        }
+        if deck >= NUM_DECKS || deck >= self.cfg.decks() {
+            return;
+        }
+        if self.master_sh().deck_status[deck].playing.get() {
+            return;
+        }
+        let Some(track) = self.library.get(id).cloned() else {
+            return;
+        };
+        if crate::drives::is_offline(&track.path) || !track.path.is_file() {
+            self.set_status(
+                tf!(
+                    "Datei nicht verfügbar: {}",
+                    "File not available: {}",
+                    track.path.display()
+                ),
+                true,
+            );
+            self.automix_load_failed();
+            return;
+        }
+        self.sandbox.master_seq += 1;
+        let gen = MASTER_GEN | self.sandbox.master_seq;
+        self.sandbox.master_gens[deck] = gen;
+        crate::workers::spawn_load(
+            crate::workers::LoadRequest {
+                deck,
+                gen,
+                analyze: !track.analyzed,
+                track,
+                sample_rate: self.engine.sample_rate(),
+                bpm: self.bpm_options(),
+                stems: None,
+                save_stems: false,
+                ai_model: None,
+            },
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    /// A load for the real master finished (`gen` has [`MASTER_GEN`]).
+    pub fn master_load_done(&mut self, deck: usize, gen: u64, info: LoadedTrack) {
+        if self.sandbox.master_gens[deck] != gen {
+            return;
+        }
+        let t = self.library.get(info.id);
+        let cue = t.map(|t| t.cue_point).unwrap_or(info.grid_offset);
+        let hot = t.map(|t| t.hot_cue_positions()).unwrap_or([None; HOT_CUES]);
+        let colors: [eframe::egui::Color32; HOT_CUES] = std::array::from_fn(|i| {
+            crate::ui::theme::rgb(
+                t.and_then(|t| t.hot_cues[i].as_ref().map(|h| h.color))
+                    .unwrap_or(library::HOT_CUE_COLORS[i]),
+            )
+        });
+        let track = t.cloned();
+        self.send_master(Command::Load {
+            deck,
+            track: info.buffer.clone(),
+            grid: info.grid.clone(),
+            cue_point: cue,
+            hot_cues: hot,
+            start_at: cue,
+            play: false,
+        });
+        self.master_sh().deck_status[deck].track_id.set(info.id);
+        let saved = Some((cue, hot.map(|h| h.unwrap_or(-1.0))));
+        match self.sandbox.on.as_mut() {
+            Some(s) => {
+                let d = &mut s.decks[deck];
+                d.loaded = Some(info);
+                d.saved_cues = saved;
+                d.hot_colors = colors;
+                d.auto_gain = None;
+                d.track = track;
+            }
+            None => {
+                // The sandbox ended meanwhile: an ordinary load now.
+                let d = &mut self.decks[deck];
+                d.loaded = Some(info);
+                d.saved_cues = saved;
+                d.auto_gain = None;
+                d.play_secs = 0.0;
+                d.recorded = false;
+                self.hot_colors[deck] = colors;
+            }
+        }
     }
 
     /// Switch the sandbox on or off.

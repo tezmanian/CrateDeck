@@ -201,6 +201,9 @@ pub struct Automix {
     quiet_until: Option<Instant>,
     /// The queue changed and should be saved.
     pub dirty: bool,
+    /// The load Automix asked for last: (deck, track, for the real master
+    /// during the sandbox). Asked again when the sandbox switches meanwhile.
+    load_issued: Option<(usize, TrackId, bool)>,
 }
 
 /// `t` moved to the nearest beat of the grid (unchanged without a tempo).
@@ -407,13 +410,13 @@ impl CrateDeckApp {
 
     /// Start or resume.
     pub fn automix_start(&mut self) {
-        let sh = self.engine.shared.clone();
+        let sh = self.master_sh();
         let pair = Automix::pair(&self.cfg);
-        let a = &mut self.automix;
         let playing: Vec<usize> = pair
             .into_iter()
-            .filter(|&d| sh.deck_status[d].playing.get() && self.decks[d].loaded.is_some())
+            .filter(|&d| sh.deck_status[d].playing.get() && self.master_loaded(d).is_some())
             .collect();
+        let a = &mut self.automix;
         if a.queue.is_empty() && playing.is_empty() && a.next.is_none() {
             self.set_status(tr("Automix: die Liste ist leer"), true);
             return;
@@ -444,8 +447,8 @@ impl CrateDeckApp {
         if self.automix.state != RunState::Running {
             return;
         }
-        self.engine.send(Command::AutoCancel);
-        let sh = self.engine.shared.clone();
+        self.send_master(Command::AutoCancel);
+        let sh = self.master_sh();
         let a = &mut self.automix;
         a.state = RunState::Paused;
         // A next track that is not audible yet goes back into the queue.
@@ -476,7 +479,7 @@ impl CrateDeckApp {
         if self.automix.state == RunState::Running {
             self.automix_pause(None);
         }
-        let sh = self.engine.shared.clone();
+        let sh = self.master_sh();
         let a = &mut self.automix;
         a.state = RunState::Off;
         a.pause_reason = None;
@@ -500,14 +503,15 @@ impl CrateDeckApp {
         if self.automix.state != RunState::Running {
             return Err(tr("Automix läuft nicht").to_string());
         }
-        let sh = &self.engine.shared.automix;
+        let msh = self.master_sh();
+        let sh = &msh.automix;
         if let Some(n) = self.automix.next {
             if let Stage::Armed { plan_id, .. } = n.stage {
                 if sh.plan_id.get() == plan_id && sh.phase.get() != phase::WAITING {
                     return Err(tr("Der Übergang läuft bereits").to_string());
                 }
                 // Re-plan from the next bar.
-                self.engine.send(Command::AutoCancel);
+                self.send_master(Command::AutoCancel);
                 self.automix.next = Some(Next {
                     stage: Stage::Loading,
                     ..n
@@ -524,11 +528,11 @@ impl CrateDeckApp {
         let Some(n) = self.automix.next else {
             return Err(tr("Noch kein nächster Track gewählt").to_string());
         };
-        let sh = &self.engine.shared;
+        let sh = self.master_sh();
         if sh.deck_status[n.deck].playing.get() {
             return Err(tr("Der Übergang läuft bereits").to_string());
         }
-        self.engine.send(Command::AutoCancel);
+        self.send_master(Command::AutoCancel);
         let a = &mut self.automix;
         a.next = None;
         if n.from_queue {
@@ -581,14 +585,41 @@ impl CrateDeckApp {
 
     /// Is `id` on deck `d`, decoded, sent to the engine and analysed?
     fn automix_ready(&self, d: usize, id: TrackId) -> bool {
-        self.decks[d].loaded.as_ref().is_some_and(|l| l.id == id)
-            && self.engine.shared.deck_status[d].track_id.get() == id
+        self.master_loaded(d).is_some_and(|l| l.id == id)
+            && self.master_sh().deck_status[d].track_id.get() == id
             && self.library.get(id).is_some_and(|t| t.analyzed)
+    }
+
+    /// Load a track for Automix onto the real master's deck.
+    fn automix_load(&mut self, deck: usize, id: TrackId, ctx: &egui::Context) {
+        self.automix.load_issued = Some((deck, id, self.sandbox_on()));
+        self.load_track_master(deck, id, ctx);
+    }
+
+    /// A load that was started before the sandbox switched (or is gone) is
+    /// asked again for the right place.
+    fn automix_reload_if_lost(&mut self, n: Next, ctx: &egui::Context) {
+        let now = (n.deck, n.id, self.sandbox_on());
+        if self.automix.load_issued != Some(now)
+            && self.master_loaded(n.deck).is_none_or(|l| l.id != n.id)
+        {
+            self.automix_load(n.deck, n.id, ctx);
+        }
+    }
+
+    /// The track for the next transition cannot be loaded: choose another.
+    pub fn automix_load_failed(&mut self) {
+        self.automix.load_issued = None;
+        if let Some(n) = self.automix.next {
+            if n.stage == Stage::Loading {
+                self.automix.next = None;
+            }
+        }
     }
 
     /// Neutral channel for an Automix deck that is not playing.
     fn automix_prepare(&mut self, d: usize, id: TrackId) {
-        let sh = self.engine.shared.clone();
+        let sh = self.master_sh();
         let p = &sh.decks[d];
         p.fader.set(1.0);
         for b in 0..3 {
@@ -604,18 +635,16 @@ impl CrateDeckApp {
         if let Some(lufs) = self.library.get(id).and_then(|t| t.loudness) {
             let db = analysis::loudness::auto_gain_db(lufs, self.cfg.auto_gain_target as f64);
             p.gain.set(core_audio::dsp::db_to_gain(db as f32));
-            self.decks[d].auto_gain = Some((db, lufs));
+            self.master_set_auto_gain(d, Some((db, lufs)));
         }
         self.automix.quiet(400);
     }
 
     /// Called once per frame.
     pub fn automix_tick(&mut self, ctx: &egui::Context) {
-        // In the sandbox the screen shows the copy: Automix keeps its hands
-        // off (a running transition goes on in the engine).
-        if self.sandbox_on() {
-            return;
-        }
+        // In the sandbox the screen shows the copy; Automix keeps working on
+        // the real master (commands via `send_master`, state from the master
+        // block, track info of the real decks).
         if self.automix.dirty && !self.demo_mode {
             self.automix.dirty = false;
             let _ = self
@@ -625,7 +654,7 @@ impl CrateDeckApp {
         if self.automix.state != RunState::Running {
             return;
         }
-        let sh = self.engine.shared.clone();
+        let sh = self.master_sh();
         let pair = Automix::pair(&self.cfg);
         // 1. A finished transition: hand over to the new deck.
         if let (Some(cur), Some(n)) = (self.automix.current, self.automix.next) {
@@ -642,8 +671,8 @@ impl CrateDeckApp {
                         crate::shortcuts::deck_letter(cur),
                         crate::shortcuts::deck_letter(n.deck)
                     );
-                    self.engine.send(Command::Eject(cur));
-                    self.decks[cur].loaded = None;
+                    self.send_master(Command::Eject(cur));
+                    self.master_set_loaded(cur, None);
                     let a = &mut self.automix;
                     a.current = Some(n.deck);
                     a.next = None;
@@ -666,7 +695,7 @@ impl CrateDeckApp {
 
     /// Nothing plays: start the first track (no transition).
     fn automix_begin(&mut self, pair: [usize; 2], ctx: &egui::Context) {
-        let sh = self.engine.shared.clone();
+        let sh = self.master_sh();
         if self.automix.next.is_none() {
             let Some((id, from_queue)) = self.automix_pick(None) else {
                 self.automix_stop();
@@ -683,13 +712,14 @@ impl CrateDeckApp {
                 stage: Stage::Loading,
                 from_queue,
             });
-            if !self.decks[deck].loaded.as_ref().is_some_and(|l| l.id == id) {
-                self.load_track(deck, id, ctx);
+            if !self.master_loaded(deck).is_some_and(|l| l.id == id) {
+                self.automix_load(deck, id, ctx);
             }
             return;
         }
         let Some(n) = self.automix.next else { return };
         if !self.automix_ready(n.deck, n.id) {
+            self.automix_reload_if_lost(n, ctx);
             return;
         }
         let beats = self.cfg.automix.beats;
@@ -699,11 +729,11 @@ impl CrateDeckApp {
             .map(|t| t.mix_points(beats))
             .unwrap_or((0.0, 0.0));
         self.automix_prepare(n.deck, n.id);
-        self.engine.send(Command::Seek {
+        self.send_master(Command::Seek {
             deck: n.deck,
             seconds: mix_in,
         });
-        self.engine.send(Command::Play(n.deck));
+        self.send_master(Command::Play(n.deck));
         let a = &mut self.automix;
         a.current = Some(n.deck);
         a.next = None;
@@ -713,9 +743,9 @@ impl CrateDeckApp {
 
     /// A track plays: load the next one early and arm the transition.
     fn automix_follow(&mut self, cur: usize, pair: [usize; 2], ctx: &egui::Context) {
-        let sh = self.engine.shared.clone();
+        let sh = self.master_sh();
         let st = &sh.deck_status[cur];
-        let Some(cur_info) = self.decks[cur].loaded.clone() else {
+        let Some(cur_info) = self.master_loaded(cur).cloned() else {
             self.automix.current = None;
             return;
         };
@@ -757,20 +787,20 @@ impl CrateDeckApp {
                 stage: Stage::Loading,
                 from_queue,
             });
-            if !self.decks[other]
-                .loaded
-                .as_ref()
-                .is_some_and(|l| l.id == id)
-            {
-                self.load_track(other, id, ctx);
+            if !self.master_loaded(other).is_some_and(|l| l.id == id) {
+                self.automix_load(other, id, ctx);
             }
             return;
         }
         let Some(n) = self.automix.next else { return };
-        if n.stage != Stage::Loading || !self.automix_ready(n.deck, n.id) {
+        if n.stage != Stage::Loading {
             return;
         }
-        let Some(in_info) = self.decks[n.deck].loaded.clone() else {
+        if !self.automix_ready(n.deck, n.id) {
+            self.automix_reload_if_lost(n, ctx);
+            return;
+        }
+        let Some(in_info) = self.master_loaded(n.deck).cloned() else {
             return;
         };
         let in_track = self.library.get(n.id).cloned();
@@ -828,17 +858,17 @@ impl CrateDeckApp {
             },
             echo_unit: cfg.echo_out.then_some(0),
         };
-        self.engine.send(Command::Seek {
+        self.send_master(Command::Seek {
             deck: n.deck,
             seconds: mix_in,
         });
-        self.engine.send(Command::StartAtBeat {
+        self.send_master(Command::StartAtBeat {
             deck: n.deck,
             reference: cur,
             beat: out_beat,
             sync,
         });
-        self.engine.send(Command::AutoPlan(plan));
+        self.send_master(Command::AutoPlan(plan));
         let out_time = engine_time(og, out_beat);
         let a = &mut self.automix;
         a.next = Some(Next {
@@ -888,9 +918,10 @@ impl CrateDeckApp {
     /// Seconds until the next transition starts (real time), if known.
     pub fn automix_remaining(&self) -> Option<f64> {
         let cur = self.automix.current?;
-        let st = &self.engine.shared.deck_status[cur];
+        let msh = self.master_sh();
+        let st = &msh.deck_status[cur];
         let at = self.automix.transition_at().or_else(|| {
-            let id = self.decks[cur].loaded.as_ref()?.id;
+            let id = self.master_loaded(cur)?.id;
             Some(self.library.get(id)?.mix_points(self.cfg.automix.beats).1)
         })?;
         Some(((at - st.position.get()) / st.tempo.get().max(0.01)).max(0.0))
@@ -898,7 +929,8 @@ impl CrateDeckApp {
 
     /// Short status for the header: (text, transition progress).
     pub fn automix_badge(&self) -> Option<(String, Option<f32>)> {
-        let st = &self.engine.shared.automix;
+        let msh = self.master_sh();
+        let st = &msh.automix;
         match self.automix.state {
             RunState::Off => None,
             RunState::Paused => Some((tr("pausiert").to_string(), None)),

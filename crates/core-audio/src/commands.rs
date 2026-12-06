@@ -34,6 +34,10 @@ pub enum Command {
     Eject(usize),
     /// Sandbox on or off (see [`crate::sandbox`]).
     Sandbox(bool),
+    /// Marker: the **next** command goes to the real master even while the
+    /// sandbox is on (Automix, Mix Point Link). Sent together with its
+    /// command by [`Controller::send_master`]; no allocation, no box.
+    ToMaster,
     /// Set a deck's main cue and hot cues (seconds); reaches the master
     /// even while the sandbox is on.
     SetCues {

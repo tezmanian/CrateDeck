@@ -332,6 +332,9 @@ Testserver unter Linux (Paket `icecast2` oder ein Docker-Image), siehe
   richtigen Platz; MIDI-Fader wirken erst, wenn sie den Wert erreichen (Soft Takeover).
 - [ ] Hot Cue in der Sandbox setzen, verlassen: Abfrage; „Behalten“ bzw. „Verwerfen“.
 - [ ] Aufnahme und Sendung enthalten nur den echten Master.
+- [ ] **Automix in der Sandbox:** Automix läuft, Sandbox länger als der Rest des Tracks
+  anlassen – der Übergang kommt zur geplanten Zeit, der Master wird nie still; Sendungstitel
+  folgen dem echten Master. Ein vor der Sandbox gesetzter Mix Point Link feuert weiter.
 - [ ] **Rechenzeit:** `cargo test --release -p core-audio --lib sandbox_cost -- --ignored --nocapture`
   (Entwicklungsrechner, 4 Decks mit HQ-Keylock: 4,9 % eines Kerns ohne, 9,7 % mit
   Sandbox). Auf schwachen Rechnern mit 4 Decks und Stems prüfen, dass keine

@@ -86,6 +86,15 @@ impl Controller {
             Err(_) => false,
         }
     }
+
+    /// Send a command that always reaches the real master, also while the
+    /// sandbox is on. Marker and command go in together (or not at all).
+    pub fn send_master(&self, cmd: Command) -> bool {
+        match self.tx.lock() {
+            Ok(mut p) => p.slots() >= 2 && p.push(Command::ToMaster).is_ok() && p.push(cmd).is_ok(),
+            Err(_) => false,
+        }
+    }
 }
 
 /// Owner of the running audio output, used by the application.
@@ -316,6 +325,11 @@ impl Engine {
         self.controller.send(cmd)
     }
 
+    /// Send a command to the real master (not the sandbox).
+    pub fn send_master(&self, cmd: Command) -> bool {
+        self.controller.send_master(cmd)
+    }
+
     /// Running sample rate.
     pub fn sample_rate(&self) -> u32 {
         self.output
@@ -333,6 +347,16 @@ impl Engine {
     /// state, controls and commands only reach the headphones.
     pub fn set_sandbox(&self, on: bool) -> bool {
         self.send(Command::Sandbox(on))
+    }
+
+    /// The block the real master plays with (during the sandbox: the frozen
+    /// copy). Automix reads positions and controls here.
+    pub fn master_shared(&self) -> Arc<Shared> {
+        if self.shared.sandbox_on.get() {
+            self.frozen.clone()
+        } else {
+            self.shared.clone()
+        }
     }
 
     /// What the audience hears (during the sandbox: the master decks).

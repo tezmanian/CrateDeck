@@ -313,6 +313,46 @@ fn audio_callback_never_allocates() {
             3000 => tx.push(Command::Sandbox(false)).unwrap(),
             _ => {}
         }
+        // Master commands (Automix) while the sandbox is on: marker and
+        // command go in together and reach the real core.
+        let master = |tx: &mut rtrb::Producer<Command>, c: Command| {
+            tx.push(Command::ToMaster).unwrap();
+            tx.push(c).unwrap();
+        };
+        match b {
+            1400 => master(
+                &mut tx,
+                Command::Seek {
+                    deck: 3,
+                    seconds: 5.0,
+                },
+            ),
+            1500 => master(&mut tx, Command::Pause(3)),
+            1600 => master(
+                &mut tx,
+                Command::StartAtBeat {
+                    deck: 3,
+                    reference: 2,
+                    beat: 1.0e6,
+                    sync: false,
+                },
+            ),
+            1800 => master(&mut tx, Command::Disarm(3)),
+            1900 => master(
+                &mut tx,
+                Command::Load {
+                    deck: 3,
+                    track: track(33, 20.0, 330.0),
+                    grid: Arc::new(analysis::grid::BeatGrid::constant(118.0, 0.0)),
+                    cue_point: 0.0,
+                    hot_cues: [None; HOT_CUES],
+                    start_at: 0.0,
+                    play: true,
+                },
+            ),
+            2100 => master(&mut tx, Command::Play(3)),
+            _ => {}
+        }
         // Library preview: started, replaced by another track, stopped.
         let preview = |id: u64| {
             Arc::new(core_audio::preview::PreviewBuffer {

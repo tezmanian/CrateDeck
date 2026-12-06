@@ -172,18 +172,19 @@ impl CrateDeckApp {
 
     /// The decks as the master hears them.
     fn deck_levels(&self) -> [Option<DeckLevel>; NUM_DECKS] {
-        let sh = &self.engine.shared;
+        // What the audience hears: the real master, also during the sandbox.
+        let sh = self.master_sh();
         let (xa, xb) = crossfader_gains(sh.mixer.crossfader.get(), sh.mixer.xfader_curve.get());
         let master = sh.mixer.master_volume.get();
         std::array::from_fn(|d| {
-            let id = self.decks[d].loaded.as_ref()?.id;
+            let id = self.master_loaded(d)?.id;
             let p = &sh.decks[d];
             let xf = match XfaderAssign::from_u32(p.xfader_assign.get()) {
                 XfaderAssign::A => xa,
                 XfaderAssign::B => xb,
                 XfaderAssign::Thru => 1.0,
             };
-            let peak = self.decks[d].meter[0].max(self.decks[d].meter[1]);
+            let peak = self.master_deck_meter[d][0].max(self.master_deck_meter[d][1]);
             Some(DeckLevel {
                 track: id,
                 playing: sh.deck_status[d].playing.get(),
@@ -204,7 +205,7 @@ impl CrateDeckApp {
         let am = self.automix.current;
         if am != *automix_deck {
             *automix_deck = am;
-            if let Some(t) = am.and_then(|d| self.decks.get(d)?.loaded.as_ref().map(|l| l.id)) {
+            if let Some(t) = am.and_then(|d| self.master_loaded(d).map(|l| l.id)) {
                 changed = lead.force(t).or(changed);
             }
         }
@@ -222,8 +223,8 @@ impl CrateDeckApp {
                 });
             }
         }
-        // The screen shows the sandbox copy: the title waits.
-        if self.broadcast.running.is_none() || self.sandbox_on() {
+        // The titles follow the real master, also while the sandbox is on.
+        if self.broadcast.running.is_none() {
             return;
         }
         let now = Instant::now();
@@ -251,10 +252,8 @@ impl CrateDeckApp {
         let Some(track) = self.broadcast.lead.current() else {
             return;
         };
-        let text = self
-            .decks
-            .iter()
-            .filter_map(|d| d.loaded.as_ref())
+        let text = (0..NUM_DECKS)
+            .filter_map(|d| self.master_loaded(d))
             .find(|l| l.id == track)
             .map(|l| format_title(&self.cfg.broadcast.title_pattern, &l.artist, &l.title));
         if let Some(text) = text.filter(|t| *t != self.broadcast.sent_title) {

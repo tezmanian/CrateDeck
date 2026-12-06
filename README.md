@@ -304,7 +304,7 @@ format), playlist folders with a smart playlist and the suggestions panel.*
   master, a MASTER line shows where the audience is. Leaving it, everything is
   as if nothing had happened; cue and grid changes can be kept or discarded.
   Needs a headphone output; computing costs about double while on. Automix
-  starts no new transition while it is on.
+  keeps running on the real master meanwhile (loads, transitions, titles).
 
 ### Controllers
 

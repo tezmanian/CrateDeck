@@ -70,6 +70,8 @@ pub struct EngineCore {
     pub(crate) sandbox: Option<Box<crate::sandbox::Sandbox>>,
     /// This core is the sandbox: only heard in the headphones.
     pub(crate) headphones_only: bool,
+    /// The previous command was the `ToMaster` marker.
+    next_to_master: bool,
     sr: u32,
     decks: Vec<Deck>,
     deck_buf: Vec<Vec<[f32; 2]>>,
@@ -121,6 +123,7 @@ impl EngineCore {
             home,
             sandbox: None,
             headphones_only: false,
+            next_to_master: false,
             sr: sample_rate,
             decks: (0..NUM_DECKS).map(|_| Deck::new(sample_rate)).collect(),
             deck_buf: vec![vec![[0.0; 2]; MAX_BLOCK]; NUM_DECKS],
@@ -389,7 +392,7 @@ impl EngineCore {
                     }
                 }
             }
-            Command::Sandbox(_) => {}
+            Command::Sandbox(_) | Command::ToMaster => {}
             Command::SetCues {
                 deck,
                 cue_point,
@@ -611,12 +614,21 @@ impl EngineCore {
         // the sandbox on they go to the sandbox core.
         for _ in 0..64 {
             match self.commands.pop() {
-                Ok(Command::Sandbox(on)) => self.set_sandbox(on),
-                Ok(cmd @ Command::SetCues { .. }) => self.handle(cmd),
-                Ok(cmd) => match self.sandbox.as_mut().filter(|s| s.active) {
-                    Some(s) => s.core.handle(cmd),
-                    None => self.handle(cmd),
-                },
+                Ok(Command::ToMaster) => self.next_to_master = true,
+                Ok(Command::Sandbox(on)) => {
+                    self.next_to_master = false;
+                    self.set_sandbox(on);
+                }
+                Ok(cmd) => {
+                    // Master commands and cue changes always reach the real
+                    // core; everything else goes to the sandbox while it is on.
+                    let master = std::mem::take(&mut self.next_to_master)
+                        || matches!(cmd, Command::SetCues { .. });
+                    match self.sandbox.as_mut().filter(|s| s.active) {
+                        Some(s) if !master => s.core.handle(cmd),
+                        _ => self.handle(cmd),
+                    }
+                }
                 Err(_) => break,
             }
         }
@@ -1168,15 +1180,21 @@ impl EngineCore {
         if on && !sb.active {
             // The master goes on with a frozen copy of the parameters …
             sb.spare.copy_params_from(&self.shared);
+            // The master's transition (if one runs) goes on in the frozen block.
+            sb.spare.automix.copy_from(&self.shared.automix);
             // … and the sandbox starts exactly where the master is.
             sb.core.mirror_from(self);
             sb.core.shared.sandbox_on.set(true);
             std::mem::swap(&mut self.shared, &mut sb.spare);
+            // The block the screen reads: the sandbox runs no transition.
+            sb.spare.automix.phase.set(crate::automix::phase::IDLE);
+            sb.spare.automix.progress.set(0.0);
             sb.active = true;
         } else if !on && sb.active {
             // The controls show the real state again.
             std::mem::swap(&mut self.shared, &mut sb.spare);
             self.shared.copy_params_from(&sb.spare);
+            self.shared.automix.copy_from(&sb.spare.automix);
             sb.active = false;
             self.shared.sandbox_on.set(false);
         }
@@ -1454,6 +1472,171 @@ mod tests {
         shared.mixer.master_mute.set(false);
         let (m, _) = run4(&mut e, 5);
         assert!(m.iter().any(|v| v.abs() > 0.01));
+    }
+
+    /// Send `cmd` so that it reaches the real master (what the app does).
+    fn to_master(tx: &mut Producer<Command>, cmd: Command) {
+        tx.push(Command::ToMaster).unwrap();
+        tx.push(cmd).unwrap();
+    }
+
+    #[test]
+    fn master_commands_reach_the_real_core_during_the_sandbox() {
+        let (mut e, mut tx, sh) = sandbox_setup();
+        load(&mut tx, 0, 1, 120.0, true);
+        load(&mut tx, 1, 2, 120.0, false);
+        run4(&mut e, 5);
+        tx.push(Command::Sandbox(true)).unwrap();
+        run4(&mut e, 5);
+        assert!(sh.sandbox_on.get());
+        // The master's status is in `e.shared` now (the frozen block), the
+        // sandbox's in the live block `sh`.
+        let master = e.shared.clone();
+        assert!(!Arc::ptr_eq(&master, &sh));
+        // A normal command goes to the sandbox core.
+        tx.push(Command::Play(1)).unwrap();
+        run4(&mut e, 3);
+        assert!(sh.deck_status[1].playing.get(), "sandbox deck plays");
+        assert!(!master.deck_status[1].playing.get(), "master deck does not");
+        // Master commands go to the real core and leave the sandbox alone.
+        to_master(&mut tx, Command::Pause(0));
+        to_master(
+            &mut tx,
+            Command::Seek {
+                deck: 1,
+                seconds: 12.0,
+            },
+        );
+        to_master(&mut tx, Command::Play(1));
+        run4(&mut e, 3);
+        assert!(!master.deck_status[0].playing.get());
+        assert!(master.deck_status[1].playing.get());
+        assert!(master.deck_status[1].position.get() > 12.0);
+        assert!(sh.deck_status[0].playing.get(), "sandbox deck 0 untouched");
+        assert!(sh.deck_status[1].position.get() < 6.0);
+        // StartAtBeat on the master arms the real deck only.
+        to_master(&mut tx, Command::Pause(1));
+        to_master(
+            &mut tx,
+            Command::StartAtBeat {
+                deck: 1,
+                reference: 0,
+                beat: 1000.0,
+                sync: false,
+            },
+        );
+        run4(&mut e, 2);
+        assert!(master.deck_status[1].armed.get());
+        assert!(!sh.deck_status[1].armed.get());
+        // The marker does not stick: the next plain command is the sandbox's.
+        tx.push(Command::Pause(1)).unwrap();
+        run4(&mut e, 2);
+        assert!(!sh.deck_status[1].playing.get());
+        assert!(master.deck_status[1].armed.get());
+    }
+
+    /// Automix plans a transition on the real master (as the app does with
+    /// `send_master`), then the sandbox lasts far longer than the rest of the
+    /// playing track: the transition starts on time and the master never
+    /// goes silent.
+    #[test]
+    fn automix_transition_happens_on_the_master_during_a_long_sandbox() {
+        let (mut e, mut tx, sh) = sandbox_setup();
+        load(&mut tx, 0, 1, 120.0, true);
+        load(&mut tx, 1, 2, 120.0, false);
+        run4(&mut e, 20);
+        tx.push(Command::Sandbox(true)).unwrap();
+        run4(&mut e, 5);
+        let master = e.shared.clone();
+        assert!(!Arc::ptr_eq(&master, &sh));
+        // Deck A at 20 s of 30; mix-out on beat 48 (24 s of the track),
+        // deck B starts from its beat 4. Everything goes to the master.
+        to_master(
+            &mut tx,
+            Command::Seek {
+                deck: 0,
+                seconds: 20.0,
+            },
+        );
+        to_master(
+            &mut tx,
+            Command::Seek {
+                deck: 1,
+                seconds: 2.0,
+            },
+        );
+        to_master(
+            &mut tx,
+            Command::StartAtBeat {
+                deck: 1,
+                reference: 0,
+                beat: 48.0,
+                sync: true,
+            },
+        );
+        to_master(
+            &mut tx,
+            Command::AutoPlan(AutoPlan {
+                id: 5,
+                outgoing: 0,
+                incoming: 1,
+                start_beat: 4.0,
+                beats: 8.0,
+                kind: crate::automix::TransitionKind::EqSwap,
+                sync: true,
+                tempo_return_beats: 0.0,
+                echo_unit: None,
+            }),
+        );
+        // 30 s of sandbox (deck A would have ended after 10 s; deck B lasts to 32 s).
+        let mut started_at = None;
+        let mut quiet_second = None;
+        for sec in 0..30 {
+            let (m, _) = run4(&mut e, 100);
+            let rms = (m.iter().map(|v| v * v).sum::<f32>() / m.len() as f32).sqrt();
+            if rms < 0.01 && quiet_second.is_none() {
+                quiet_second = Some(sec);
+            }
+            if started_at.is_none() && master.deck_status[1].playing.get() {
+                started_at = Some(sec);
+            }
+        }
+        assert_eq!(quiet_second, None, "the master fell silent");
+        // 4 s after the commands (beat 48 is at 24 s, the deck was at 20 s).
+        assert_eq!(started_at, Some(4), "transition at the planned time");
+        assert_eq!(master.automix.phase.get(), phase::DONE);
+        assert!(master.deck_status[1].playing.get());
+        assert!(!master.deck_status[0].playing.get());
+        assert!(
+            sh.deck_status[0].playing.get() || sh.deck_status[0].position.get() > 29.0,
+            "the sandbox deck ran its own way"
+        );
+        assert!(!sh.deck_status[1].armed.get() && !sh.deck_status[1].playing.get());
+        // Leaving: the real state shows again, deck B still plays.
+        tx.push(Command::Sandbox(false)).unwrap();
+        run4(&mut e, 40);
+        assert!(sh.deck_status[1].playing.get());
+        assert_eq!(sh.automix.phase.get(), phase::DONE);
+    }
+
+    #[test]
+    fn a_master_load_leaves_the_sandbox_deck_alone() {
+        let (mut e, mut tx, sh) = sandbox_setup();
+        load(&mut tx, 0, 1, 120.0, true);
+        run4(&mut e, 5);
+        tx.push(Command::Sandbox(true)).unwrap();
+        run4(&mut e, 5);
+        let master = e.shared.clone();
+        tx.push(Command::ToMaster).unwrap();
+        load(&mut tx, 1, 7, 120.0, false);
+        run4(&mut e, 3);
+        assert_eq!(master.deck_status[1].track_id.get(), 7);
+        assert_eq!(sh.deck_status[1].track_id.get(), 0);
+        // Leaving the sandbox: the real deck keeps the track Automix loaded.
+        tx.push(Command::Sandbox(false)).unwrap();
+        run4(&mut e, 40);
+        assert!(!sh.sandbox_on.get());
+        assert_eq!(sh.deck_status[1].track_id.get(), 7);
     }
 
     /// Measurement for docs/QA.md:
