@@ -467,6 +467,13 @@ pub struct Mapping {
     /// Sent at intervals while connected.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_alive: Option<raw::KeepAlive>,
+    /// Imported Mixxx mapping: name of its `*.midi.xml` next to this file;
+    /// its scripts run on their own thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mixxx_xml: Option<String>,
+    /// Folder the mapping was loaded from (not saved).
+    #[serde(skip)]
+    pub base_dir: Option<std::path::PathBuf>,
     /// Controls to learn one after the other with the real device (see
     /// [`guide`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -492,6 +499,8 @@ impl Default for Mapping {
             on_connect: Vec::new(),
             on_disconnect: Vec::new(),
             keep_alive: None,
+            mixxx_xml: None,
+            base_dir: None,
             guide: Vec::new(),
         }
     }

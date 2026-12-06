@@ -237,6 +237,12 @@ pub struct MidiState {
     pub monitor_open: bool,
     /// Mixxx import and export.
     pub mixxx: crate::ui::mixxx_ui::MixxxState,
+    /// Script thread of the active Mixxx mapping.
+    pub script: Option<mixxx_script::bridge::Handle>,
+    /// Messages of the script to the controller.
+    pub script_rx: Option<Receiver<Vec<u8>>>,
+    /// Why the script was stopped (shown in the settings).
+    pub script_error: Option<String>,
     /// Base lighting the start messages were sent for.
     pub light_sent: midi::raw::BaseLight,
     /// Keep-alive message and its interval (from the mapping).
@@ -480,6 +486,9 @@ impl CrateDeckApp {
                 guide: None,
                 monitor_open: false,
                 mixxx: Default::default(),
+                script: None,
+                script_rx: None,
+                script_error: None,
                 light_sent: Default::default(),
                 keep_alive: None,
                 keep_alive_at: Instant::now(),
@@ -2466,6 +2475,7 @@ impl eframe::App for CrateDeckApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.stop_script();
         self.midi_leds_off();
         // Last bytes of the stream.
         if let Some(b) = self.broadcast.running.take() {

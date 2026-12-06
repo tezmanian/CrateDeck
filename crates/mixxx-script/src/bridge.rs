@@ -80,6 +80,9 @@ pub struct Unmapped {
     pub reads: BTreeSet<String>,
 }
 
+/// Reads a file of the mapping by name.
+type FileReader = Box<dyn Fn(&str) -> Option<String>>;
+
 /// The Mixxx host for a [`Backend`].
 pub struct BridgeHost<B: Backend> {
     /// The CrateDeck side.
@@ -88,7 +91,7 @@ pub struct BridgeHost<B: Backend> {
     pub unmapped: Unmapped,
     /// Values scripts wrote to controls CrateDeck does not have (read back).
     shadow: BTreeMap<(String, String), f64>,
-    read_file: Box<dyn Fn(&str) -> Option<String>>,
+    read_file: FileReader,
 }
 
 impl<B: Backend> BridgeHost<B> {
@@ -351,7 +354,7 @@ impl<B: Backend + 'static> Runner<B> {
         ) else {
             return false;
         };
-        if s < 0x80 || s >= 0xF0 {
+        if !(0x80..0xF0).contains(&s) {
             return false;
         }
         let hits: Vec<(String, String)> = self
@@ -555,6 +558,8 @@ mod tests {
 
     /// What CrateDeck would be asked to do, normalised so that the native
     /// mapping and the Mixxx mapping can be compared.
+    type Both = (Vec<Vec<Ev>>, Vec<Vec<Ev>>, Runner<SharedRec>, SharedRec);
+
     #[derive(Debug, Clone, PartialEq)]
     enum Ev {
         Button(String, bool),
@@ -710,11 +715,7 @@ mod tests {
 
     /// Run a recording through the native mapping and through the Mixxx
     /// mapping (its XML entries plus its scripts) and return both event lists.
-    fn both(
-        native_toml: &str,
-        xml: &str,
-        rec: &str,
-    ) -> (Vec<Vec<Ev>>, Vec<Vec<Ev>>, Runner<SharedRec>, SharedRec) {
+    fn both(native_toml: &str, xml: &str, rec: &str) -> Both {
         let messages = recording(rec);
         let native = midi::Mapping::parse(
             &std::fs::read_to_string(format!("{MAPPINGS}{native_toml}")).unwrap(),
@@ -748,7 +749,7 @@ mod tests {
             runner.message(m);
             runner.tick(Instant::now());
             // Script events of this message (scratch state of the script side).
-            evs.extend(probe.0.borrow_mut().ev.drain(..));
+            evs.append(&mut probe.0.borrow_mut().ev);
             b.push(evs);
         }
         (a, b, runner, probe)

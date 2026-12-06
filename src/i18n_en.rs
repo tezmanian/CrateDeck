@@ -864,4 +864,6 @@ pub const EN: &[(&str, &str)] = &[
     ("Alles aus diesem Mapping hat in Mixxx ein Gegenstück.", "Everything in this mapping has a counterpart in Mixxx."),
     ("Das hat in Mixxx kein Gegenstück und fällt weg:", "This has no counterpart in Mixxx and is left out:"),
     ("Mit dem Export stimmst du zu, dass die Datei unter GPL-2.0-or-later steht (so kann sie bei Mixxx eingereicht werden).", "By exporting you agree that the file is under GPL-2.0-or-later (so it can be submitted to Mixxx)."),
+    ("Mixxx-Skript läuft", "Mixxx script running"),
+    ("Mixxx-Skript startet …", "Mixxx script starting …"),
 ];

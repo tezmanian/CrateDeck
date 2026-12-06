@@ -475,7 +475,8 @@ impl CrateDeckApp {
 
     /// Per frame: LEDs (only changes, ≤ 30 Hz per LED, common blink phase).
     pub fn update_midi_leds(&mut self) {
-        if self.midi.out.is_none() {
+        // A script drives the LEDs of a Mixxx mapping itself.
+        if self.midi.out.is_none() || self.midi.script.is_some() {
             return;
         }
         let generation = self.midi.generation.load(Ordering::Relaxed);
@@ -652,6 +653,7 @@ impl CrateDeckApp {
     /// bundled), else the MIDI-learn mapping.
     pub fn connect_midi(&mut self, name: &str, ctx: &egui::Context) {
         self.midi_leds_off();
+        self.stop_script();
         self.midi.conn = None;
         self.midi.out = None;
         let found = choose(name, &user_mappings(&user_dir()), &bundled());
@@ -662,6 +664,8 @@ impl CrateDeckApp {
         });
         let audio = mapping.audio.clone();
         let has_bindings = !mapping.bindings.is_empty();
+        // A Mixxx mapping with scripts: its own thread, fed with every message.
+        let script_tx = self.start_script(&mapping);
         let has_guide = !mapping.guide.is_empty();
         let dev_name = mapping.name.clone();
         self.set_mapping(mapping, origin);
@@ -680,6 +684,9 @@ impl CrateDeckApp {
         let mut hits: Vec<(Hit, Target)> = Vec::with_capacity(16);
         let mut sides = [usize::MAX; 2];
         let result = midi::connect_raw(name, move |raw, ev| {
+            if let Some(tx) = &script_tx {
+                let _ = tx.try_send(mixxx_script::bridge::Msg::Midi(raw.to_vec()));
+            }
             let t_ms = started.elapsed().as_millis() as u64;
             let Some(ev) = ev else {
                 if let Ok(mut m) = monitor.lock() {
@@ -796,8 +803,69 @@ impl CrateDeckApp {
     /// Disconnect the controller (LEDs off first).
     pub fn disconnect_midi(&mut self) {
         self.midi_leds_off();
+        self.stop_script();
         self.midi.conn = None;
         self.midi.out = None;
+    }
+
+    /// Start the script thread of a Mixxx mapping (if it has scripts);
+    /// returns the channel the MIDI thread feeds it through.
+    fn start_script(
+        &mut self,
+        mapping: &Mapping,
+    ) -> Option<crossbeam_channel::Sender<mixxx_script::bridge::Msg>> {
+        let (xml_name, dir) = (mapping.mixxx_xml.clone()?, mapping.base_dir.clone()?);
+        let xml = std::fs::read_to_string(dir.join(&xml_name)).ok()?;
+        let (out_tx, out_rx) = crossbeam_channel::bounded::<Vec<u8>>(4096);
+        let (ctl, ui) = (self.ctl.clone(), self.midi.ui_tx.clone());
+        let handle = mixxx_script::bridge::spawn(xml, dir, move || {
+            crate::mixxx_host::AppBackend::new(ctl, ui, out_tx)
+        });
+        let tx = handle.tx.clone();
+        self.midi.script = Some(handle);
+        self.midi.script_rx = Some(out_rx);
+        self.midi.script_error = None;
+        Some(tx)
+    }
+
+    /// Stop the script thread: `shutdown()` runs, its last messages go out.
+    pub fn stop_script(&mut self) {
+        if let Some(h) = self.midi.script.take() {
+            h.stop();
+        }
+        self.drain_script_output();
+        self.midi.script_rx = None;
+    }
+
+    /// Messages of the script to the controller (LEDs, SysEx).
+    fn drain_script_output(&mut self) {
+        let Some(rx) = &self.midi.script_rx else {
+            return;
+        };
+        for _ in 0..512 {
+            let Ok(b) = rx.try_recv() else { break };
+            if let Some(out) = self.midi.out.as_mut() {
+                out.send(&b);
+            }
+        }
+    }
+
+    /// Per frame: the script's output and its state (stopped after errors).
+    fn script_tick(&mut self) {
+        self.drain_script_output();
+        let st = self.midi.script.as_ref().map(|h| h.status());
+        if let Some(e) = st.and_then(|s| s.error) {
+            if self.midi.script_error.as_deref() != Some(&e) {
+                self.midi.script_error = Some(e.clone());
+                self.set_status(
+                    tf!(
+                        "Mixxx-Skript angehalten: {e} – die übrigen Zuordnungen laufen weiter",
+                        "Mixxx script stopped: {e} – the other controls keep working"
+                    ),
+                    true,
+                );
+            }
+        }
     }
 
     /// Per frame: port changes (unplugged, plugged in), LEDs.
@@ -810,6 +878,7 @@ impl CrateDeckApp {
             }
         }
         self.midi_housekeeping();
+        self.script_tick();
         self.update_midi_leds();
     }
 
@@ -818,6 +887,7 @@ impl CrateDeckApp {
         // Unplugged: let go without blocking; reconnected when it is back.
         if let Some(name) = self.midi.conn.as_ref().map(|c| c.name.clone()) {
             if !inputs.contains(&name) {
+                self.stop_script();
                 self.midi.conn = None;
                 self.midi.out = None;
                 self.set_status(

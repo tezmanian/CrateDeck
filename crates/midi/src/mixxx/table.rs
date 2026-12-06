@@ -146,8 +146,6 @@ pub const CHANNEL_READS: &[&str] = &[
     "loop_start_position",
     "loop_end_position",
     "track_loaded",
-    "bpm",
-    "file_bpm",
     "pfl",
     "keylock",
     "slip_enabled",

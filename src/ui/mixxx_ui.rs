@@ -68,7 +68,8 @@ pub fn imported_mappings() -> Vec<(String, Mapping)> {
         .flatten()
         .filter_map(|e| {
             let p = e.path().join("mapping.toml");
-            let m = Mapping::load(&p).ok()?;
+            let mut m = Mapping::load(&p).ok()?;
+            m.base_dir = Some(e.path());
             Some((format!("mixxx-{}.toml", e.file_name().to_string_lossy()), m))
         })
         .collect();
@@ -118,8 +119,19 @@ fn accept(r: &Review) -> Result<PathBuf, String> {
             }
         }
     }
-    r.imported
-        .mapping
+    let mut mapping = r.imported.mapping.clone();
+    // Mappings with scripts run them (own thread) when the controller connects.
+    let has_scripts = std::fs::read_to_string(&r.xml_path)
+        .ok()
+        .and_then(|t| mixxx::parse_xml(&t).ok())
+        .is_some_and(|p| !p.scripts.is_empty());
+    if has_scripts {
+        mapping.mixxx_xml = r
+            .xml_path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string());
+    }
+    mapping
         .save(&dir.join("mapping.toml"))
         .map_err(|e| e.to_string())?;
     Ok(dir)

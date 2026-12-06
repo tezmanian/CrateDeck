@@ -45,6 +45,7 @@ mod mcp_tools;
 mod midi_targets;
 mod migrate;
 mod mix_link;
+mod mixxx_host;
 mod pads;
 mod playhead;
 mod preview_player;

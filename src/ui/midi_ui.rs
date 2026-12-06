@@ -151,6 +151,21 @@ pub fn controller_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui:
             .color(theme::CUE),
         );
     }
+    if let Some(h) = &app.midi.script {
+        let st = h.status();
+        let (text, col) = match (&st.error, st.running) {
+            (Some(e), _) => (
+                tf!(
+                    "Mixxx-Skript angehalten: {e} (die nativen Zuordnungen laufen weiter)",
+                    "Mixxx script stopped: {e} (the native controls keep working)"
+                ),
+                theme::CUE,
+            ),
+            (None, true) => (tr("Mixxx-Skript läuft").to_string(), theme::TEXT_DIM),
+            (None, false) => (tr("Mixxx-Skript startet …").to_string(), theme::TEXT_DIM),
+        };
+        ui.label(RichText::new(text).size(11.0).color(col));
+    }
     if mapping.follow_device_pad_mode {
         ui.label(
             RichText::new(tr(
