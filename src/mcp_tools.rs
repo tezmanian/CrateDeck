@@ -142,15 +142,10 @@ pub fn definitions() -> Vec<Value> {
             json!({"slot": {"type": "integer", "minimum": 1, "maximum": 16}, "track_id": {"type": "integer"}}), &["slot", "track_id"]),
         tool("recording", "Aufnahme", "Aufnahme des Master-Mix starten, stoppen oder Status abfragen.",
             json!({"action": {"type": "string", "enum": ["start", "stop", "status"]}}), &["action"]),
-        tool("list_network_speakers", "Netzwerk-Lautsprecher", "Listet alle Netzwerk-Lautsprecher (AirPlay, Sonos, DLNA) in einer Liste: jedes Gerät einmal mit dem Weg, der funktioniert (route), Räumen einer Sonos-Gruppe, Unterstützung (mit Grund), Auswahl, Lautstärke und Zustand.", json!({}), &[]),
+        tool("list_network_speakers", "Netzwerk-Lautsprecher", "Listet alle Netzwerk-Lautsprecher (Sonos, DLNA) in einer Liste: Weg (route), Räume einer Sonos-Gruppe, Unterstützung (mit Grund), Auswahl, Lautstärke und Zustand.", json!({}), &[]),
         tool("set_network_speakers", "Netzwerk-Lautsprecher setzen", "Wählt die Netzwerk-Lautsprecher, auf denen der Master spielt (Liste leer = aus). IDs aus list_network_speakers (bei Sonos-Gruppen die ID der Gruppe). Lautstärke je Eintrag (0..1), Modus \"extra\" oder \"only\" (nur Netzwerk, Soundkarte nur Kopfhörer). Passwörter werden hier nie gesetzt oder ausgegeben.",
             json!({"devices": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "volume": {"type": "number", "minimum": 0, "maximum": 1}}, "required": ["id"]}},
                    "mode": {"type": "string", "enum": ["extra", "only"]}}), &["devices"]),
-        tool("list_airplay_devices", "AirPlay-Lautsprecher", "Listet die im Netzwerk gefundenen AirPlay-Lautsprecher mit ID, Modell, Unterstützung (AirPlay 1 ja, nur AirPlay 2 nein), Auswahl, Lautstärke und Zustand.", json!({}), &[]),
-        tool("set_airplay_outputs", "AirPlay-Ausgänge setzen", "Wählt die AirPlay-Lautsprecher, auf denen der Master spielt (Liste leer = AirPlay aus). Lautstärke je Lautsprecher, Modus \"extra\" (zusätzlich zur Soundkarte) oder \"only\" (nur AirPlay, Soundkarte nur Kopfhörer) und Ziel-Verzögerung. Passwörter werden hier nie gesetzt oder ausgegeben.",
-            json!({"devices": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "volume": {"type": "number", "minimum": 0, "maximum": 1}}, "required": ["id"]}},
-                   "mode": {"type": "string", "enum": ["extra", "only"]},
-                   "latency_sec": {"type": "number", "minimum": 0.5, "maximum": 5}}), &["devices"]),
         tool("start_broadcast", "Live senden starten", "Startet die Live-Sendung (ON AIR) mit dem ausgewählten oder dem benannten Profil. Passwörter müssen schon gespeichert sein; sie werden nie ausgegeben. Profile sind nur lesbar (siehe get_status).",
             json!({"profile": {"type": "string", "description": "Name eines gespeicherten Profils"}}), &[]),
         tool("stop_broadcast", "Live senden beenden", "Beendet die Live-Sendung.", json!({}), &[]),
@@ -329,7 +324,6 @@ fn status(app: &CrateDeckApp) -> Value {
         "mix_link": link_json(app),
         "recording": app.engine.recorder().is_recording(),
         "broadcast": broadcast_json(app),
-        "airplay": airplay_json(app),
         "network_speakers": network_json(app),
         "midi_clock": {
             "enabled": app.cfg.sync.clock_enabled,
@@ -348,7 +342,6 @@ fn status(app: &CrateDeckApp) -> Value {
     })
 }
 
-/// AirPlay output: mode, delay, speakers in use.
 /// Ableton Link: enabled, peers, tempo, role (null without Link).
 fn ableton_link_json(app: &CrateDeckApp) -> Value {
     #[cfg(has_link)]
@@ -376,7 +369,7 @@ fn ableton_link_json(app: &CrateDeckApp) -> Value {
     }
 }
 
-/// All network outputs together (AirPlay and UPnP/Sonos/DLNA).
+/// The network outputs (Sonos / DLNA over UPnP) and the stream server.
 fn network_json(app: &CrateDeckApp) -> Value {
     let upnp: Vec<Value> = app
         .upnp
@@ -399,27 +392,13 @@ fn network_json(app: &CrateDeckApp) -> Value {
         .unwrap_or_default();
     json!({
         "summary": app.network_summary(),
-        "airplay": airplay_json(app),
-        "upnp": { "active": app.upnp.active(), "playing": app.upnp.playing(), "speakers": upnp, "error": app.upnp.error }
-    })
-}
-
-fn airplay_json(app: &CrateDeckApp) -> Value {
-    let o = app.airplay.output.as_ref();
-    let speakers: Vec<Value> = o
-        .map(|o| {
-            o.status()
-                .iter()
-                .map(|s| json!({"id": s.id, "name": s.name, "state": crate::airplay_app::state_text(&s.state), "volume": s.volume, "delay_sec": r2(s.latency)}))
-                .collect()
-        })
-        .unwrap_or_default();
-    json!({
-        "active": o.is_some(),
-        "mode": format!("{:?}", app.cfg.airplay.mode).to_lowercase(),
-        "target_latency_sec": app.cfg.airplay.latency_secs,
-        "delay_sec": o.map(|o| r2(o.delay_secs())),
-        "speakers": speakers
+        "mode": format!("{:?}", app.cfg.upnp.mode).to_lowercase(),
+        "playing": app.upnp.playing(),
+        "active": app.upnp.active(),
+        "speakers": upnp,
+        "stream_urls": app.stream_urls(),
+        "listeners": app.upnp.clients(),
+        "error": app.upnp.error
     })
 }
 
@@ -1047,13 +1026,8 @@ pub fn execute(
                 .get("devices")
                 .and_then(Value::as_array)
                 .ok_or("devices fehlt (Liste von {id, volume})")?;
-            let rows = crate::netspeakers::merge(
-                &app.airplay.devices,
-                &app.upnp.devices,
-                &app.upnp.groups,
-                &app.cfg.airplay.force_airplay1,
-            );
-            let (mut ap, mut up) = (Vec::new(), Vec::new());
+            let rows = crate::netspeakers::merge(&app.upnp.devices, &app.upnp.groups);
+            let mut selected = Vec::new();
             for d in list {
                 let id = d.get("id").and_then(Value::as_str).ok_or("id fehlt")?;
                 let row = rows
@@ -1063,86 +1037,27 @@ pub fn execute(
                 if let Some(why) = &row.unsupported {
                     return Err(format!("'{}' nicht unterstützt ({why})", row.name));
                 }
-                let vol = d
-                    .get("volume")
-                    .and_then(Value::as_f64)
-                    .map(|v| v.clamp(0.0, 1.0) as f32);
-                if row.route == crate::netspeakers::Route::AirPlay {
-                    app.cfg
-                        .airplay
-                        .names
-                        .insert(id.to_string(), row.name.clone());
-                    if let Some(v) = vol {
-                        app.cfg.airplay.volumes.insert(id.to_string(), v);
+                app.cfg.upnp.names.insert(id.to_string(), row.name.clone());
+                if let Some(v) = d.get("volume").and_then(Value::as_f64) {
+                    let v = v.clamp(0.0, 1.0) as f32;
+                    // A group's volume applies to every room of it.
+                    if row.rooms.is_empty() {
+                        app.cfg.upnp.volumes.insert(id.to_string(), v);
                     }
-                    ap.push(id.to_string());
-                } else {
-                    app.cfg.upnp.names.insert(id.to_string(), row.name.clone());
-                    if let Some(v) = vol {
-                        // A group's volume applies to every room of it.
-                        let rooms: Vec<String> = row.rooms.iter().map(|r| r.udn.clone()).collect();
-                        if rooms.is_empty() {
-                            app.cfg.upnp.volumes.insert(id.to_string(), v);
-                        }
-                        for r in rooms {
-                            app.cfg.upnp.volumes.insert(r, v);
-                        }
+                    for r in &row.rooms {
+                        app.cfg.upnp.volumes.insert(r.udn.clone(), v);
                     }
-                    up.push(id.to_string());
                 }
+                selected.push(id.to_string());
             }
-            app.cfg.airplay.selected = ap;
-            app.cfg.upnp.selected = up;
+            app.cfg.upnp.selected = selected;
             match args.get("mode").and_then(Value::as_str) {
-                Some("only") => app.cfg.airplay.mode = crate::airplay_app::Mode::Only,
-                Some("extra") => app.cfg.airplay.mode = crate::airplay_app::Mode::Extra,
+                Some("only") => app.cfg.upnp.mode = crate::config::Mode::Only,
+                Some("extra") => app.cfg.upnp.mode = crate::config::Mode::Extra,
                 _ => {}
             }
-            app.airplay_refresh();
             app.upnp_refresh();
             Ok(json!({"speakers": app.network_list()}))
-        }
-        "list_airplay_devices" => Ok(json!({"devices": app.airplay_list()})),
-        "set_airplay_outputs" => {
-            let list = args
-                .get("devices")
-                .and_then(Value::as_array)
-                .ok_or("devices fehlt (Liste von {id, volume})")?;
-            let mut ids = Vec::new();
-            for d in list {
-                let id = d.get("id").and_then(Value::as_str).ok_or("id fehlt")?;
-                let dev = app
-                    .airplay
-                    .devices
-                    .iter()
-                    .find(|x| x.id == id)
-                    .ok_or(format!("Lautsprecher '{id}' nicht gefunden"))?;
-                if dev.support() != airplay::Support::Yes {
-                    return Err(format!("'{}' unterstützt nur AirPlay 2", dev.name));
-                }
-                app.cfg
-                    .airplay
-                    .names
-                    .insert(id.to_string(), dev.name.clone());
-                if let Some(v) = d.get("volume").and_then(Value::as_f64) {
-                    app.cfg
-                        .airplay
-                        .volumes
-                        .insert(id.to_string(), v.clamp(0.0, 1.0) as f32);
-                }
-                ids.push(id.to_string());
-            }
-            app.cfg.airplay.selected = ids;
-            match args.get("mode").and_then(Value::as_str) {
-                Some("only") => app.cfg.airplay.mode = crate::airplay_app::Mode::Only,
-                Some("extra") => app.cfg.airplay.mode = crate::airplay_app::Mode::Extra,
-                _ => {}
-            }
-            if let Some(l) = num(args, "latency_sec") {
-                app.cfg.airplay.latency_secs = l.clamp(0.5, 5.0);
-            }
-            app.airplay_refresh();
-            Ok(json!({"devices": app.airplay_list()}))
         }
         "start_broadcast" => {
             if let Some(name) = args.get("profile").and_then(Value::as_str) {
@@ -1162,7 +1077,7 @@ pub fn execute(
                 .is_some_and(|p| app.broadcast_password(&p.name).is_some());
             if !known {
                 return Err(
-                    "Kein Profil oder Passwort gespeichert (Einstellungen → Senden)".into(),
+                    "Kein Profil oder Passwort gespeichert (Einstellungen → Streaming)".into(),
                 );
             }
             app.start_broadcast();

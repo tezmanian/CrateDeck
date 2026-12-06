@@ -95,11 +95,12 @@ impl CrateDeckApp {
         }
         let Some(p) = self.cfg.broadcast.current().cloned() else {
             self.set_status(
-                tr("Noch kein Server – in Einstellungen → Senden anlegen"),
+                tr("Noch kein Server – in Einstellungen → Streaming anlegen"),
                 true,
             );
             self.settings.open = true;
-            self.settings.tab = crate::ui::settings::BROADCAST_TAB;
+            self.settings.tab = crate::ui::settings::STREAMING_TAB;
+            self.settings.focus = Some("broadcast");
             return false;
         };
         let Some(password) = self.broadcast_password(&p.name) else {
@@ -194,7 +195,7 @@ impl CrateDeckApp {
     }
 
     /// Which track is heard on the master (10 s stable; Automix at once).
-    /// `lead` and `automix_deck` belong to the caller (broadcast, AirPlay).
+    /// `lead` and `automix_deck` belong to the caller (broadcast, network speakers).
     pub fn lead_update(
         &self,
         lead: &mut LeadTracker,

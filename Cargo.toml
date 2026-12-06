@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/airplay", "crates/core-audio", "crates/analysis", "crates/hid-ctl", "crates/library", "crates/midi", "crates/mixxx-script", "crates/stretch", "crates/upnp-out"]
+members = [".", "crates/core-audio", "crates/analysis", "crates/hid-ctl", "crates/library", "crates/midi", "crates/mixxx-script", "crates/stretch", "crates/upnp-out"]
 exclude = ["vendor"]
 resolver = "2"
 
@@ -76,7 +76,6 @@ asio = ["core-audio/asio"]
 jack = ["core-audio/jack"]
 
 [dependencies]
-airplay = { path = "crates/airplay" }
 opus-rs = "0.1.42"
 # LAME (LGPL-3.0, compatible with the GPL app), compiled from bundled sources.
 mp3lame-encoder = "0.3"

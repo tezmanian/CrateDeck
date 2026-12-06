@@ -304,7 +304,7 @@ fn audio_callback_never_allocates() {
             }
         }
         match b {
-            // AirPlay only: the master is not sent to the sound card.
+            // Network only: the master is not sent to the sound card.
             700 => shared.mixer.master_mute.set(true),
             1000 => shared.mixer.master_mute.set(false),
             1300 => tx.push(Command::Sandbox(true)).unwrap(),

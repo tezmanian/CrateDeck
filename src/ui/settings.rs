@@ -23,11 +23,11 @@ const TABS: [&str; 11] = [
     "Sampler",
     "MCP",
     "Komponenten",
-    "Senden",
+    "Streaming",
     "Sync",
 ];
-/// Index of the broadcast tab.
-pub const BROADCAST_TAB: usize = 9;
+/// Index of the streaming tab (speakers, live broadcast, stream server).
+pub const STREAMING_TAB: usize = 9;
 /// Index of the sampler tab.
 pub const SAMPLER_TAB: usize = 6;
 const BUFFER_SIZES: [u32; 7] = [64, 128, 256, 512, 1024, 2048, 4096];
@@ -64,7 +64,7 @@ pub fn settings_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
                 5 => record_tab(app, ui),
                 6 => super::sampler_extra::sampler_settings(app, ui),
                 7 => mcp_tab(app, ui, ctx),
-                BROADCAST_TAB => super::broadcast_ui::settings_tab(app, ui),
+                STREAMING_TAB => super::broadcast_ui::streaming_tab(app, ui),
                 10 => super::sync_ui::sync_tab(app, ui),
                 _ => super::components_tab::components_tab(app, ui),
             });
@@ -363,11 +363,20 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.add_space(6.0);
     ui.checkbox(
         &mut pending.no_device,
-        tr("Kein Audiogerät verwenden (z. B. nur AirPlay)"),
+        tr("Kein Audiogerät verwenden (z. B. nur Netzwerk)"),
     )
     .on_hover_text(tr("Die Engine läuft auf einem Zeitgeber – nützlich auf einem Rechner ohne passenden Ausgang. Wird mit „Übernehmen“ aktiv."));
     ui.add_space(6.0);
-    super::netspk_ui::section(app, ui);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(tr("Netzwerk-Lautsprecher und Senden → Streaming"))
+                .color(super::theme::TEXT_DIM),
+        );
+        if ui.button(tr("Zu Streaming")).clicked() {
+            app.settings.tab = STREAMING_TAB;
+            app.settings.focus = Some("speakers");
+        }
+    });
     super::live_ui::inputs_section(app, ui);
     app.settings.audio = Some(pending);
 }

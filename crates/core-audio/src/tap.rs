@@ -1,5 +1,5 @@
 //! The master tap: one copy of the master output for everything that wants
-//! it (recording, live broadcast, later AirPlay).
+//! it (recording, live broadcast, the network stream).
 //!
 //! The audio callback pushes every master frame into one pre-allocated
 //! lock-free ring (about 2 s). A distributor thread drains it and hands the

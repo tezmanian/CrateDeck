@@ -1,7 +1,7 @@
 //! # upnp-out
 //!
 //! Network speakers over **UPnP-AV / DLNA** – and with it **Sonos**, which
-//! cannot take AirPlay 1 but plays HTTP streams and is controlled by UPnP.
+//! plays HTTP streams and is controlled by UPnP.
 //!
 //! * [`ssdp`] / [`discovery`] – finding renderers (`M-SEARCH`, `NOTIFY`, all
 //!   network interfaces, every 30 s);

@@ -97,7 +97,7 @@ pub fn dialog(app: &mut CrateDeckApp, ctx: &egui::Context) {
             });
             let mut remember = app.cfg.sandbox_keep != KeepCues::Ask;
             if ui
-                .checkbox(&mut remember, tr("Antwort merken (Einstellungen → Senden)"))
+                .checkbox(&mut remember, tr("Antwort merken (Einstellungen → Streaming)"))
                 .changed()
             {
                 app.cfg.sandbox_keep = if remember {

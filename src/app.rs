@@ -179,6 +179,8 @@ pub struct SettingsState {
     pub open: bool,
     /// Selected tab.
     pub tab: usize,
+    /// Section of the Streaming tab to scroll to (set by a click elsewhere).
+    pub focus: Option<&'static str>,
     /// Pending audio settings (applied with a button).
     pub audio: Option<core_audio::AudioConfig>,
     /// Cached device list for the selected host.
@@ -375,8 +377,6 @@ pub struct CrateDeckApp {
     pub drives: crate::drives::Drives,
     /// Library preview player (headphones only).
     pub preview: crate::preview_player::PreviewPlayer,
-    /// AirPlay speakers.
-    pub airplay: crate::airplay_app::AirplayState,
     /// UPnP / DLNA / Sonos speakers.
     pub upnp: crate::upnp_app::UpnpState,
     /// Sandbox (headphones only).
@@ -553,7 +553,6 @@ impl CrateDeckApp {
             covers: crate::covers::Covers::new(cc.egui_ctx.clone()),
             files: crate::file_state::FileState::new(cc.egui_ctx.clone()),
             preview: Default::default(),
-            airplay: Default::default(),
             upnp: Default::default(),
             sandbox: Default::default(),
             clock: None,
@@ -2541,7 +2540,6 @@ impl eframe::App for CrateDeckApp {
         self.sandbox_tick();
         self.clock_tick();
         self.link_tick();
-        self.airplay_tick();
         self.upnp_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.controller_tick(ctx);

@@ -2,7 +2,7 @@
 //! master (encoded once to MP3 and served over HTTP), one session thread per
 //! chosen speaker that tells it to play and keeps it playing, volume,
 //! titles. Nothing here runs in the audio callback; the master reaches us
-//! through the same tap as recording, broadcast and AirPlay (always the real
+//! through the same tap as recording and broadcast (always the real
 //! master, also in the sandbox).
 
 use std::collections::HashMap;
@@ -103,6 +103,11 @@ pub struct UpnpState {
 }
 
 impl UpnpState {
+    /// Listeners connected to the stream.
+    pub fn clients(&self) -> usize {
+        self.stream.as_ref().map_or(0, |s| s.hub.clients())
+    }
+
     /// Search again right now.
     pub fn rescan(&self) {
         if let Some(d) = &self.discovery {
@@ -275,10 +280,10 @@ impl CrateDeckApp {
             self.upnp_sync();
         }
         self.upnp_title();
-        // Only the network: the sound card plays just the headphones.
-        if self.cfg.airplay.mode == crate::airplay_app::Mode::Only && self.upnp.active() {
-            self.engine.shared.mixer.master_mute.set(true);
-        }
+        // Only the network: the sound card plays just the headphones; the
+        // tap (recording, broadcast, the stream) keeps getting the master.
+        let only = self.cfg.upnp.mode == crate::config::Mode::Only && self.upnp.active();
+        self.engine.shared.mixer.master_mute.set(only);
     }
 
     /// Ask a Sonos player for the zone groups (in a thread; it is a network
@@ -357,18 +362,13 @@ impl CrateDeckApp {
     /// Start, update or stop stream and sessions to match the settings.
     fn upnp_sync(&mut self) {
         let targets = self.upnp_targets();
-        if targets.is_empty() {
+        if targets.is_empty() && !self.cfg.upnp.serve_always {
             for (_, s) in self.upnp.sessions.drain() {
                 s.end();
             }
             self.upnp.stream = None;
             if let Ok(mut m) = self.upnp.status.lock() {
                 m.clear();
-            }
-            if self.airplay.output.is_none() {
-                // Nothing on the network any more: the sound card plays the
-                // master again.
-                self.engine.shared.mixer.master_mute.set(false);
             }
             return;
         }
@@ -395,15 +395,32 @@ impl CrateDeckApp {
         // all interfaces).
         let mut urls: HashMap<String, String> = HashMap::new();
         let mut error = None;
+        let forced: Option<Ipv4Addr> = self
+            .cfg
+            .upnp
+            .interface
+            .as_deref()
+            .and_then(|s| s.parse().ok());
+        let want_port = self.cfg.upnp.port;
         if let Some(st) = self.upnp.stream.as_mut() {
-            let vias: Vec<Ipv4Addr> = targets
-                .iter()
-                .filter_map(|(d, _)| d.via.or_else(|| upnp_out::ssdp::local_address_for(d.host)))
-                .collect();
-            st.servers.retain(|ip, _| vias.contains(ip));
+            // The interface the user chose, else the one each speaker is
+            // reached on; without speakers (stream only) the first one.
+            let via_of = |d: &Device| {
+                forced
+                    .or(d.via)
+                    .or_else(|| upnp_out::ssdp::local_address_for(d.host))
+            };
+            let mut vias: Vec<Ipv4Addr> = targets.iter().filter_map(|(d, _)| via_of(d)).collect();
+            if vias.is_empty() {
+                vias.extend(forced.or_else(|| upnp_out::ssdp::local_interfaces().first().copied()));
+            }
+            // A changed port starts a new server.
+            st.servers.retain(|ip, s| {
+                vias.contains(ip) && (want_port == 0 || s.addr().port() == want_port)
+            });
             for ip in &vias {
                 if !st.servers.contains_key(ip) {
-                    match StreamServer::start(*ip, 0, st.hub.clone()) {
+                    match StreamServer::start(*ip, want_port, st.hub.clone()) {
                         Ok(s) => {
                             st.servers.insert(*ip, s);
                         }
@@ -412,7 +429,7 @@ impl CrateDeckApp {
                 }
             }
             for (d, _) in &targets {
-                if let Some(via) = d.via.or_else(|| upnp_out::ssdp::local_address_for(d.host)) {
+                if let Some(via) = via_of(d) {
                     if let Some(s) = st.servers.get(&via) {
                         urls.insert(d.udn.clone(), s.url(via));
                     }
@@ -529,31 +546,13 @@ impl CrateDeckApp {
         }
     }
 
-    /// The text for the top bar: all network outputs together.
+    /// The text for the top bar.
     pub fn network_summary(&self) -> Option<String> {
-        let ap = self.airplay.output.as_ref().map(|o| {
-            let n = o
-                .status()
-                .iter()
-                .filter(|s| s.state == airplay::DeviceState::Playing)
-                .count();
-            (n, o.delay_secs())
-        });
-        let up = self.upnp.playing();
-        let (mut n, mut delay) = (0usize, 0.0f64);
-        if let Some((a, d)) = ap {
-            n += a;
-            if a > 0 {
-                delay = delay.max(d);
-            }
-        }
-        if up > 0 {
-            n += up;
-            delay = delay.max(f64::from(self.cfg.upnp.display_delay_secs));
-        }
-        if self.airplay.output.is_none() && !self.upnp.active() {
+        if !self.upnp.active() {
             return None;
         }
+        let n = self.upnp.playing();
+        let delay = f64::from(self.cfg.upnp.display_delay_secs);
         Some(if n == 0 {
             tr("Netzwerk: verbindet …").to_string()
         } else {
@@ -564,21 +563,21 @@ impl CrateDeckApp {
         })
     }
 
-    /// Network speakers for MCP: the common list with state.
-    pub fn network_list(&self) -> Vec<serde_json::Value> {
-        let forced = &self.cfg.airplay.force_airplay1;
-        let rows = crate::netspeakers::merge(
-            &self.airplay.devices,
-            &self.upnp.devices,
-            &self.upnp.groups,
-            forced,
-        );
-        let ap_status = self
-            .airplay
-            .output
+    /// The addresses the stream is offered on (for copying).
+    pub fn stream_urls(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .upnp
+            .stream
             .as_ref()
-            .map(|o| o.status())
+            .map(|s| s.servers.iter().map(|(ip, srv)| srv.url(*ip)).collect())
             .unwrap_or_default();
+        v.sort();
+        v
+    }
+
+    /// Network speakers for MCP: the list with state.
+    pub fn network_list(&self) -> Vec<serde_json::Value> {
+        let rows = crate::netspeakers::merge(&self.upnp.devices, &self.upnp.groups);
         let up_status = self
             .upnp
             .status
@@ -587,22 +586,6 @@ impl CrateDeckApp {
             .unwrap_or_default();
         rows.iter()
             .map(|r| {
-                use crate::netspeakers::Route;
-                let (selected, state, volume) = match r.route {
-                    Route::AirPlay => (
-                        self.cfg.airplay.selected.contains(&r.key),
-                        ap_status
-                            .iter()
-                            .find(|s| s.id == r.key)
-                            .map(|s| crate::airplay_app::state_text(&s.state)),
-                        self.cfg.airplay.volumes.get(&r.key).copied(),
-                    ),
-                    _ => (
-                        self.cfg.upnp.selected.contains(&r.key),
-                        up_status.get(&r.key).map(status_text),
-                        self.cfg.upnp.volumes.get(&r.key).copied(),
-                    ),
-                };
                 serde_json::json!({
                     "id": r.key,
                     "name": r.name,
@@ -612,9 +595,9 @@ impl CrateDeckApp {
                     "rooms": r.rooms.iter().map(|x| x.name.clone()).collect::<Vec<_>>(),
                     "supported": r.unsupported.is_none(),
                     "unsupported_reason": r.unsupported,
-                    "selected": selected,
-                    "volume": volume,
-                    "state": state,
+                    "selected": self.cfg.upnp.selected.contains(&r.key),
+                    "volume": self.cfg.upnp.volumes.get(&r.key).copied(),
+                    "state": up_status.get(&r.key).map(status_text),
                 })
             })
             .collect()

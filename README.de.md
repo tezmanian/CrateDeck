@@ -307,18 +307,19 @@ Format), Playlist-Ordner mit einer Smart Playlist und die Vorschläge.*
   `third_party/link` mit dem C++-Compiler gebaut, den Rust ohnehin braucht (kein CMake, kein libclang). „Ableton Link“
   ist eine Bezeichnung der Ableton AG. Details (Englisch): [docs/sync.md](docs/sync.md).
 
-### Netzwerk-Lautsprecher (AirPlay, Sonos, DLNA)
+### Streaming: Netzwerk-Lautsprecher (Sonos, DLNA) und Live senden
 
-* **Netzwerk-Lautsprecher** (*Einstellungen → Audio → Netzwerk-Lautsprecher*): eine Liste für AirPlay- und
-  Sonos-/DLNA-Lautsprecher, jedes Gerät einmal mit dem Weg, der funktioniert. CrateDeck sendet den Master selbst an
-  AirPlay-1-Lautsprecher (mehrere im Gleichlauf, je eine Lautstärke) und spielt ihn auf **Sonos** (auch Gruppen, Räume
-  mit eigener Lautstärke, Titel in der Sonos-App) und anderen **DLNA-/UPnP-AV-Geräten**: Der Master wird als
-  HTTP-Stream bereitgestellt, der Lautsprecher bekommt per UPnP den Auftrag, ihn abzuspielen. Gedacht für Automix und
-  Partys: AirPlay verzögert um etwa 2 s, Sonos/DLNA um einige Sekunden; der Kopfhörer bleibt unverzögert, die
-  Kopfleiste zeigt die Verzögerung. Windows fragt einmal nach der Firewall (die Lautsprecher holen den Ton von diesem
-  Rechner). Ein „Netzwerk-Monitor“ zeigt, was die Geräte melden. **Nur gegen eine nachgebaute Sonos getestet – kein
-  echter Lautsprecher.** Details (Englisch): [docs/network-speakers.md](docs/network-speakers.md),
-  [docs/airplay.md](docs/airplay.md).
+![Einstellungen → Streaming](shots/streaming.png)
+
+* **Einstellungen → Streaming** enthält alles zum Streaming in einem Tab: die **Netzwerk-Lautsprecher**, **Live
+  senden** (Icecast / Shoutcast) und den **lokalen Stream-Server**, dazu einen Netzwerk-Monitor.
+* **Netzwerk-Lautsprecher:** CrateDeck spielt den Master auf **Sonos** (auch Gruppen, Räume mit eigener Lautstärke,
+  Titel in der Sonos-App) und anderen **DLNA-/UPnP-AV-Geräten**: Der Master wird als HTTP-Stream bereitgestellt, der
+  Lautsprecher bekommt per UPnP den Auftrag, ihn abzuspielen. Gedacht für Automix und Partys: einige Sekunden
+  Verzögerung, der Kopfhörer bleibt unverzögert, die Kopfleiste zeigt die Verzögerung. Windows fragt einmal nach der
+  Firewall (die Lautsprecher holen den Ton von diesem Rechner). Die Adresse des Stream-Servers lässt sich für jeden
+  anderen Player kopieren. AirPlay wurde entfernt (AirPlay 2 ist nicht geplant). **Nur gegen eine nachgebaute Sonos
+  getestet – kein echter Lautsprecher.** Details (Englisch): [docs/network-speakers.md](docs/network-speakers.md).
 
 ### Live senden und Sandbox
 
@@ -327,7 +328,7 @@ Format), Playlist-Ordner mit einer Smart Playlist und die Vorschläge.*
 * **ON AIR** (neben REC) sendet den Master an Icecast 2 (Ogg Opus oder MP3,
   optional TLS) oder Shoutcast v1 (MP3), mit dem Titel des wirklich hörbaren
   Tracks, und verbindet sich nach Netzabbrüchen neu. Server legst du unter
-  *Einstellungen → Senden* an; Passwörter liegen nur im Schlüsselbund des
+  *Einstellungen → Streaming* an; Passwörter liegen nur im Schlüsselbund des
   Systems. Details (Englisch): [docs/broadcast.md](docs/broadcast.md).
 * **SANDBOX** (Taste, `Strg+B`, MIDI-Ziel `sandbox`): Das Publikum hört den
   Mix unverändert weiter, während du im Kopfhörer frei probierst – springen,

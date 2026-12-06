@@ -1705,7 +1705,7 @@ mod tests {
     }
 
     #[test]
-    fn airplay_only_mutes_the_sound_card_but_not_the_master_tap() {
+    fn network_only_mutes_the_sound_card_but_not_the_master_tap() {
         let shared = Arc::new(Shared::new());
         let (mut tx, rx) = rtrb::RingBuffer::new(64);
         let (gtx, _grx) = rtrb::RingBuffer::new(8);

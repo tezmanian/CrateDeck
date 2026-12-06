@@ -7,7 +7,7 @@ the audio callback.
 
 ## Set up
 
-*Settings → Broadcast* (German: *Senden*), **+ New** profile:
+*Settings → Streaming* (German: *Streaming*; the Go live part), **+ New** profile:
 
 | Field | Icecast 2 | Shoutcast v1 |
 |---|---|---|

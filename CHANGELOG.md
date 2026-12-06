@@ -8,17 +8,20 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Network speakers: Sonos and DLNA next to AirPlay.** New crate `crates/upnp-out` (SSDP search on all interfaces,
+- **Network speakers: Sonos and DLNA over UPnP.** New crate `crates/upnp-out` (SSDP search on all interfaces,
   device description, SOAP `AVTransport`/`RenderingControl`, Sonos zone groups with the coordinator, DIDL-Lite, an
   HTTP stream server with a random token and ICY titles, a pretend Sonos for tests). The master is encoded once to MP3
   320 kbit/s and served to all speakers; the Sonos is told to play `x-rincon-mp3radio://…`, other renderers get
-  `http://…`; a speaker that stops by itself is started again. *Settings → Audio → Network speakers* replaces the
-  AirPlay section: one list (name/room, route, status, volume, delay), Sonos groups with their rooms, each device once
-  with the route that works, a shared "also / only" mode, "network: n speakers · about s delay" in the top bar
-  (headphones stay undelayed), a "Try AirPlay 1 anyway" switch for devices that say "AirPlay 2 only" and a network
-  monitor with the announced TXT entries and UPnP descriptions. MCP: `list_network_speakers`,
+  `http://…`; a speaker that stops by itself is started again. One list (name/room, route, status, volume, delay),
+  Sonos groups with their rooms, a mode "also the sound card / network only" (headphones stay undelayed), "Network:
+  n speakers · about s delay" in the top bar, a network monitor. MCP: `list_network_speakers`,
   `set_network_speakers`, `get_status.network_speakers`. The whole path is tested against the pretend Sonos in CI;
   **no real speaker was available** (`docs/QA.md` 11c, `docs/network-speakers.md`).
+- **Settings → Streaming:** the tab "Senden" became **Streaming** and holds everything about streaming in this order:
+  network speakers, Go live (Icecast / Shoutcast), the **local stream server** (network card, port, the address to
+  copy, listeners, "offer the stream even without a speaker"; MP3 320 kbit/s) and the network monitor (collapsed).
+  *Settings → Audio* only links there; a click on the network display in the top bar and "Set up server …" in the
+  ON AIR menu open the tab at the right section.
 - **HID controllers:** new crate `crates/hid-ctl` (device search every 2 s by vendor/product/usage page/usage/
   interface, one reader/writer thread per device with a time-limited read and a write queue, unplug and replug without
   a restart, recordings of input reports, udev rules `packaging/linux/70-cratedeck-hid.rules` in the tarball and
@@ -60,16 +63,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   (atomics only); jitter measured below 0.1 ms. The master clock also carries the
   prepared logic for Ableton Link (positions, phase, roles, tempo smoothing) – Link itself
   is not built in yet. See `docs/sync.md`. MCP `get_status` has `midi_clock` and `link`.
-- **AirPlay output:** own AirPlay 1 (RAOP) sender in `crates/airplay` – mDNS
-  discovery, ALAC/PCM, optional encryption and password, several speakers on one
-  time base with volume each, about 2 s target delay shown in the top bar,
-  headphones undelayed, titles delayed to match, reconnect after dropouts,
-  *AirPlay only* and *no sound card* modes, MCP `list_airplay_devices`/
-  `set_airplay_outputs`. AirPlay-2-only speakers are marked. Tested against a
-  built-in test receiver only. See `docs/airplay.md`.
 - **Live broadcast:** ON AIR sends the master to Icecast 2 (Ogg Opus or MP3,
   PUT with SOURCE fallback, optional TLS) or Shoutcast v1 (MP3). Server
-  profiles in *Settings → Broadcast*, passwords only in the system keyring,
+  profiles in *Settings → Streaming*, passwords only in the system keyring,
   connection test, reconnect after 1/2/5/10/30 s, titles of the track that is
   really heard (chained Ogg streams, admin interface for MP3), record while
   broadcasting, MCP `start_broadcast`/`stop_broadcast` (profiles read-only,
@@ -320,6 +316,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
   knob is labelled after the chosen channel effect.
 - **Keyboard:** a momentary key now releases exactly the action it pressed
   (before, `1` and `Shift+1` could release the other deck's hot cue).
+
+### Removed
+
+- **AirPlay.** The AirPlay 1 sender (`crates/airplay`), its settings, the "Try AirPlay 1 anyway" switch, the
+  `list_airplay_devices`/`set_airplay_outputs` MCP tools and the AirPlay fields of `get_status` are gone, together
+  with the dependencies only it used (`rsa`, `mdns-sd` and others). Sonos and DLNA go over UPnP; **AirPlay 2 is not
+  planned.** Settings files with old AirPlay entries load unchanged; the entries are ignored. The mode "network only
+  (sound card: headphones only)", the master tap and the option "use no audio device" stay.
 
 ### Fixed
 

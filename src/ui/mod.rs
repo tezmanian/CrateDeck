@@ -1,7 +1,6 @@
 //! All views. Layout (top to bottom): menu/status bar, both detail
 //! waveforms stacked, deck A | mixer | deck B, effect units, library.
 
-pub mod airplay_ui;
 pub mod automix_ui;
 pub mod broadcast_ui;
 pub mod browser;
@@ -133,8 +132,6 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
     midi_ui::windows(app, ctx);
     mixxx_ui::windows(app, ctx);
     broadcast_ui::password_dialog(app, ctx);
-    netspk_ui::monitor_window(app, ctx);
-    airplay_ui::password_dialog(app, ctx);
     sandbox_ui::dialog(app, ctx);
     sandbox_ui::banner(app, ctx);
     browser::remove_dialog(app, ctx);
@@ -350,7 +347,7 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 )
                 .on_hover_text(o.device.clone());
             }
-            airplay_ui::top_bar_label(app, ui);
+            netspk_ui::top_bar_label(app, ui);
             ui.add_space(8.0);
             let mut q = app.engine.shared.mixer.quantize.get();
             if widgets::toggle(ui, "QUANT", q, theme::LOOP, 58.0)

@@ -444,30 +444,12 @@ Testserver unter Linux (Paket `icecast2` oder ein Docker-Image), siehe
   Sandbox). Auf schwachen Rechnern mit 4 Decks und Stems prüfen, dass keine
   Dropouts entstehen.
 
-## 11c. AirPlay
-
-Siehe [airplay.md](airplay.md). Testlautsprecher: echter AirPlay-1-Lautsprecher
-oder `shairport-sync -a Test` auf einem Linux-Rechner im selben Netz.
-
-- [ ] **Ein Lautsprecher:** erscheint in der Liste, Häkchen setzen – Ton nach etwa 2 s,
-  Kopfleiste zeigt „AirPlay: 1 Lautsprecher · ca. 2,x s Verzögerung“, Kopfhörer ohne Verzögerung.
-- [ ] **Zwei Lautsprecher:** spielen im Gleichlauf (kein Echo), Lautstärke einzeln regelbar.
-- [ ] **Nur AirPlay:** Master schweigt auf der Soundkarte, Kopfhörer läuft; „Kein Audiogerät“ geht.
-- [ ] **Verschlüsselung (`et=1`):** ein echter Lautsprecher, der Verschlüsselung verlangt (z. B. AirPort Express), spielt mit rsa 0.10 weiter. `shairport-sync` arbeitet unverschlüsselt und kann das nicht prüfen.
-- [ ] **WLAN-Abbruch (10 s):** Meldung in der Statuszeile, danach wieder verbunden, Musik läuft weiter.
-- [ ] **Passwort:** Abfrage, falsches Passwort gibt klare Meldung, richtiges liegt im Schlüsselbund.
-- [ ] **AirPlay-2-Gerät** (HomePod): als „nicht unterstützt (nur AirPlay 2)“ markiert.
-- [ ] **Titel** auf dem Lautsprecher (falls angezeigt) wechseln mit der Verzögerung.
-- [ ] **Automix 1 Stunde** auf AirPlay: keine Aussetzer, Verzögerung bleibt stabil.
-- [ ] Das Ganze unter **Windows** (Firewall-Abfrage), **macOS** und **Linux**.
-
-### 11c-2. Sonos und DLNA (Netzwerk-Lautsprecher)
+## 11c. Streaming: Sonos, DLNA, lokaler Stream-Server (Einstellungen → Streaming)
 
 Siehe [network-speakers.md](network-speakers.md). Nötig: eine echte Sonos (René), möglichst zwei Räume; wenn vorhanden
 ein DLNA-Gerät (AV-Receiver, Smart-TV). Bisher nur gegen die nachgebaute Sonos getestet.
 
-- [ ] **Ein Raum:** *Einstellungen → Audio → Netzwerk-Lautsprecher*: die Sonos erscheint **einmal** mit „Sonos“ (auch wenn sie
-  sich als AirPlay-Gerät meldet). Häkchen: Ton nach einigen Sekunden, Kopfleiste „Netzwerk: 1 Lautsprecher · ca. 6 s
+- [ ] **Ein Raum:** *Einstellungen → Streaming → Netzwerk-Lautsprecher*: die Sonos erscheint mit „Sonos“. Häkchen: Ton nach einigen Sekunden, Kopfleiste „Netzwerk: 1 Lautsprecher · ca. 6 s
   Verzögerung“, Kopfhörer ohne Verzögerung.
 - [ ] **Windows-Firewall:** beim ersten Start fragt Windows; nach „Erlauben“ spielt es. Ohne Erlauben: Meldung „Stream nicht
   gefunden (Firewall?)“ (UPnP-Fehler 716) statt Stille ohne Hinweis.
@@ -479,11 +461,12 @@ ein DLNA-Gerät (AV-Receiver, Smart-TV). Bisher nur gegen die nachgebaute Sonos 
 - [ ] **WLAN kurz trennen** (Sonos oder Rechner, 10–20 s): Statuszeile „gestoppt“/Fehler, danach spielt es von selbst wieder.
 - [ ] **Nur Netzwerk:** Soundkarte schweigt, Kopfhörer läuft; Häkchen weg: Soundkarte spielt wieder.
 - [ ] **Sandbox an:** der Master (und damit Sonos) läuft unverändert weiter.
-- [ ] **Netzwerk-Monitor:** zeigt die TXT-Einträge der Sonos als AirPlay-Gerät (falls sie sich so meldet) und ihre
-  UPnP-Beschreibung; „Kopieren“ funktioniert. Das Ergebnis (insbesondere `et`, `cn`, `sf`/`flags`, `am`) an den
-  Fehlerbericht hängen: Daraus lässt sich ablesen, warum CrateDeck sie als „nur AirPlay 2“ einstuft.
-- [ ] **„AirPlay 1 trotzdem versuchen“** bei einem Gerät, das „nur AirPlay 2“ meldet (HomePod, neuere Sonos): Das Ergebnis
-  (spielt / Aussetzer / abgelehnt) notieren.
+- [ ] **Netzwerk-Monitor** (eingeklappt, unten im Tab): zeigt die UPnP-Beschreibung der Sonos und die Gruppen; „Kopieren“
+  funktioniert.
+- [ ] **Lokaler Stream-Server:** unter „Lokaler Stream-Server“ steht die Adresse; in VLC (Netzwerkstream öffnen) spielt sie mit
+  Titel; „Netzwerkkarte“ und „Port“ ändern die Adresse; mit „auch ohne Lautsprecher“ läuft der Server ohne Auswahl.
+- [ ] **Klick auf die Netzwerk-Anzeige** oben und **Rechtsklick auf ON AIR → Server einrichten** öffnen den Tab Streaming an
+  der passenden Stelle.
 - [ ] **DLNA-Gerät** (falls vorhanden): erscheint als „DLNA“, spielt den Stream (Plain-`http://`), Lautstärke und Stopp gehen.
 - [ ] Unter **macOS** und **Linux** (Firewall des Systems; mehrere Netzwerkkarten: die richtige wird benutzt).
 
@@ -580,14 +563,13 @@ genannten Abschnitten dieser Datei.
 | Aufnahme/Senden mit Live-Quellen | – (nur Master-Tap) | Aufnahme und Icecast-Test mit Mikrofon und Live-Deck | 11, 11a |
 | MIDI Clock | Zeittests der Planung, Jitter gemessen | Drumcomputer/Synthesizer mit MIDI-Eingang | 11d |
 | Ableton Link | gebaut aus dem Link-Quelltext, Adaptertests | eine zweite Link-App (Ableton Live, Traktor, …) im selben Netz, je System | 11d |
-| AirPlay | Protokolltests, Gegenstelle simuliert | echte AirPlay-1-Lautsprecher (mehrere, mit und ohne Passwort) | 11c |
-| Sonos, DLNA (UPnP) | nachgebaute Sonos (Suche, SOAP, Stream, Titel, Neustart), Merge der Liste | eine echte Sonos (ein Raum, eine Gruppe), Windows-Firewall, möglichst ein DLNA-Gerät | 11c-2 |
+| Sonos, DLNA (UPnP) | nachgebaute Sonos (Suche, SOAP, Stream, Titel, Neustart), Merge der Liste | eine echte Sonos (ein Raum, eine Gruppe), Windows-Firewall, möglichst ein DLNA-Gerät | 11c |
 | Icecast/Shoutcast | Server simuliert | ein Icecast-Server (und möglichst Shoutcast) | 11a |
 | KI-Stems (HTDemucs) und DSP-Rückfall | Modell-Download-Logik, Rückfall | Download des Modells, Laufzeit auf schwächerem Rechner | 4 |
 | Pakete: Windows-Installer, macOS-App, Linux-Tarball und AppImage | CI baut sie | Start auf je einem sauberen Rechner; macOS: Signierung/Notarisierung, „Eingabeüberwachung“; Linux: AppImage auf mindestens zwei Distributionen, udev-Regel | – (README, Release-Seite) |
 
 **Reihenfolge-Vorschlag:** (1) ein Rechner je System: Start, Audio, Pakete; (2) Controller (MIDI, dann HID); (3)
-Plattenspieler: Live-Deck, danach Timecode relativ und absolut; (4) Mikrofon und Sandbox; (5) Netz: Link, AirPlay,
+Plattenspieler: Live-Deck, danach Timecode relativ und absolut; (4) Mikrofon und Sandbox; (5) Netz: Link, Sonos,
 Icecast. Ergebnisse und Auffälligkeiten als Issues melden (Vorlage „Controller mapping“ bzw. „Bug“); fehlgeschlagene
 Teile aus der Tabelle streichen oder im README als „ungeprüft“ lassen, nicht stillschweigend ausliefern.
 

@@ -232,7 +232,7 @@ pub struct MixerParams {
     pub cue_volume: AtomicF32,
     /// Split cue mode for stereo outputs: left = cue (mono), right = master (mono).
     pub cue_split: Flag,
-    /// The master is not sent to the sound card (AirPlay only); the tap,
+    /// The master is not sent to the sound card (network only); the tap,
     /// recording and broadcast still get it.
     pub master_mute: Flag,
     /// First output channel (0-based) of the master pair.

@@ -80,7 +80,8 @@ pub fn on_air_button(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         }
         if ui.button(tr("Server einrichten …")).clicked() {
             app.settings.open = true;
-            app.settings.tab = super::settings::BROADCAST_TAB;
+            app.settings.tab = super::settings::STREAMING_TAB;
+            app.settings.focus = Some("broadcast");
             ui.close_menu();
         }
     });
@@ -96,8 +97,29 @@ pub fn on_air_button(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     }
 }
 
-/// Settings → Broadcast.
-pub fn settings_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+/// Settings → Streaming: network speakers, live broadcast, the local stream
+/// server, the network monitor.
+pub fn streaming_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+    super::netspk_ui::speakers_section(app, ui);
+    ui.add_space(8.0);
+    ui.separator();
+    super::netspk_ui::heading(
+        app,
+        ui,
+        tr("Live senden (Icecast / Shoutcast)"),
+        "broadcast",
+    );
+    settings_tab(app, ui);
+    ui.add_space(8.0);
+    ui.separator();
+    super::netspk_ui::server_section(app, ui);
+    ui.add_space(8.0);
+    ui.separator();
+    super::netspk_ui::monitor_section(app, ui);
+}
+
+/// The live broadcast part of the Streaming tab.
+fn settings_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     super::sandbox_ui::setting(app, ui);
     ui.separator();
     ui.label(RichText::new(tr("Server-Profile")).strong());

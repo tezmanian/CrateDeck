@@ -302,17 +302,19 @@ format), playlist folders with a smart playlist and the suggestions panel.*
   from the `third_party/link` submodule with the C++ compiler Rust already needs (no CMake, no libclang).
   "Ableton Link" is a name of Ableton AG. Details: [docs/sync.md](docs/sync.md).
 
-### Network speakers (AirPlay, Sonos, DLNA)
+### Streaming: network speakers (Sonos, DLNA) and going live
 
-* **Network speakers** (*Settings → Audio → Network speakers*): one list for AirPlay and Sonos/DLNA speakers, each
-  device once with the route that works. CrateDeck sends the master itself to AirPlay 1 speakers (several in sync,
-  volume each) and plays it on **Sonos** (also groups, rooms with their own volume, title in the Sonos app) and
-  other **DLNA/UPnP-AV** renderers by serving the master as an HTTP stream and telling the speaker over UPnP to
-  play it. Made for Automix and parties: AirPlay delays by about 2 s, Sonos/DLNA by several seconds; the headphones
-  stay undelayed and the top bar shows the delay. Windows asks once for the firewall (the speakers fetch the sound
-  from this computer). A "network monitor" shows what the devices announce. **Tested against a pretend Sonos only –
-  no real speaker was available.** Details: [docs/network-speakers.md](docs/network-speakers.md),
-  [docs/airplay.md](docs/airplay.md).
+![Settings → Streaming](shots/streaming.png)
+
+* **Settings → Streaming** has everything about streaming in one tab: the **network speakers**, **Go live** (Icecast /
+  Shoutcast) and the **local stream server**, plus a network monitor.
+* **Network speakers:** CrateDeck plays the master on **Sonos** (also groups, rooms with their own volume, title in
+  the Sonos app) and other **DLNA/UPnP-AV** renderers by serving the master as an HTTP stream and telling the speaker
+  over UPnP to play it. Made for Automix and parties: several seconds of delay, the headphones stay undelayed and the
+  top bar shows the delay. Windows asks once for the firewall (the speakers fetch the sound from this computer). The
+  stream server's address can be copied for any other player. AirPlay was removed (AirPlay 2 is not planned).
+  **Tested against a pretend Sonos only – no real speaker was available.** Details:
+  [docs/network-speakers.md](docs/network-speakers.md).
 
 ### Live broadcast and sandbox
 
@@ -321,7 +323,7 @@ format), playlist folders with a smart playlist and the suggestions panel.*
 * **ON AIR** (next to REC) sends the master to Icecast 2 (Ogg Opus or MP3,
   optionally TLS) or Shoutcast v1 (MP3), with the title of the track that is
   really heard, reconnecting after network breaks. Servers are set up in
-  *Settings → Broadcast*; passwords stay in the system keyring. Details:
+  *Settings → Streaming*; passwords stay in the system keyring. Details:
   [docs/broadcast.md](docs/broadcast.md).
 * **SANDBOX** (button, `Ctrl+B`, MIDI target `sandbox`): the audience keeps
   hearing the mix unchanged while you try things out in the headphones – jump,

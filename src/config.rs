@@ -123,8 +123,6 @@ pub struct AppConfig {
     pub broadcast: crate::broadcast::profiles::BroadcastConfig,
     /// What to do with cue changes when leaving the sandbox.
     pub sandbox_keep: crate::sandbox_app::KeepCues,
-    /// AirPlay speakers and mode.
-    pub airplay: crate::airplay_app::AirplayConfig,
 }
 
 impl AppConfig {
@@ -236,7 +234,6 @@ impl Default for AppConfig {
             audio_offer_declined: Vec::new(),
             broadcast: Default::default(),
             sandbox_keep: Default::default(),
-            airplay: Default::default(),
         }
     }
 }
@@ -408,6 +405,49 @@ mod deck_count_tests {
     }
 
     #[test]
+    fn an_old_file_with_airplay_settings_loads_and_the_fields_are_ignored() {
+        let old = r#"
+bpm_min = 80.0
+
+[airplay]
+selected = ["AA:BB"]
+mode = "Only"
+latency_secs = 3.0
+force_airplay1 = ["AA:BB"]
+
+[airplay.names]
+"AA:BB" = "Küche"
+
+[upnp]
+selected = ["uuid:RINCON_A"]
+display_delay_secs = 7.0
+"#;
+        let c: AppConfig = toml::from_str(old).expect("loads without the AirPlay code");
+        assert_eq!(c.bpm_min, 80.0);
+        assert_eq!(c.upnp.selected, ["uuid:RINCON_A"]);
+        assert_eq!(c.upnp.display_delay_secs, 7.0);
+        assert_eq!(
+            c.upnp.mode,
+            Mode::Extra,
+            "the old AirPlay mode is not carried over"
+        );
+        // Saved again, the AirPlay table is gone.
+        let text = toml::to_string_pretty(&c).unwrap();
+        assert!(!text.contains("airplay"), "{text}");
+    }
+
+    #[test]
+    fn the_stream_server_settings_survive_a_restart() {
+        let mut c = AppConfig::default();
+        c.upnp.interface = Some("192.168.1.5".into());
+        c.upnp.port = 8123;
+        c.upnp.serve_always = true;
+        c.upnp.mode = Mode::Only;
+        let back: AppConfig = toml::from_str(&toml::to_string_pretty(&c).unwrap()).unwrap();
+        assert_eq!(back.upnp, c.upnp);
+    }
+
+    #[test]
     fn the_grid_toggle_survives_a_restart() {
         assert!(AppConfig::default().show_grid, "on by default");
         let c = AppConfig {
@@ -432,8 +472,19 @@ mod deck_count_tests {
     }
 }
 
-/// Settings of the UPnP / DLNA / Sonos speakers (the common list shows them
-/// next to AirPlay).
+/// Where the master goes besides the stream: the sound card plays it too, or
+/// only the headphones (network only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Mode {
+    /// The sound card plays the master too.
+    #[default]
+    Extra,
+    /// Only the network: the sound card gets just the headphones.
+    Only,
+}
+
+/// Settings of the network speakers (Sonos, UPnP / DLNA) and of the local
+/// stream server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpnpConfig {
@@ -445,6 +496,15 @@ pub struct UpnpConfig {
     pub volumes: std::collections::BTreeMap<String, f32>,
     /// The delay shown for these speakers in seconds (display only).
     pub display_delay_secs: f32,
+    /// Also or only (network only: the sound card plays just the headphones).
+    pub mode: Mode,
+    /// Offer the stream even when no speaker is chosen (for another player).
+    pub serve_always: bool,
+    /// Network interface (its address) the server listens on; `None` = the
+    /// one each speaker is reached on.
+    pub interface: Option<String>,
+    /// Port of the stream server (0 = a free one).
+    pub port: u16,
 }
 
 impl Default for UpnpConfig {
@@ -454,6 +514,10 @@ impl Default for UpnpConfig {
             names: Default::default(),
             volumes: Default::default(),
             display_delay_secs: 6.0,
+            mode: Mode::Extra,
+            serve_always: false,
+            interface: None,
+            port: 0,
         }
     }
 }

@@ -34,7 +34,7 @@ pub struct AudioConfig {
     /// Split headphone mode on stereo devices.
     pub cue_split: bool,
     /// No sound card: the engine runs on a timer (silent output) – for
-    /// playing only through AirPlay.
+    /// playing only through the network speakers.
     pub no_device: bool,
 }
 
