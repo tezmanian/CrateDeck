@@ -32,6 +32,77 @@ pub struct ExportAsk {
 pub struct MixxxState {
     review: Option<Review>,
     export: Option<ExportAsk>,
+    update: Option<UpdateUi>,
+}
+
+/// "Mappings aus Mixxx laden …".
+struct UpdateUi {
+    tag: String,
+    stage: Stage,
+    rx: Option<crossbeam_channel::Receiver<UpdateMsg>>,
+}
+
+enum Stage {
+    /// Waiting for the user's confirmation.
+    Ask,
+    /// Downloading and checking.
+    Busy(String),
+    /// The list.
+    List {
+        items: Vec<(crate::mixxx_update::Candidate, bool)>,
+        only_changed: bool,
+    },
+    Failed(String),
+}
+
+enum UpdateMsg {
+    Latest(String),
+    Progress(String),
+    Done(Vec<crate::mixxx_update::Candidate>),
+    Failed(String),
+}
+
+/// Fetch the release in the background: download, unpack `res/controllers`
+/// only, check every mapping with the trial run.
+fn start_download(tag: String, tx: crossbeam_channel::Sender<UpdateMsg>) {
+    use crate::mixxx_update as up;
+    std::thread::spawn(move || {
+        let run = || -> Result<Vec<up::Candidate>, String> {
+            if !up::valid_tag(&tag) {
+                return Err(tr("Ungültige Versionsnummer").to_string());
+            }
+            let dir = up::source_dir().join(&tag);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let zip = dir.join("source.zip");
+            let _ = tx.send(UpdateMsg::Progress(
+                tr("Lade den Quelltext von GitHub …").to_string(),
+            ));
+            let sha = up::download(&up::zip_url(&tag), &zip)?;
+            let ctl = dir.join("controllers");
+            let _ = std::fs::remove_dir_all(&ctl);
+            std::fs::create_dir_all(&ctl).map_err(|e| e.to_string())?;
+            let _ = tx.send(UpdateMsg::Progress(
+                tr("Entpacke res/controllers …").to_string(),
+            ));
+            let n = up::extract_controllers(&zip, &ctl)?;
+            let _ = std::fs::remove_file(&zip);
+            if n == 0 {
+                return Err(tr("Keine Controller-Mappings im Archiv").to_string());
+            }
+            let mut st = up::load_state();
+            st.tag = tag.clone();
+            st.sha256 = sha;
+            up::save_state(&st)?;
+            let _ = tx.send(UpdateMsg::Progress(
+                tr("Prüfe die Mappings (Probelauf) …").to_string(),
+            ));
+            Ok(up::scan(&ctl, &st.taken, is_en()))
+        };
+        let _ = tx.send(match run() {
+            Ok(v) => UpdateMsg::Done(v),
+            Err(e) => UpdateMsg::Failed(e),
+        });
+    });
 }
 
 /// Folder of the imported Mixxx mappings.
@@ -154,6 +225,20 @@ fn accept(r: &Review) -> Result<PathBuf, String> {
 pub fn buttons(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.horizontal_wrapped(|ui| {
         if ui
+            .button(tr("Mappings aus Mixxx laden …"))
+            .on_hover_text(tr(
+                "Lädt nach Bestätigung eine Mixxx-Version von GitHub und bietet die enthaltenen MIDI-Mappings an",
+            ))
+            .clicked()
+        {
+            let st = crate::mixxx_update::load_state();
+            app.midi.mixxx.update = Some(UpdateUi {
+                tag: st.tag,
+                stage: Stage::Ask,
+                rx: None,
+            });
+        }
+        if ui
             .button(tr("Mixxx-Mapping importieren …"))
             .on_hover_text(tr(
                 "Liest eine .midi.xml aus Mixxx und zeigt vor dem Übernehmen, was davon in CrateDeck funktioniert",
@@ -187,6 +272,153 @@ pub fn buttons(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             });
         }
     });
+}
+
+/// The update window.
+fn update_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
+    use crate::mixxx_update as up;
+    let Some(u) = app.midi.mixxx.update.as_mut() else {
+        return;
+    };
+    if let Some(rx) = &u.rx {
+        while let Ok(m) = rx.try_recv() {
+            match m {
+                UpdateMsg::Latest(t) => {
+                    u.tag = t;
+                    u.stage = Stage::Ask;
+                }
+                UpdateMsg::Progress(s) => u.stage = Stage::Busy(s),
+                UpdateMsg::Done(v) => {
+                    u.stage = Stage::List {
+                        items: v.into_iter().map(|c| (c, false)).collect(),
+                        only_changed: true,
+                    }
+                }
+                UpdateMsg::Failed(e) => u.stage = Stage::Failed(e),
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+    }
+    let mut close = false;
+    let mut start = false;
+    let mut find_latest = false;
+    let mut take: Vec<(String, String)> = Vec::new();
+    egui::Window::new(tr("Mappings aus Mixxx laden"))
+        .collapsible(false)
+        .default_width(560.0)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| match &mut u.stage {
+            Stage::Ask => {
+                ui.label(tr(
+                    "Das lädt den Quelltext einer Mixxx-Version von github.com (rund 100 MB) und entpackt nur den Ordner res/controllers. Die Mappings enthalten fremden Skriptcode; er läuft erst, wenn du ein Mapping übernimmst, und dann in einer abgeschotteten Umgebung mit Zeit- und Speichergrenze. Es wird nie automatisch geladen.",
+                ));
+                ui.horizontal(|ui| {
+                    ui.label(tr("Version (Tag):"));
+                    ui.text_edit_singleline(&mut u.tag);
+                    if ui.button(tr("Neueste suchen")).clicked() {
+                        find_latest = true;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(up::valid_tag(&u.tag), egui::Button::new(tr("Laden")))
+                        .clicked()
+                    {
+                        start = true;
+                    }
+                    if ui.button(tr("Abbrechen")).clicked() {
+                        close = true;
+                    }
+                });
+            }
+            Stage::Busy(s) => {
+                ui.label(s.as_str());
+                ui.spinner();
+            }
+            Stage::Failed(e) => {
+                ui.label(RichText::new(e.as_str()).color(theme::RED));
+                if ui.button(tr("Schließen")).clicked() {
+                    close = true;
+                }
+            }
+            Stage::List { items, only_changed } => {
+                ui.horizontal(|ui| {
+                    ui.checkbox(only_changed, tr("nur neue und geänderte"));
+                    if ui.button(tr("Alle sichtbaren wählen")).clicked() {
+                        for (c, on) in items.iter_mut() {
+                            if c.changed || !*only_changed {
+                                *on = true;
+                            }
+                        }
+                    }
+                });
+                egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
+                    for (c, on) in items.iter_mut() {
+                        if *only_changed && !c.changed {
+                            continue;
+                        }
+                        ui.checkbox(on, &c.name);
+                        ui.label(RichText::new(&c.summary).size(10.5).color(theme::TEXT_DIM));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.button(tr("Übernehmen")).clicked() {
+                        take = items
+                            .iter()
+                            .filter(|(_, on)| *on)
+                            .map(|(c, _)| (c.file.clone(), c.hash.clone()))
+                            .collect();
+                        close = true;
+                    }
+                    if ui.button(tr("Abbrechen")).clicked() {
+                        close = true;
+                    }
+                });
+            }
+        });
+    if find_latest || start {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        if find_latest {
+            let t2 = tx.clone();
+            std::thread::spawn(move || {
+                let _ = t2.send(match up::latest_tag() {
+                    Ok(t) => UpdateMsg::Latest(t),
+                    Err(e) => UpdateMsg::Failed(e),
+                });
+            });
+        } else {
+            start_download(u.tag.clone(), tx);
+        }
+        u.rx = Some(rx);
+        u.stage = Stage::Busy(tr("Bitte warten …").to_string());
+    }
+    if !take.is_empty() {
+        let tag = u.tag.clone();
+        let dir = up::source_dir().join(&tag).join("controllers");
+        let mut st = up::load_state();
+        let mut ok = 0;
+        for (f, hash) in &take {
+            let path = dir.join(f);
+            match load(&path).and_then(|r| accept(&r).map(|_| r)) {
+                Ok(_) => {
+                    st.taken.insert(f.clone(), hash.clone());
+                    ok += 1;
+                }
+                Err(e) => tracing::warn!("Mixxx-Mapping {f}: {e}"),
+            }
+        }
+        let _ = up::save_state(&st);
+        app.set_status(
+            tf!(
+                "{ok} Mixxx-Mappings übernommen (Version {tag})",
+                "{ok} Mixxx mappings imported (version {tag})"
+            ),
+            false,
+        );
+    }
+    if close {
+        app.midi.mixxx.update = None;
+    }
 }
 
 fn coverage_text(c: &Coverage) -> String {
@@ -275,6 +507,7 @@ pub fn windows(app: &mut CrateDeckApp, ctx: &egui::Context) {
         None => {}
     }
 
+    update_window(app, ctx);
     let mut done = false;
     let mut write: Option<Mapping> = None;
     if let Some(x) = &app.midi.mixxx.export {

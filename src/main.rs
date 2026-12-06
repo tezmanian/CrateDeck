@@ -46,6 +46,7 @@ mod midi_targets;
 mod migrate;
 mod mix_link;
 mod mixxx_host;
+mod mixxx_update;
 mod pads;
 mod playhead;
 mod preview_player;
