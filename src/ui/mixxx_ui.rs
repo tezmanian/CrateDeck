@@ -17,6 +17,8 @@ use crate::i18n::{is_en, tr};
 pub struct Review {
     imported: Imported,
     xml_path: PathBuf,
+    /// Trial run of the scripts (init and every script function once).
+    probe: Option<mixxx_script::probe::ProbeResult>,
 }
 
 /// Export waiting for the user's decision.
@@ -78,9 +80,18 @@ pub fn imported_mappings() -> Vec<(String, Mapping)> {
 fn load(path: &Path) -> Result<Review, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let preset = mixxx::parse_xml(&text).map_err(|e| e.to_string())?;
+    let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    // The scripts run sandboxed with time and memory limits; a broken one
+    // only ends up in the report.
+    let probe = if preset.scripts.is_empty() {
+        None
+    } else {
+        mixxx_script::probe::probe(&text, move |n| std::fs::read_to_string(dir.join(n)).ok()).ok()
+    };
     Ok(Review {
         imported: mixxx::import(&preset),
         xml_path: path.to_path_buf(),
+        probe,
     })
 }
 
@@ -175,6 +186,25 @@ pub fn windows(app: &mut CrateDeckApp, ctx: &egui::Context) {
                 ui.label(RichText::new(&m.source).size(11.0).color(theme::TEXT_DIM));
                 ui.separator();
                 ui.label(coverage_text(&r.imported.coverage));
+                if let Some(p) = &r.probe {
+                    let text = match (&p.init_error, p.handlers_failed.first()) {
+                        (None, None) => tf!(
+                            "Probelauf der Skripte: bestanden ({} Funktionen)",
+                            "Trial run of the scripts: passed ({} functions)",
+                            p.handlers_ok
+                        ),
+                        (Some(e), _) => tf!(
+                            "Probelauf der Skripte: fehlgeschlagen – {e}",
+                            "Trial run of the scripts: failed – {e}"
+                        ),
+                        (None, Some((f, e))) => tf!(
+                            "Probelauf der Skripte: {} Funktionen fehlerhaft, z. B. {f}: {e}",
+                            "Trial run of the scripts: {} functions failed, e.g. {f}: {e}",
+                            p.handlers_failed.len()
+                        ),
+                    };
+                    ui.label(RichText::new(text).size(11.0).color(theme::TEXT_DIM));
+                }
                 if r.imported.coverage.script > 0 {
                     ui.label(
                         RichText::new(tr(
