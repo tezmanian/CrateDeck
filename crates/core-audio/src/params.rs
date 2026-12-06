@@ -173,6 +173,9 @@ pub struct MixerParams {
     pub cue_volume: AtomicF32,
     /// Split cue mode for stereo outputs: left = cue (mono), right = master (mono).
     pub cue_split: Flag,
+    /// The master is not sent to the sound card (AirPlay only); the tap,
+    /// recording and broadcast still get it.
+    pub master_mute: Flag,
     /// First output channel (0-based) of the master pair.
     pub master_channel: AtomicU32Cell,
     /// First output channel (0-based) of the headphone pair; `u32::MAX` = none.
@@ -203,6 +206,7 @@ impl Default for MixerParams {
             cue_mix: AtomicF32::new(0.0),
             cue_volume: AtomicF32::new(0.8),
             cue_split: Flag::new(false),
+            master_mute: Flag::new(false),
             master_channel: AtomicU32Cell::new(0),
             cue_channel: AtomicU32Cell::new(u32::MAX),
             limiter: Flag::new(true),
@@ -712,6 +716,7 @@ impl Shared {
         cp_f32(&m.cue_mix, &n.cue_mix);
         cp_f32(&m.cue_volume, &n.cue_volume);
         cp_flag(&m.cue_split, &n.cue_split);
+        cp_flag(&m.master_mute, &n.master_mute);
         cp_u32(&m.master_channel, &n.master_channel);
         cp_u32(&m.cue_channel, &n.cue_channel);
         cp_flag(&m.limiter, &n.limiter);

@@ -32,6 +32,9 @@ pub struct AudioConfig {
     pub cue_channel: Option<u32>,
     /// Split headphone mode on stereo devices.
     pub cue_split: bool,
+    /// No sound card: the engine runs on a timer (silent output) – for
+    /// playing only through AirPlay.
+    pub no_device: bool,
 }
 
 impl Default for AudioConfig {
@@ -44,6 +47,7 @@ impl Default for AudioConfig {
             master_channel: 0,
             cue_channel: None,
             cue_split: false,
+            no_device: false,
         }
     }
 }

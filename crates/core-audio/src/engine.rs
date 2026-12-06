@@ -1126,12 +1126,13 @@ impl EngineCore {
         let mc = mixer.master_channel.get() as usize;
         let cc = mixer.cue_channel.get() as usize;
         let split = mixer.cue_split.get();
+        let mute = mixer.master_mute.get();
         for v in out.iter_mut() {
             *v = 0.0;
         }
         for i in 0..n {
             let frame = &mut out[i * channels..(i + 1) * channels];
-            let m = self.master_buf[i];
+            let m = if mute { [0.0; 2] } else { self.master_buf[i] };
             let c = self.cue_buf[i];
             if channels == 1 {
                 frame[0] = 0.5 * (m[0] + m[1]);
@@ -1425,6 +1426,34 @@ mod tests {
         run4(&mut b, 5);
         assert_eq!(bsh.deck_status[0].hot_cues[2].get(), 3.0);
         assert_eq!(bsh.deck_status[0].cue_point.get(), 1.0);
+    }
+
+    #[test]
+    fn airplay_only_mutes_the_sound_card_but_not_the_master_tap() {
+        let shared = Arc::new(Shared::new());
+        let (mut tx, rx) = rtrb::RingBuffer::new(64);
+        let (gtx, _grx) = rtrb::RingBuffer::new(8);
+        let (ttx, mut trx) = rtrb::RingBuffer::new(crate::tap::TAP_RING);
+        let mut e = EngineCore::new(shared.clone(), 48_000, rx, gtx, Some(ttx));
+        load(&mut tx, 0, 1, 120.0, true);
+        shared.mixer.cue_channel.set(2);
+        shared.decks[0].pfl.set(true);
+        shared.mixer.master_mute.set(true);
+        let (m, c) = run4(&mut e, 10);
+        assert!(m.iter().all(|v| *v == 0.0), "sound card master is silent");
+        assert!(
+            c.iter().any(|v| v.abs() > 0.01),
+            "the headphones still play"
+        );
+        // The tap carries the real master.
+        let mut tapped = 0.0f32;
+        while let Ok(v) = trx.pop() {
+            tapped = tapped.max(v.abs());
+        }
+        assert!(tapped > 0.1, "tap {tapped}");
+        shared.mixer.master_mute.set(false);
+        let (m, _) = run4(&mut e, 5);
+        assert!(m.iter().any(|v| v.abs() > 0.01));
     }
 
     /// Measurement for docs/QA.md:

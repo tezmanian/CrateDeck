@@ -193,7 +193,7 @@ impl Engine {
             core.attach_sandbox(sandbox, frozen.clone());
             core
         };
-        let result = if silent {
+        let result = if silent || cfg.no_device {
             Err("stumm".to_string())
         } else {
             output::start_cpal(cfg, self.shared.clone(), &mut make_core)
