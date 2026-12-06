@@ -420,6 +420,9 @@ pub struct Shared {
     pub automix: AutomixStatus,
     /// Library preview status.
     pub preview: crate::preview::PreviewStatus,
+    /// Beat and tempo of the sync master, once per callback (MIDI Clock,
+    /// Link). Always the real master, also during the sandbox.
+    pub clock: crate::clock::ClockShared,
     /// Common time base for position timestamps (audio and GUI threads).
     pub epoch: std::time::Instant,
 }
@@ -437,6 +440,7 @@ impl Default for Shared {
             sampler_status: SamplerStatus::default(),
             automix: AutomixStatus::default(),
             preview: Default::default(),
+            clock: Default::default(),
             epoch: std::time::Instant::now(),
         }
     }

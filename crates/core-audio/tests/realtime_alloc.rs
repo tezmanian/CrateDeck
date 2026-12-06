@@ -393,6 +393,8 @@ fn audio_callback_never_allocates() {
         0,
         "the audio callback allocated or freed memory"
     );
+    let (_, clock) = shared.clock.read().expect("the clock is published");
+    assert!(clock.host_ns > 0, "clock snapshot written by the callback");
     assert!(phases.contains(&phase::TRANSITION), "phases {phases:?}");
     assert_eq!(phases.last(), Some(&phase::DONE), "phases {phases:?}");
     assert!(out.iter().any(|v| v.abs() > 0.01), "audible output");

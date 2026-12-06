@@ -608,6 +608,42 @@ impl EngineCore {
         }
     }
 
+    /// Tell the clock (MIDI Clock, Link) where the sync master is: beat at
+    /// the start of this callback, effective tempo, time. Atomics only.
+    fn publish_clock(&self, frames: usize) {
+        // Only the real master core: the sandbox copy has its own state.
+        if self.headphones_only {
+            return;
+        }
+        let stamp = self.shared.epoch.elapsed().as_nanos() as u64;
+        let mut s = crate::clock::ClockSnapshot {
+            host_ns: stamp,
+            frames: frames as u32,
+            ..Default::default()
+        };
+        // The sync leader, else the deck chosen as master, else the deck
+        // that plays and was started first.
+        let src = self
+            .leader
+            .filter(|&l| self.master_ok(l))
+            .or(self.master_pref.filter(|&m| self.master_ok(m)))
+            .or_else(|| {
+                (0..NUM_DECKS)
+                    .filter(|&i| self.master_ok(i))
+                    .min_by_key(|&i| self.decks[i].started)
+            });
+        if let Some(l) = src {
+            let d = &self.decks[l];
+            let len = d.beat_len();
+            if len > 0.0 {
+                s.beat = d.beat_index();
+                s.bpm = 60.0 * f64::from(self.sr) * d.tempo.abs() / len;
+                s.playing = s.bpm > 0.0;
+            }
+        }
+        self.home.clock.write(&s);
+    }
+
     /// Fill an interleaved output buffer with `channels` channels.
     pub fn process(&mut self, out: &mut [f32], channels: usize) {
         // 1. Commands (bounded so a flood can't starve the callback). With
@@ -634,6 +670,7 @@ impl EngineCore {
         }
         let channels = channels.max(1);
         let total = out.len() / channels;
+        self.publish_clock(total);
         let mut done = 0;
         while done < total {
             let n = (total - done).min(MAX_BLOCK);
@@ -1617,6 +1654,32 @@ mod tests {
         run4(&mut e, 40);
         assert!(sh.deck_status[1].playing.get());
         assert_eq!(sh.automix.phase.get(), phase::DONE);
+    }
+
+    #[test]
+    fn the_clock_follows_the_real_master_also_during_the_sandbox() {
+        let (mut e, mut tx, sh) = sandbox_setup();
+        load(&mut tx, 0, 1, 120.0, true);
+        run4(&mut e, 20);
+        let (v1, a) = sh.clock.read().expect("published");
+        assert!(a.playing && (a.bpm - 120.0).abs() < 0.5, "{a:?}");
+        run4(&mut e, 50); // 0.5 s = one beat at 120 BPM
+        let (v2, b) = sh.clock.read().unwrap();
+        assert!(v2 > v1);
+        assert!(((b.beat - a.beat) - 1.0).abs() < 0.05, "{} beats", b.beat - a.beat);
+        assert!(b.host_ns > a.host_ns);
+        // The sandbox starts; the DJ stops the deck there. The audience's
+        // master (and with it the clock) plays on.
+        tx.push(Command::Sandbox(true)).unwrap();
+        run4(&mut e, 5);
+        tx.push(Command::Pause(0)).unwrap();
+        run4(&mut e, 30);
+        let (_, c) = sh.clock.read().unwrap();
+        assert!(c.playing, "the sandbox does not stop the clock: {c:?}");
+        // A master command stops the real deck: the clock says stopped.
+        to_master(&mut tx, Command::Pause(0));
+        run4(&mut e, 5);
+        assert!(!sh.clock.read().unwrap().1.playing);
     }
 
     #[test]
