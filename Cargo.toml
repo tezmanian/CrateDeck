@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/core-audio", "crates/analysis", "crates/library", "crates/midi", "crates/stretch"]
+members = [".", "crates/airplay", "crates/core-audio", "crates/analysis", "crates/library", "crates/midi", "crates/stretch"]
 exclude = ["vendor"]
 resolver = "2"
 
