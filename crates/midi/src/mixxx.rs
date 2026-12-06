@@ -257,6 +257,18 @@ pub struct Missing {
     pub reason: String,
 }
 
+/// State of the script layer for a mapping's scripts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ScriptLayer {
+    /// Not connected / not tried: script entries do not count as supported.
+    #[default]
+    Inactive,
+    /// The trial run of `init()` and the used functions passed.
+    Ok,
+    /// The trial run failed (message).
+    Failed(String),
+}
+
 /// What came over and what did not.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Coverage {
@@ -268,6 +280,8 @@ pub struct Coverage {
     pub script: usize,
     /// Not supported, with the reason.
     pub missing: Vec<Missing>,
+    /// What the trial run of the scripts found.
+    pub layer: ScriptLayer,
 }
 
 impl Coverage {
@@ -276,32 +290,60 @@ impl Coverage {
         (self.translated * 100).checked_div(self.total).unwrap_or(0) as u32
     }
 
-    /// "92 % supported – 7 entries missing: …"
+    /// Share of entries that hang on scripts (0..100).
+    pub fn percent_script(&self) -> u32 {
+        (self.script * 100).checked_div(self.total).unwrap_or(0) as u32
+    }
+
+    /// Share that works: native entries, plus script entries only when the
+    /// trial run of the scripts passed.
+    pub fn percent_supported(&self) -> u32 {
+        let n = if self.layer == ScriptLayer::Ok {
+            self.translated + self.script
+        } else {
+            self.translated
+        };
+        (n * 100).checked_div(self.total).unwrap_or(0) as u32
+    }
+
+    /// "20 % native – 59 % need the script layer (not active yet) – …"
     pub fn summary(&self, english: bool) -> String {
-        let covered = self.translated + self.script;
-        let pct = (covered * 100).checked_div(self.total).unwrap_or(0);
         let list: Vec<&str> = self
             .missing
             .iter()
             .take(8)
             .map(|m| m.what.as_str())
             .collect();
-        if english {
-            format!(
-                "{pct} % supported ({} native, {} by script) – {} missing: {}",
-                self.translated,
-                self.script,
-                self.missing.len(),
-                list.join(", ")
-            )
-        } else {
-            format!(
-                "{pct} % unterstützt ({} nativ, {} per Skript) – {} fehlen: {}",
-                self.translated,
-                self.script,
-                self.missing.len(),
-                list.join(", ")
-            )
+        let none = 100 - self.percent_native().min(100) - self.percent_script().min(100);
+        let (n, s) = (self.percent_native(), self.percent_script());
+        let tail = list.join(", ");
+        match (&self.layer, english) {
+            (ScriptLayer::Ok, true) => format!(
+                "{} % supported ({n} % native, {s} % by script, trial run passed) – {} missing: {tail}",
+                self.percent_supported(),
+                self.missing.len()
+            ),
+            (ScriptLayer::Ok, false) => format!(
+                "{} % unterstützt ({n} % nativ, {s} % per Skript, Probelauf bestanden) – {} fehlen: {tail}",
+                self.percent_supported(),
+                self.missing.len()
+            ),
+            (ScriptLayer::Failed(e), true) => format!(
+                "{n} % supported natively – {s} % by script failed the trial run ({e}) – {none} % without counterpart – {} missing: {tail}",
+                self.missing.len()
+            ),
+            (ScriptLayer::Failed(e), false) => format!(
+                "{n} % nativ unterstützt – {s} % per Skript, Probelauf fehlgeschlagen ({e}) – {none} % ohne Gegenstück – {} fehlen: {tail}",
+                self.missing.len()
+            ),
+            (ScriptLayer::Inactive, true) => format!(
+                "{n} % supported natively – {s} % need the script layer (not active yet) – {none} % without counterpart – {} missing: {tail}",
+                self.missing.len()
+            ),
+            (ScriptLayer::Inactive, false) => format!(
+                "{n} % nativ unterstützt – {s} % brauchen die Skriptschicht (noch nicht aktiv) – {none} % ohne Gegenstück – {} fehlen: {tail}",
+                self.missing.len()
+            ),
         }
     }
 }
@@ -690,6 +732,34 @@ mod tests {
         assert_eq!(vu.kind, OutputKind::Value);
         assert!(c.summary(false).contains("fehlen") && c.summary(true).contains("missing"));
         assert_eq!(m.devices, vec!["Dev".to_string()]);
+    }
+
+    #[test]
+    fn coverage_numbers_are_honest_with_and_without_the_script_layer() {
+        let mut c = Coverage {
+            total: 100,
+            translated: 20,
+            script: 59,
+            missing: vec![Missing {
+                what: "[Library] x".into(),
+                reason: "r".into(),
+            }],
+            layer: ScriptLayer::Inactive,
+        };
+        // Scripts not connected: only the native 20 % count.
+        assert_eq!((c.percent_native(), c.percent_script(), c.percent_supported()), (20, 59, 20));
+        let s = c.summary(false);
+        assert!(s.starts_with("20 % nativ unterstützt"), "{s}");
+        assert!(s.contains("59 % brauchen die Skriptschicht (noch nicht aktiv)") && s.contains("21 % ohne Gegenstück"), "{s}");
+        assert!(c.summary(true).contains("20 % supported natively"));
+        // A failed trial run does not make them count either.
+        c.layer = ScriptLayer::Failed("init: Fehler".into());
+        assert_eq!(c.percent_supported(), 20);
+        assert!(c.summary(false).contains("Probelauf fehlgeschlagen"));
+        // Only a passed trial run counts script entries as supported.
+        c.layer = ScriptLayer::Ok;
+        assert_eq!(c.percent_supported(), 79);
+        assert!(c.summary(false).starts_with("79 % unterstützt"));
     }
 
     #[test]
