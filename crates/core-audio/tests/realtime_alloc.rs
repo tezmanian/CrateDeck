@@ -399,3 +399,92 @@ fn audio_callback_never_allocates() {
     assert_eq!(phases.last(), Some(&phase::DONE), "phases {phases:?}");
     assert!(out.iter().any(|v| v.abs() > 0.01), "audible output");
 }
+
+/// Live input as a deck, the microphone with talkover and the absolute
+/// timecode decoder: neither the audio callback nor the input callback may
+/// allocate or free.
+#[test]
+fn live_input_microphone_and_absolute_timecode_never_allocate() {
+    use core_audio::timecode::TimecodeType;
+    use core_audio::timecode_abs::AbsDecoder;
+
+    EVENTS.store(0, Ordering::Relaxed);
+    let shared = Arc::new(Shared::new());
+    let (mut tx, rx) = rtrb::RingBuffer::<Command>::new(256);
+    let (gtx, mut grx) = rtrb::RingBuffer::new(64);
+    let mut core = EngineCore::new(shared.clone(), SR, rx, gtx, None);
+    // Setup outside the callbacks (GUI side): a live deck A, a track on B.
+    shared.live.rate.set(SR);
+    shared.decks[0].live.set(true);
+    tx.push(Command::Load {
+        deck: 0,
+        track: Arc::new(TrackBuffer::new(core_audio::LIVE_TRACK_ID, vec![0.0; 4], SR)),
+        grid: Arc::new(analysis::grid::BeatGrid::constant(120.0, 0.0)),
+        cue_point: 0.0,
+        hot_cues: [None; HOT_CUES],
+        start_at: 0.0,
+        play: true,
+    })
+    .unwrap();
+    tx.push(Command::Load {
+        deck: 1,
+        track: track(1, 30.0, 330.0),
+        grid: Arc::new(analysis::grid::BeatGrid::constant(124.0, 0.0)),
+        cue_point: 0.0,
+        hot_cues: [None; HOT_CUES],
+        start_at: 0.0,
+        play: true,
+    })
+    .unwrap();
+    tx.push(Command::SetSync { deck: 0, on: true }).unwrap();
+    tx.push(Command::SetSync { deck: 1, on: true }).unwrap();
+    shared.mic.on.set(true);
+    shared.mic.talk_on.set(true);
+    shared.mic.to_phones.set(false);
+    shared.mic.low_db.set(-6.0);
+    shared.decks[1].vinyl.set(true);
+    shared.decks[1].tc_mode.set(0);
+    let mut abs = AbsDecoder::new(SR, TimecodeType::Carrier1000, false);
+    let mut out = vec![0.0f32; 2 * 256];
+    let mut n = 0usize;
+    for b in 0..1500 {
+        // Input callback: bus writes, timecode decode (armed too).
+        ARMED.with(|a| a.set(true));
+        for _ in 0..256 {
+            let t = n as f32 / SR as f32;
+            let s = (t * 220.0 * std::f32::consts::TAU).sin() * 0.4;
+            let m = (t * 800.0 * std::f32::consts::TAU).sin() * if b % 400 < 200 { 0.4 } else { 0.0 };
+            shared.live_bus[0].push(s, s);
+            shared.live_bus[core_audio::NUM_DECKS].push(m, m);
+            let ph = t * 1000.0 * std::f32::consts::TAU;
+            abs.push(ph.cos() * 0.5, ph.sin() * 0.5);
+            n += 1;
+        }
+        let _ = abs.reading();
+        ARMED.with(|a| a.set(false));
+        // The GUI side changes things while it runs.
+        match b {
+            300 => shared.live.direct.set(true),
+            600 => shared.live.direct.set(false),
+            700 => shared.decks[0].live_gain_db.set(6.0),
+            800 => shared.mic.on.set(false),
+            900 => shared.mic.on.set(true),
+            1000 => shared.decks[1].tc_mode.set(1),
+            1100 => shared.live.rate.set(0),
+            1200 => shared.live.rate.set(SR),
+            _ => {}
+        }
+        shared.decks[1].tc_pos.set(5.0 + b as f64 * 0.005);
+        shared.decks[1].tc_remaining.set(100.0);
+        ARMED.with(|a| a.set(true));
+        core.process(&mut out, 2);
+        ARMED.with(|a| a.set(false));
+        while grx.pop().is_ok() {}
+    }
+    assert_eq!(
+        EVENTS.load(Ordering::Relaxed),
+        0,
+        "a callback allocated or freed memory"
+    );
+    assert!(out.iter().any(|v| v.abs() > 0.01), "audible output");
+}
