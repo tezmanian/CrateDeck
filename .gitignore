@@ -23,3 +23,8 @@
 *.swp
 .DS_Store
 Thumbs.db
+
+# Hersteller-Dokumente (nur lokal, nicht verteilen; Links stehen in docs/controllers/herstellerquellen.md)
+docs/vendor/*
+!docs/vendor/README.md
+*.pdf
