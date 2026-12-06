@@ -12,7 +12,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender as Tx, TrySendError};
-use rsa::RsaPublicKey;
+use rsa::PublicKey;
 use rubato::{
     Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
 };
@@ -56,7 +56,7 @@ pub struct OutputConfig {
     /// Target latency in seconds (0.5 … 5).
     pub latency_secs: f64,
     /// The speakers' RSA key (the well-known RAOP key if `None`).
-    pub receiver_key: Option<RsaPublicKey>,
+    pub receiver_key: Option<PublicKey>,
 }
 
 impl Default for OutputConfig {
@@ -292,8 +292,8 @@ impl Resample {
 
 fn run_streamer(mut source: Box<dyn PcmSource>, shared: Arc<Shared>) {
     use rand::Rng;
-    let mut rng = rand::thread_rng();
-    let (mut seq, mut ts): (u16, u32) = (rng.gen(), rng.gen());
+    let mut rng = rand::rng();
+    let (mut seq, mut ts): (u16, u32) = (rng.random(), rng.random());
     let mut resampler: Option<Resample> = None;
     let mut inq: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
     let mut outq: VecDeque<i16> = VecDeque::new();

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use rsa::{Oaep, RsaPrivateKey, RsaPublicKey};
+use rsa::{PrivateKey, PublicKey};
 use sha1::Sha1;
 
 use crate::crypto::StreamKey;
@@ -90,7 +90,7 @@ pub struct TestReceiver {
     pub port: u16,
     /// What it saw.
     pub received: Arc<Mutex<Received>>,
-    key: RsaPrivateKey,
+    key: PrivateKey,
     cfg: TestConfig,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -221,7 +221,7 @@ fn audio_loop(
 
 fn handle(
     mut tcp: TcpStream,
-    key: &RsaPrivateKey,
+    key: &PrivateKey,
     cfg: &TestConfig,
     first_session: bool,
     received: &Arc<Mutex<Received>>,
@@ -296,7 +296,7 @@ fn handle(
                 }
                 let s = sdp::parse_sdp(&String::from_utf8_lossy(&req.body));
                 if let (Some(k), Some(iv)) = (&s.rsa_key, &s.iv) {
-                    if let Ok(aes) = key.decrypt(Oaep::new::<Sha1>(), k) {
+                    if let Ok(aes) = key.oaep_decrypt::<Sha1>(k) {
                         if aes.len() == 16 && iv.len() == 16 {
                             stream_key = Some(StreamKey {
                                 key: aes.try_into().unwrap_or([0; 16]),
@@ -398,7 +398,7 @@ fn handle(
 impl TestReceiver {
     /// Start listening on a free local port.
     pub fn start(cfg: TestConfig) -> Self {
-        let key = RsaPrivateKey::new(&mut rand::thread_rng(), 1024).expect("test RSA key");
+        let key = test_key();
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("test listener");
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
         let _ = listener.set_nonblocking(true);
@@ -432,7 +432,7 @@ impl TestReceiver {
     }
 
     /// The key the sender must encrypt for.
-    pub fn public_key(&self) -> RsaPublicKey {
+    pub fn public_key(&self) -> PublicKey {
         self.key.to_public_key()
     }
 
@@ -472,4 +472,12 @@ impl Drop for TestReceiver {
             let _ = t.join();
         }
     }
+}
+
+/// A 2048-bit key for the test receivers, made once per test run (key
+/// generation is slow and the tests start many receivers).
+fn test_key() -> PrivateKey {
+    static KEY: std::sync::OnceLock<PrivateKey> = std::sync::OnceLock::new();
+    KEY.get_or_init(<PrivateKey as rsa::Generate>::generate)
+        .clone()
 }

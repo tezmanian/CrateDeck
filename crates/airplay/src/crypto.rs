@@ -6,7 +6,7 @@
 use aes::Aes128;
 use cbc::cipher::block_padding::NoPadding;
 use cbc::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
-use rsa::{BigUint, Oaep, RsaPublicKey};
+use rsa::{BoxedUint, PublicKey};
 use sha1::Sha1;
 
 /// The public key every RAOP receiver knows (modulus, base64) – published in
@@ -52,11 +52,14 @@ pub fn b64_decode(s: &str) -> Option<Vec<u8>> {
 }
 
 /// The key of the receivers.
-pub fn raop_public_key() -> RsaPublicKey {
+pub fn raop_public_key() -> PublicKey {
     let n = b64_decode(RAOP_MODULUS_B64).unwrap_or_default();
     #[allow(clippy::expect_used)]
-    RsaPublicKey::new(BigUint::from_bytes_be(&n), BigUint::from(65_537u32))
-        .expect("the built-in RAOP key is valid")
+    PublicKey::new(
+        BoxedUint::from_be_slice_vartime(&n),
+        BoxedUint::from(65_537u32),
+    )
+    .expect("the built-in RAOP key is valid")
 }
 
 /// Key and IV of a stream.
@@ -72,7 +75,7 @@ impl StreamKey {
     /// Fresh random key and IV.
     pub fn random() -> Self {
         use rand::RngCore;
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let mut k = Self {
             key: [0; 16],
             iv: [0; 16],
@@ -83,9 +86,9 @@ impl StreamKey {
     }
 
     /// The key, RSA-OAEP encrypted for `receiver`.
-    pub fn encrypted_key(&self, receiver: &RsaPublicKey) -> Result<Vec<u8>, String> {
+    pub fn encrypted_key(&self, receiver: &PublicKey) -> Result<Vec<u8>, String> {
         receiver
-            .encrypt(&mut rand::thread_rng(), Oaep::new::<Sha1>(), &self.key)
+            .oaep_encrypt::<Sha1>(&self.key)
             .map_err(|e| e.to_string())
     }
 
@@ -113,7 +116,7 @@ impl StreamKey {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsa::RsaPrivateKey;
+    use rsa::PrivateKey;
 
     #[test]
     fn base64_matches_known_values() {
@@ -174,10 +177,10 @@ mod tests {
 
     #[test]
     fn the_key_travels_rsa_oaep() {
-        let sk = RsaPrivateKey::new(&mut rand::thread_rng(), 1024).unwrap();
+        let sk = <PrivateKey as rsa::Generate>::generate();
         let k = StreamKey::random();
         let enc = k.encrypted_key(&sk.to_public_key()).unwrap();
-        let dec = sk.decrypt(Oaep::new::<Sha1>(), &enc).unwrap();
+        let dec = sk.oaep_decrypt::<Sha1>(&enc).unwrap();
         assert_eq!(dec, k.key);
     }
 }

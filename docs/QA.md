@@ -382,6 +382,7 @@ oder `shairport-sync -a Test` auf einem Linux-Rechner im selben Netz.
   Kopfleiste zeigt „AirPlay: 1 Lautsprecher · ca. 2,x s Verzögerung“, Kopfhörer ohne Verzögerung.
 - [ ] **Zwei Lautsprecher:** spielen im Gleichlauf (kein Echo), Lautstärke einzeln regelbar.
 - [ ] **Nur AirPlay:** Master schweigt auf der Soundkarte, Kopfhörer läuft; „Kein Audiogerät“ geht.
+- [ ] **Verschlüsselung (`et=1`):** ein echter Lautsprecher, der Verschlüsselung verlangt (z. B. AirPort Express), spielt mit rsa 0.10 weiter. `shairport-sync` arbeitet unverschlüsselt und kann das nicht prüfen.
 - [ ] **WLAN-Abbruch (10 s):** Meldung in der Statuszeile, danach wieder verbunden, Musik läuft weiter.
 - [ ] **Passwort:** Abfrage, falsches Passwort gibt klare Meldung, richtiges liegt im Schlüsselbund.
 - [ ] **AirPlay-2-Gerät** (HomePod): als „nicht unterstützt (nur AirPlay 2)“ markiert.

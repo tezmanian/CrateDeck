@@ -6,7 +6,7 @@ use std::io::Write;
 use std::net::{SocketAddr, TcpStream, UdpSocket};
 use std::time::{Duration, Instant};
 
-use rsa::RsaPublicKey;
+use rsa::PublicKey;
 
 use crate::crypto::{raop_public_key, StreamKey};
 use crate::rtp::{self, Clock, Packet, RATE};
@@ -30,7 +30,7 @@ pub struct RaopConfig {
     /// Password, if it wants one.
     pub password: Option<String>,
     /// The speaker's RSA key (the well-known RAOP key if `None`).
-    pub receiver_key: Option<RsaPublicKey>,
+    pub receiver_key: Option<PublicKey>,
     /// AES key and IV of the stream (shared by all speakers).
     pub stream_key: StreamKey,
     /// Target latency in seconds.
@@ -67,11 +67,11 @@ impl RaopSender {
     /// A session (not connected yet).
     pub fn new(cfg: RaopConfig) -> Self {
         use rand::Rng;
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let codec = cfg.device.codec().unwrap_or(Codec::Pcm);
         let encrypted = cfg.device.wants_encryption();
         Self {
-            client_id: format!("{:016X}", rng.gen::<u64>()),
+            client_id: format!("{:016X}", rng.random::<u64>()),
             cfg,
             tcp: None,
             cseq: 0,
