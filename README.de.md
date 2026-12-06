@@ -285,6 +285,14 @@ Format), Playlist-Ordner mit einer Smart Playlist und die Vorschläge.*
   `vocals:intro` (Intro ohne Gesang), `vocals:none` (instrumental) oder
   `vocals:yes`; Tracks ohne Stems passen nie.
 
+### Sync: MIDI Clock
+
+* **MIDI Clock senden** (*Einstellungen → Sync*, **CLK** in der Kopfleiste): Tempo und Takt des Sync-Masters an
+  Drumcomputer und Synthesizer auf beliebigen MIDI-Ausgängen – 24 Impulse pro Viertel, Start auf dem nächsten Takt,
+  Stopp, optional Song Position Pointer, Latenz-Ausgleich. Die Clock folgt dem echten Master, auch in der Sandbox.
+  Ableton Link ist vorbereitet (Rechenlogik und Tests), aber noch nicht eingebaut. Details (Englisch):
+  [docs/sync.md](docs/sync.md).
+
 ### AirPlay
 
 * **AirPlay-Ausgabe** (*Einstellungen → Audio → AirPlay*): CrateDeck sendet den

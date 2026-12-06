@@ -390,6 +390,33 @@ oder `shairport-sync -a Test` auf einem Linux-Rechner im selben Netz.
 - [ ] **Automix 1 Stunde** auf AirPlay: keine Aussetzer, Verzögerung bleibt stabil.
 - [ ] Das Ganze unter **Windows** (Firewall-Abfrage), **macOS** und **Linux**.
 
+## 11d. Sync: MIDI Clock und Ableton Link
+
+Siehe [sync.md](sync.md).
+
+**MIDI Clock** (gegen einen Drumcomputer oder ein Software-Instrument mit Clock-Empfang):
+
+- [ ] **Ausgang wählen** (Einstellungen → Sync), CLK in der Kopfleiste zeigt das Tempo des Masters.
+- [ ] **Tempo:** das Gerät läuft im Tempo des Master-Decks (120 BPM = 20,8 ms zwischen den Impulsen).
+- [ ] **Start auf dem Takt:** Master-Deck starten – das Gerät startet auf dem nächsten Taktanfang, hörbar im Takt.
+- [ ] **Stopp:** Deck anhalten – das Gerät hält an.
+- [ ] **Pitch-Fader und Tempo-Marker im Track:** das Gerät folgt ohne Sprung in der Phase.
+- [ ] **Latenz-Ausgleich:** mit dem Schieberegler (auch negativ) das Gerät hörbar mit dem Master zur Deckung bringen.
+- [ ] **Sandbox:** in der Sandbox mit anderem Deck spielen – die Clock bleibt beim echten Master.
+- [ ] **Mehrere Ausgänge**, auch der eines Controllers; Ausgang abziehen und wieder anstecken.
+- [ ] **Eine Stunde Automix:** Gerät und Master laufen nicht auseinander.
+- [ ] Unter Windows, macOS und Linux.
+- [ ] **Jitter:** `cargo test --release midi_clock_jitter -- --ignored --nocapture` (Entwicklungsrechner, Windows 11:
+  Mittel 0,001 ms, schlimmster Wert 0,09 ms zwischen geplanter Zeit und Senden). Mit einem MIDI-Monitor/Interface mit
+  Zeitstempel auf Ankunft prüfen.
+
+**Ableton Link** ist noch nicht eingebaut (siehe sync.md). Wenn es eingebaut ist, hier abhaken:
+
+- [ ] Beide Rollen mit Ableton Live oder einer Link-App eines anderen Herstellers im selben Netz, im Takt.
+- [ ] Beitreten ohne Tempo-Kapern.
+- [ ] Start/Stop teilen; WLAN kurz trennen.
+- [ ] Alle Punkte aus `TEST-PLAN.md` des Link-Repositorys.
+
 ## 12. Sprachen
 
 - [ ] **Ansicht → Sprache → English:** Alle Menüs, Tooltips und Meldungen sind

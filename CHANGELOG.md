@@ -8,6 +8,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **MIDI Clock out:** tempo and bars of the sync master to any MIDI outputs (24 PPQN,
+  Start on the next bar, Stop, optional Song Position Pointer, latency compensation, CLK button,
+  Settings → Sync), planned by pure, tested logic from a snapshot the audio callback writes
+  (atomics only); jitter measured below 0.1 ms. The master clock also carries the
+  prepared logic for Ableton Link (positions, phase, roles, tempo smoothing) – Link itself
+  is not built in yet. See `docs/sync.md`. MCP `get_status` has `midi_clock` and `link`.
 - **AirPlay output:** own AirPlay 1 (RAOP) sender in `crates/airplay` – mDNS
   discovery, ALAC/PCM, optional encryption and password, several speakers on one
   time base with volume each, about 2 s target delay shown in the top bar,

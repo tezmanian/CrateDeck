@@ -326,6 +326,15 @@ fn status(app: &CrateDeckApp) -> Value {
         "recording": app.engine.recorder().is_recording(),
         "broadcast": broadcast_json(app),
         "airplay": airplay_json(app),
+        "midi_clock": {
+            "enabled": app.cfg.sync.clock_enabled,
+            "running": app.clock.is_some(),
+            "ports": app.cfg.sync.clock_ports,
+            "latency_ms": app.cfg.sync.clock_latency_ms,
+            "bpm": app.engine.shared.clock.read().filter(|(_, s)| s.playing).map(|(_, s)| s.bpm),
+        },
+        // Ableton Link is not built in yet (see docs/sync.md).
+        "link": { "enabled": false, "available": false, "peers": 0, "tempo": null, "role": null },
         "audio": {
             "device": out.map(|o| o.device.clone()),
             "sample_rate": app.engine.sample_rate(),

@@ -13,7 +13,7 @@ use crate::config;
 use crate::control::continuous_targets;
 use crate::shortcuts::{default_shortcuts, Action};
 
-const TABS: [&str; 10] = [
+const TABS: [&str; 11] = [
     "Audio",
     "Timecode",
     "MIDI",
@@ -24,6 +24,7 @@ const TABS: [&str; 10] = [
     "MCP",
     "Komponenten",
     "Senden",
+    "Sync",
 ];
 /// Index of the broadcast tab.
 pub const BROADCAST_TAB: usize = 9;
@@ -64,6 +65,7 @@ pub fn settings_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
                 6 => super::sampler_extra::sampler_settings(app, ui),
                 7 => mcp_tab(app, ui, ctx),
                 BROADCAST_TAB => super::broadcast_ui::settings_tab(app, ui),
+                10 => super::sync_ui::sync_tab(app, ui),
                 _ => super::components_tab::components_tab(app, ui),
             });
         });

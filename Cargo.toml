@@ -42,6 +42,7 @@ hound = "3.5"
 flacenc = "0.4"
 quick-xml = "0.42"
 percent-encoding = "2"
+thread-priority = "1"
 
 # ---------------------------------------------------------------------------
 # The application crate ("app" in the architecture) lives at the workspace root
@@ -91,6 +92,7 @@ analysis.workspace = true
 library.workspace = true
 midi.workspace = true
 mixxx-script.workspace = true
+thread-priority.workspace = true
 
 # wgpu is the main renderer; glow (OpenGL) is a fallback for machines without
 # a usable wgpu adapter (old drivers, some VMs).

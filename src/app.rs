@@ -379,6 +379,11 @@ pub struct CrateDeckApp {
     pub airplay: crate::airplay_app::AirplayState,
     /// Sandbox (headphones only).
     pub sandbox: crate::sandbox_app::SandboxState,
+    /// MIDI Clock out: the running sender and the settings it runs with.
+    pub clock: Option<(
+        crate::midi_clock::ClockSender,
+        crate::midi_clock::ClockConfig,
+    )>,
     /// Live broadcast (ON AIR).
     pub broadcast: crate::broadcast_app::BroadcastState,
     /// Tracks whose vocal regions are being found.
@@ -535,6 +540,7 @@ impl CrateDeckApp {
             preview: Default::default(),
             airplay: Default::default(),
             sandbox: Default::default(),
+            clock: None,
             broadcast: Default::default(),
             vocals_jobs: Default::default(),
             vocals_scanned: false,
@@ -2456,6 +2462,7 @@ impl eframe::App for CrateDeckApp {
         self.preview_tick();
         self.broadcast_tick();
         self.sandbox_tick();
+        self.clock_tick();
         self.airplay_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.controller_tick(ctx);
@@ -2480,6 +2487,7 @@ impl eframe::App for CrateDeckApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.stop_clock();
         self.stop_script();
         self.midi_leds_off();
         // Last bytes of the stream.

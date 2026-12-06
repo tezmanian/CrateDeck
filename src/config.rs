@@ -28,6 +28,9 @@ pub struct AppConfig {
     pub shortcuts: BTreeMap<String, String>,
     /// MIDI input device to open on start.
     pub midi_device: Option<String>,
+    /// Sharing tempo and bars: MIDI Clock out (and later Ableton Link).
+    #[serde(default)]
+    pub sync: SyncConfig,
     /// Lighting a controller has on its own (base of the Starlight): its
     /// own show, the level of the deck, or dark.
     #[serde(default)]
@@ -186,6 +189,7 @@ impl Default for AppConfig {
             shortcuts: default_shortcuts(),
             midi_device: None,
             midi_base_light: Default::default(),
+            sync: Default::default(),
             record_format: RecordFormat::Wav,
             record_dir: None,
             ui_zoom: 1.0,
@@ -398,5 +402,31 @@ mod deck_count_tests {
         assert_eq!(c.decks(), 2);
         let four: AppConfig = toml::from_str("deck_count = 4\n").unwrap();
         assert_eq!(four.decks(), 4);
+    }
+}
+
+/// Settings for sharing tempo and bars with other programs and devices.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SyncConfig {
+    /// MIDI Clock out is on.
+    pub clock_enabled: bool,
+    /// MIDI outputs the clock goes to.
+    pub clock_ports: Vec<String>,
+    /// Shift of the clock in ms (also negative), on top of the latency of
+    /// the audio device.
+    pub clock_latency_ms: f64,
+    /// Send a Song Position Pointer before Start.
+    pub clock_song_position: bool,
+}
+
+impl Default for SyncConfig {
+    fn default() -> Self {
+        Self {
+            clock_enabled: false,
+            clock_ports: Vec::new(),
+            clock_latency_ms: 0.0,
+            clock_song_position: false,
+        }
     }
 }

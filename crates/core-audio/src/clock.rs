@@ -53,8 +53,10 @@ impl ClockShared {
         self.host_ns.store(s.host_ns, Ordering::Relaxed);
         self.beat.store(s.beat.to_bits(), Ordering::Relaxed);
         self.bpm.store(s.bpm.to_bits(), Ordering::Relaxed);
-        self.flags
-            .store(u64::from(s.playing) | (u64::from(s.frames) << 1), Ordering::Relaxed);
+        self.flags.store(
+            u64::from(s.playing) | (u64::from(s.frames) << 1),
+            Ordering::Relaxed,
+        );
         self.version.store(v.wrapping_add(2), Ordering::Release);
     }
 
@@ -351,7 +353,9 @@ mod tests {
         assert_eq!(t[0].0, 0);
         // Every beat has 24 ticks: tick 24 is beat 1, 0.5 s later.
         let t = ticks_in_window(&s, 0, 1400.0 * MS, 1600.0 * MS);
-        assert!(t.iter().any(|(k, time)| *k == 24 && (time - 1500.0 * MS).abs() < 1.0));
+        assert!(t
+            .iter()
+            .any(|(k, time)| *k == 24 && (time - 1500.0 * MS).abs() < 1.0));
     }
 
     #[test]
@@ -360,7 +364,12 @@ mod tests {
         let all = ticks_in_window(&s, 0, 0.0, 500.0 * MS);
         let mut parts = Vec::new();
         for i in 0..50 {
-            parts.extend(ticks_in_window(&s, 0, f64::from(i) * 10.0 * MS, f64::from(i + 1) * 10.0 * MS));
+            parts.extend(ticks_in_window(
+                &s,
+                0,
+                f64::from(i) * 10.0 * MS,
+                f64::from(i + 1) * 10.0 * MS,
+            ));
         }
         assert_eq!(all, parts);
     }
@@ -389,10 +398,22 @@ mod tests {
         let start = ev.iter().find(|e| e.1 == Msg::Start).expect("start");
         // 2.7 beats at 120 BPM = 1350 ms.
         assert!((start.0 / MS - 1350.0).abs() < 0.01, "{}", start.0 / MS);
-        let clocks_before = ev.iter().take_while(|e| e.1 != Msg::Start).filter(|e| e.1 == Msg::Clock).count();
-        assert!(clocks_before > 50, "clock runs before the start: {clocks_before}");
+        let clocks_before = ev
+            .iter()
+            .take_while(|e| e.1 != Msg::Start)
+            .filter(|e| e.1 == Msg::Clock)
+            .count();
+        assert!(
+            clocks_before > 50,
+            "clock runs before the start: {clocks_before}"
+        );
         // The first clock after the start is on the bar, then 24 per beat.
-        let after: Vec<f64> = ev.iter().skip_while(|e| e.1 != Msg::Start).filter(|e| e.1 == Msg::Clock).map(|e| e.0).collect();
+        let after: Vec<f64> = ev
+            .iter()
+            .skip_while(|e| e.1 != Msg::Start)
+            .filter(|e| e.1 == Msg::Clock)
+            .map(|e| e.0)
+            .collect();
         assert!((after[0] - start.0).abs() < 1.0);
         assert!(((after[24] - after[0]) / MS - 500.0).abs() < 0.01);
         // Only one Start.
@@ -489,7 +510,11 @@ mod tests {
         for i in 1..60 {
             // Jittery snapshots: the beat is sometimes a little behind.
             let jitter = if i % 3 == 0 { -0.02 } else { 0.0 };
-            p.update(snap(f64::from(i) * 10.0, f64::from(i) * 0.02 + jitter, 120.0));
+            p.update(snap(
+                f64::from(i) * 10.0,
+                f64::from(i) * 0.02 + jitter,
+                120.0,
+            ));
             for (t, _) in p.events_until((f64::from(i) * 10.0 + 10.0) * MS) {
                 assert!(t >= last, "{t} < {last}");
                 last = t;
@@ -514,7 +539,10 @@ mod tests {
         assert!((shared_beat(8.0, 0.5, 120.0) - 9.0).abs() < 1e-9);
         assert!((phase_in_quantum(9.0, 4.0) - 1.0).abs() < 1e-9);
         assert!((phase_in_quantum(-1.0, 4.0) - 3.0).abs() < 1e-9);
-        assert!((phase_error(3.9, 0.1, 4.0) - 0.2).abs() < 1e-9, "wraps round the bar");
+        assert!(
+            (phase_error(3.9, 0.1, 4.0) - 0.2).abs() < 1e-9,
+            "wraps round the bar"
+        );
         assert!((phase_error(0.1, 3.9, 4.0) + 0.2).abs() < 1e-9);
         assert!((smooth_tempo(120.0, 130.0, 0.1, 20.0) - 122.0).abs() < 1e-9);
         assert!((smooth_tempo(120.0, 121.0, 0.1, 20.0) - 121.0).abs() < 1e-9);

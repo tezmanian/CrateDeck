@@ -19,6 +19,7 @@ pub mod sandbox_ui;
 pub mod settings;
 pub mod sidebar;
 pub mod suggest;
+pub mod sync_ui;
 pub mod theme;
 pub mod timecode_tab;
 pub mod wave_style;
@@ -357,6 +358,7 @@ fn top_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 app.cfg.quantize = q;
             }
             ui.add_space(6.0);
+            sync_ui::top_bar(app, ui);
             automix_ui::header(app, ui);
             if app.engine.device_lost() {
                 ui.add_space(6.0);

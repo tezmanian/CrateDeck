@@ -1666,7 +1666,11 @@ mod tests {
         run4(&mut e, 50); // 0.5 s = one beat at 120 BPM
         let (v2, b) = sh.clock.read().unwrap();
         assert!(v2 > v1);
-        assert!(((b.beat - a.beat) - 1.0).abs() < 0.05, "{} beats", b.beat - a.beat);
+        assert!(
+            ((b.beat - a.beat) - 1.0).abs() < 0.05,
+            "{} beats",
+            b.beat - a.beat
+        );
         assert!(b.host_ns > a.host_ns);
         // The sandbox starts; the DJ stops the deck there. The audience's
         // master (and with it the clock) plays on.
