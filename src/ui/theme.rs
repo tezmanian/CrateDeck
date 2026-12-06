@@ -10,10 +10,25 @@ pub const PANEL: Color32 = Color32::from_rgb(19, 21, 26);
 pub const PANEL_HI: Color32 = Color32::from_rgb(27, 30, 37);
 /// Borders.
 pub const BORDER: Color32 = Color32::from_rgb(48, 53, 64);
+/// Borders of form elements (checkbox, radio, slider rail, buttons).
+pub const BORDER_HI: Color32 = Color32::from_rgb(78, 87, 106);
+/// Border of a hovered form element.
+pub const BORDER_HOVER: Color32 = Color32::from_rgb(120, 132, 156);
+/// Fill of form elements (checkbox box, radio circle, slider rail) –
+/// clearly lighter than the window.
+pub const FORM: Color32 = Color32::from_rgb(52, 58, 72);
+/// Fill of a hovered form element.
+pub const FORM_HOVER: Color32 = Color32::from_rgb(66, 74, 92);
+/// Window / settings background (darker than the form elements on it).
+pub const WINDOW: Color32 = Color32::from_rgb(19, 21, 26);
+/// Accent of switched-on form elements.
+pub const ACCENT: Color32 = Color32::from_rgb(64, 170, 255);
 /// Main text.
 pub const TEXT: Color32 = Color32::from_rgb(236, 239, 244);
 /// Secondary text.
-pub const TEXT_DIM: Color32 = Color32::from_rgb(140, 148, 164);
+pub const TEXT_DIM: Color32 = Color32::from_rgb(160, 168, 184);
+/// Labels in the mixer (brighter than `TEXT_DIM`).
+pub const LABEL: Color32 = Color32::from_rgb(175, 182, 196);
 /// Deck A accent (blue).
 pub const DECK_A: Color32 = Color32::from_rgb(64, 170, 255);
 /// Deck B accent (orange).
@@ -81,7 +96,7 @@ pub fn apply(ctx: &egui::Context) {
     let v = &mut style.visuals;
     *v = egui::Visuals::dark();
     v.panel_fill = PANEL;
-    v.window_fill = PANEL_HI;
+    v.window_fill = WINDOW;
     v.extreme_bg_color = BG;
     v.faint_bg_color = Color32::from_rgb(23, 25, 31);
     v.override_text_color = Some(TEXT);
@@ -90,11 +105,17 @@ pub fn apply(ctx: &egui::Context) {
     v.window_stroke = Stroke::new(1.0_f32, BORDER);
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, BORDER);
     v.widgets.noninteractive.bg_fill = PANEL;
-    v.widgets.inactive.bg_fill = BUTTON;
+    // Checkbox boxes, radio circles and slider rails are drawn with `bg_fill`
+    // and a stroke: both must stand out from the window (see the contrast test).
+    v.widgets.inactive.bg_fill = FORM;
     v.widgets.inactive.weak_bg_fill = BUTTON;
-    v.widgets.hovered.bg_fill = BUTTON_HOVER;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER_HI);
+    v.widgets.hovered.bg_fill = FORM_HOVER;
     v.widgets.hovered.weak_bg_fill = BUTTON_HOVER;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, BORDER_HOVER);
     v.widgets.active.bg_fill = BUTTON_PRESSED;
+    v.widgets.active.bg_stroke = Stroke::new(1.5_f32, ACCENT);
+    v.slider_trailing_fill = true;
     for w in [
         &mut v.widgets.inactive,
         &mut v.widgets.hovered,
@@ -126,7 +147,74 @@ pub fn apply(ctx: &egui::Context) {
     .into();
     style.spacing.item_spacing = egui::vec2(6.0, 5.0);
     style.spacing.button_padding = egui::vec2(8.0, 3.0);
+    style.spacing.icon_width = 16.0;
+    style.spacing.icon_width_inner = 9.0;
+    style.spacing.icon_spacing = 7.0;
+    style.spacing.slider_rail_height = 5.0;
     ctx.set_style(style);
+}
+
+/// Relative luminance of a colour (WCAG).
+pub fn luminance(c: Color32) -> f32 {
+    let lin = |v: u8| {
+        let s = f32::from(v) / 255.0;
+        if s <= 0.03928 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
+}
+
+/// Contrast ratio of two colours (1 = none, 21 = black on white).
+pub fn contrast(a: Color32, b: Color32) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Checkbox box, radio circle and slider rail of a switched-off element
+    /// are drawn with `inactive.bg_fill` and `bg_stroke` on the window
+    /// background: both must stand out clearly (they were practically
+    /// invisible before).
+    #[test]
+    fn form_elements_stand_out_from_the_window() {
+        let ctx = egui::Context::default();
+        apply(&ctx);
+        let v = ctx.style().visuals.clone();
+        let win = v.window_fill;
+        let fill = contrast(v.widgets.inactive.bg_fill, win);
+        let stroke = contrast(v.widgets.inactive.bg_stroke.color, win);
+        assert!(fill >= 1.5, "form fill on window: {fill:.2}:1");
+        assert!(stroke >= 2.0, "form border on window: {stroke:.2}:1");
+        assert!(v.widgets.inactive.bg_stroke.width >= 1.0);
+        assert!(contrast(v.widgets.hovered.bg_stroke.color, win) > stroke);
+        assert!(v.slider_trailing_fill, "the filled part of a rail shows");
+        let s = ctx.style();
+        assert!(s.spacing.slider_rail_height >= 4.0);
+        assert!(s.spacing.icon_width >= 16.0);
+    }
+
+    #[test]
+    fn text_and_labels_are_readable_on_the_panels() {
+        for bg in [PANEL, WINDOW, PANEL_HI] {
+            assert!(contrast(TEXT, bg) > 10.0);
+            assert!(
+                contrast(TEXT_DIM, bg) >= 6.0,
+                "dim {:.1}",
+                contrast(TEXT_DIM, bg)
+            );
+            assert!(
+                contrast(LABEL, bg) >= 7.0,
+                "labels {:.1}",
+                contrast(LABEL, bg)
+            );
+        }
+    }
 }
 
 /// Named font family for semibold UI text (titles, BPM).
