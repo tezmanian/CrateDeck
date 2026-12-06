@@ -1190,49 +1190,6 @@ impl Deck {
         // the matching decrement at the end of this function never frees the
         // buffer because `self.track` still holds a reference.
         let frames = track.frames() as f64;
-        let gain_target = params.gain.get();
-        let kills = [
-            params.kill[0].get(),
-            params.kill[1].get(),
-            params.kill[2].get(),
-        ];
-        // Band gains of the knobs (Automix multiplies in).
-        let band: [f32; 3] = std::array::from_fn(|b| params.eq[b].get() * params.auto_eq[b].get());
-        // EQ model: the isolator works on the gains directly; the shelving
-        // models turn the knob positions into dB and leave the isolator to
-        // the kill switches (a kill is a real kill in every model).
-        let model = EqModel::from_u32(self.eq_model);
-        let kill_gain = |b: usize| if kills[b] { 0.0 } else { 1.0 };
-        let shelf_db = |b: usize| shelf_knob_to_db(eq_gain_to_knob(band[b]));
-        let (eq_targets, classic_db, two_db) = match model {
-            EqModel::Isolator => (
-                std::array::from_fn(|b| if kills[b] { 0.0 } else { band[b] }),
-                [0.0; 3],
-                [0.0; 3],
-            ),
-            EqModel::Classic => (
-                std::array::from_fn(kill_gain),
-                std::array::from_fn(shelf_db),
-                [0.0; 3],
-            ),
-            EqModel::TwoBand => (
-                std::array::from_fn(kill_gain),
-                [0.0; 3],
-                [shelf_db(0), 0.0, shelf_db(2)],
-            ),
-        };
-        // Automix may add a high-pass on top of the user's filter.
-        // The channel knob drives the chosen channel effect; with "Filter"
-        // it is the sweep filter. Automix's high-pass always goes to the
-        // filter.
-        let cfx = ChannelFx::from_u32(self.channel_fx);
-        let knob = params.filter.get();
-        let auto_hpf = params.auto_hpf.get();
-        let (filter, color_knob) = if cfx == ChannelFx::Filter {
-            ((knob + auto_hpf).clamp(-1.0, 1.0), 0.0)
-        } else {
-            (auto_hpf.clamp(-1.0, 1.0), knob)
-        };
         let stems = self.stems.clone();
         let stem_targets: [f32; 4] = std::array::from_fn(|i| params.stems[i].get());
         let filter_targets: [f32; 4] = std::array::from_fn(|i| params.stem_filter[i].get());
@@ -1435,7 +1392,62 @@ impl Deck {
                 f[1] = self.st_out[2 * i + 1] * w;
             }
         }
-        // Channel strip: trim, EQ, filter.
+
+        self.strip(out, params, beat_sec, beat0, beat_step);
+    }
+
+    /// Channel strip after the source: trim, EQ, filter and channel effect.
+    pub(crate) fn strip(
+        &mut self,
+        out: &mut [[f32; 2]],
+        params: &DeckParams,
+        beat_sec: f32,
+        beat0: f64,
+        beat_step: f64,
+    ) {
+        let gain_target = params.gain.get();
+        let kills = [
+            params.kill[0].get(),
+            params.kill[1].get(),
+            params.kill[2].get(),
+        ];
+        // Band gains of the knobs (Automix multiplies in).
+        let band: [f32; 3] = std::array::from_fn(|b| params.eq[b].get() * params.auto_eq[b].get());
+        // EQ model: the isolator works on the gains directly; the shelving
+        // models turn the knob positions into dB and leave the isolator to
+        // the kill switches (a kill is a real kill in every model).
+        let model = EqModel::from_u32(self.eq_model);
+        let kill_gain = |b: usize| if kills[b] { 0.0 } else { 1.0 };
+        let shelf_db = |b: usize| shelf_knob_to_db(eq_gain_to_knob(band[b]));
+        let (eq_targets, classic_db, two_db) = match model {
+            EqModel::Isolator => (
+                std::array::from_fn(|b| if kills[b] { 0.0 } else { band[b] }),
+                [0.0; 3],
+                [0.0; 3],
+            ),
+            EqModel::Classic => (
+                std::array::from_fn(kill_gain),
+                std::array::from_fn(shelf_db),
+                [0.0; 3],
+            ),
+            EqModel::TwoBand => (
+                std::array::from_fn(kill_gain),
+                [0.0; 3],
+                [shelf_db(0), 0.0, shelf_db(2)],
+            ),
+        };
+        // Automix may add a high-pass on top of the user's filter.
+        // The channel knob drives the chosen channel effect; with "Filter"
+        // it is the sweep filter. Automix's high-pass always goes to the
+        // filter.
+        let cfx = ChannelFx::from_u32(self.channel_fx);
+        let knob = params.filter.get();
+        let auto_hpf = params.auto_hpf.get();
+        let (filter, color_knob) = if cfx == ChannelFx::Filter {
+            ((knob + auto_hpf).clamp(-1.0, 1.0), 0.0)
+        } else {
+            (auto_hpf.clamp(-1.0, 1.0), knob)
+        };
         for f in out.iter_mut() {
             let mut s = *f;
             let g = self.gain.next(gain_target);
@@ -1451,7 +1463,6 @@ impl Deck {
         self.color
             .process(out, cfx, color_knob, beat_sec, beat0, beat_step);
     }
-
     /// Position `off` frames ahead of `pos`, wrapped into an active loop.
     #[inline]
     fn ahead_pos(&self, pos: f64, off: f64) -> f64 {
