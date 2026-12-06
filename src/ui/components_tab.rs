@@ -151,12 +151,13 @@ pub fn components_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         .color(theme::TEXT_DIM),
     );
     ui.add_space(6.0);
+    let col = ((ui.available_width() - 3.0 * 14.0 - 32.0) / 4.0).clamp(80.0, 320.0);
     egui::Grid::new("components")
         .striped(true)
         .num_columns(4)
         .spacing([14.0, 6.0])
-        .min_col_width(150.0)
-        .max_col_width(320.0)
+        .min_col_width(col)
+        .max_col_width(col)
         .show(ui, |ui| {
             for h in ["Komponente", "Status", "Quelle", "Rückfall"] {
                 ui.label(RichText::new(tr(h)).strong().color(theme::TEXT_DIM));

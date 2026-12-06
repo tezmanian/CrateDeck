@@ -73,7 +73,8 @@ impl Page {
     }
     pub fn group(self) -> &'static str {
         match self {
-            Page::General | Page::System => "Programm",
+            Page::General => "Allgemein",
+            Page::System => "System",
             Page::AudioOut | Page::Inputs | Page::Mixer => "Audio",
             Page::Decks | Page::Timecode | Page::Sampler => "Auflegen",
             Page::Library | Page::Stems => "Musik",
@@ -162,32 +163,72 @@ impl CrateDeckApp {
 
 /// A titled card around one settings section.
 fn card(ui: &mut egui::Ui, title: &'static str, body: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::new()
+    let frame = egui::Frame::new()
         .fill(theme::PANEL)
         .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
         .corner_radius(6)
-        .inner_margin(egui::Margin::same(10))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(RichText::new(tr(title)).strong().size(14.0));
-            ui.add_space(4.0);
-            body(ui);
-        });
+        .inner_margin(egui::Margin::same(12));
+    // Frame width = content + inner margin + border: subtract both so the
+    // card never grows wider than the space it is given.
+    let inner = (ui.available_width() - frame.total_margin().sum().x).max(0.0);
+    let avail = ui.available_width();
+    let shown = frame.show(ui, |ui| {
+        ui.set_width(inner);
+        ui.label(RichText::new(tr(title)).strong().size(14.0));
+        ui.add_space(6.0);
+        body(ui);
+    });
+    if shown.response.rect.width() > avail + 1.0 {
+        tracing::warn!(
+            "Karte {title}: {:.0} px zu breit",
+            shown.response.rect.width() - avail
+        );
+    }
     ui.add_space(8.0);
+}
+
+/// One form row: label left (fixed width), control right.
+fn row(ui: &mut egui::Ui, label: &'static str, control: impl FnOnce(&mut egui::Ui)) {
+    ui.label(tr(label));
+    ui.horizontal(|ui| control(ui));
+    ui.end_row();
+}
+
+/// Two-column grid (label 180 px, control right).
+fn form(ui: &mut egui::Ui, id: &str, rows: impl FnOnce(&mut egui::Ui)) {
+    egui::Grid::new(id)
+        .num_columns(2)
+        .min_col_width(180.0)
+        .spacing([12.0, 8.0])
+        .show(ui, rows);
 }
 
 /// Content of the selected page. Existing sections are reused unchanged.
 fn page_content(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     match app.settings.page {
         Page::General => {
-            card(ui, "Sprache", |ui| {
-                super::language_picker(app, ui, true);
+            card(ui, "Sprache und Decks", |ui| {
+                form(ui, "general_grid", |ui| {
+                    row(ui, "Sprache", |ui| super::language_picker(app, ui, false));
+                    row(ui, "Anzahl Decks", |ui| {
+                        let mut n = app.cfg.decks() as u8;
+                        let a = ui.radio_value(&mut n, 2, "2");
+                        let b = ui.radio_value(&mut n, 4, "4");
+                        if (a.changed() || b.changed()) && n != app.cfg.deck_count {
+                            app.set_deck_count(n);
+                        }
+                    });
+                });
             });
-            card(ui, "Decks", |ui| {
-                super::deck_count_picker(app, ui);
-            });
-            card(ui, "Wellenform", |ui| {
-                super::wave_style::style_picker(ui, &mut app.cfg.waveform_style);
+            card(ui, "Ansicht", |ui| {
+                form(ui, "view_grid", |ui| {
+                    row(ui, "Waveform-Stil", |ui| {
+                        super::wave_style::style_picker(ui, &mut app.cfg.waveform_style);
+                    });
+                    row(ui, "UI-Zoom", |ui| {
+                        ui.vertical(|ui| super::zoom_controls(app, ui, ctx));
+                    });
+                });
             });
         }
         Page::AudioOut => card(ui, "Audio-Ausgang", |ui| audio_tab(app, ui, ctx)),
@@ -236,22 +277,23 @@ pub fn settings_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
         return;
     }
     let mut open = true;
+    let sc = ctx.screen_rect().size();
+    let win_size = egui::vec2(
+        (sc.x - 40.0).clamp(400.0, 980.0),
+        (sc.y - 80.0).clamp(300.0, 700.0),
+    );
     egui::Window::new(tr("Einstellungen"))
         .id(egui::Id::new("settings_window"))
         .open(&mut open)
-        .default_size([980.0, 700.0])
-        .min_size([640.0, 420.0])
+        .default_size(win_size)
+        .min_size([720.0_f32.min(win_size.x), 480.0_f32.min(win_size.y)])
         .resizable(true)
         .collapsible(false)
         .show(ctx, |ui| {
-            let screen = ctx.screen_rect().size();
-            ui.set_min_size(egui::vec2(
-                (screen.x - 80.0).clamp(500.0, 940.0),
-                (screen.y - 120.0).clamp(360.0, 620.0),
-            ));
+            ui.set_min_size(ui.available_size());
             egui::SidePanel::left("settings_side")
                 .resizable(false)
-                .exact_width(180.0)
+                .exact_width(220.0)
                 .show_inside(ui, |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut app.settings.search)
@@ -301,7 +343,28 @@ pub fn settings_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
             egui::CentralPanel::default().show_inside(ui, |ui| {
                 ui.heading(tr(app.settings.page.title()));
                 ui.separator();
-                egui::ScrollArea::vertical().show(ui, |ui| page_content(app, ui, ctx));
+                let avail_w = ui.available_width();
+                let out = egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let left = ui.min_rect().min.x;
+                        page_content(app, ui, ctx);
+                        // Content must stay inside the window (the card
+                        // frames used to be wider than their space).
+                        ui.min_rect().max.x - left
+                    });
+                let over = out.inner - avail_w;
+                let warned_id = egui::Id::new("settings_overflow_warned");
+                if over > 1.0
+                    && ctx.cumulative_pass_nr() > 10
+                    && ui.data(|d| d.get_temp::<Page>(warned_id)) != Some(app.settings.page)
+                {
+                    ui.data_mut(|d| d.insert_temp(warned_id, app.settings.page));
+                    tracing::warn!(
+                        "Einstellungen {:?}: Inhalt {over:.0} px zu breit",
+                        app.settings.page
+                    );
+                }
             });
         });
     if !open {
@@ -1410,5 +1473,55 @@ mod index_tests {
         assert_eq!(page("Sandbox"), Some(Page::Decks));
         assert_eq!(page("Link"), Some(Page::Sync));
         assert_eq!(page("Sonos"), Some(Page::Streaming));
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    /// A card (frame with margin and border) must never be wider than the
+    /// space it is given, at any window width and UI zoom.
+    #[test]
+    fn cards_stay_inside_their_space() {
+        for zoom in [1.0f32, 1.25, 1.5] {
+            for width in [720.0f32, 980.0, 1500.0] {
+                let ctx = egui::Context::default();
+                ctx.set_zoom_factor(zoom);
+                let mut raw = egui::RawInput::default();
+                raw.screen_rect = Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 800.0),
+                ));
+                let mut worst = 0.0f32;
+                let _ = ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let avail = ui.available_width();
+                        let before = ui.min_rect().min.x;
+                        card(ui, "Test", |ui| {
+                            form(ui, "t", |ui| {
+                                row(ui, "Sprache", |ui| {
+                                    ui.label("x");
+                                });
+                            });
+                        });
+                        worst = worst.max(ui.min_rect().max.x - before - avail);
+                    });
+                });
+                assert!(worst <= 0.5, "card {worst} px too wide at {width}/{zoom}");
+            }
+        }
+    }
+
+    /// The sidebar groups are named once each, in one block.
+    #[test]
+    fn sidebar_groups_are_contiguous_and_unique() {
+        let mut seen: Vec<&str> = Vec::new();
+        for p in Page::ALL {
+            if seen.last() != Some(&p.group()) {
+                assert!(!seen.contains(&p.group()), "group {} twice", p.group());
+                seen.push(p.group());
+            }
+        }
     }
 }

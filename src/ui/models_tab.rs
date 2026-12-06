@@ -28,64 +28,66 @@ pub fn ai_model_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     let mut selected = app.cfg.stem_model.clone();
     ui.radio_value(&mut selected, None, tr("DSP (ohne KI, sofort)"));
     for m in MODELS.iter() {
-        ui.horizontal(|ui| {
+        ui.vertical(|ui| {
             let installed = ai_stems::is_installed(m);
             let label = format!("{} – {}", m.name, tr(m.description));
             ui.add_enabled_ui(installed, |ui| {
                 ui.radio_value(&mut selected, Some(m.id.to_string()), label);
             });
-            let size = format!("{:.0} MB", m.size as f64 / 1e6);
-            if let Some(dl) = app.model_downloads.get(m.id).cloned() {
-                let done = dl.done.load(Ordering::Relaxed);
-                let total = dl.total.load(Ordering::Relaxed).max(1);
-                if dl.finished.load(Ordering::Relaxed) {
-                    let err = dl.error.lock().ok().and_then(|e| e.clone());
-                    app.model_downloads.remove(m.id);
-                    match err {
-                        Some(e) => app.set_status(format!("Download {}: {e}", m.name), true),
-                        None => {
-                            app.set_status(
-                                tf!("Modell {} bereit", "Model {} ready", m.name),
-                                false,
-                            );
-                            if selected.is_none() {
-                                selected = Some(m.id.to_string());
+            ui.horizontal(|ui| {
+                let size = format!("{:.0} MB", m.size as f64 / 1e6);
+                if let Some(dl) = app.model_downloads.get(m.id).cloned() {
+                    let done = dl.done.load(Ordering::Relaxed);
+                    let total = dl.total.load(Ordering::Relaxed).max(1);
+                    if dl.finished.load(Ordering::Relaxed) {
+                        let err = dl.error.lock().ok().and_then(|e| e.clone());
+                        app.model_downloads.remove(m.id);
+                        match err {
+                            Some(e) => app.set_status(format!("Download {}: {e}", m.name), true),
+                            None => {
+                                app.set_status(
+                                    tf!("Modell {} bereit", "Model {} ready", m.name),
+                                    false,
+                                );
+                                if selected.is_none() {
+                                    selected = Some(m.id.to_string());
+                                }
                             }
                         }
+                    } else {
+                        ui.add(
+                            egui::ProgressBar::new(done as f32 / total as f32)
+                                .desired_width(160.0)
+                                .text(format!(
+                                    "{:.0} / {:.0} MB",
+                                    done as f64 / 1e6,
+                                    total as f64 / 1e6
+                                )),
+                        );
+                        if ui.small_button(tr("Abbrechen")).clicked() {
+                            dl.cancel.store(true, Ordering::Relaxed);
+                        }
                     }
-                } else {
-                    ui.add(
-                        egui::ProgressBar::new(done as f32 / total as f32)
-                            .desired_width(160.0)
-                            .text(format!(
-                                "{:.0} / {:.0} MB",
-                                done as f64 / 1e6,
-                                total as f64 / 1e6
-                            )),
+                } else if installed {
+                    ui.label(
+                        RichText::new(tf!("✔ installiert ({size})", "✔ installed ({size})"))
+                            .color(theme::PLAY),
                     );
-                    if ui.small_button(tr("Abbrechen")).clicked() {
-                        dl.cancel.store(true, Ordering::Relaxed);
+                    if ui.small_button(tr("Löschen")).clicked() {
+                        ai_stems::remove(m);
+                        if selected.as_deref() == Some(m.id) {
+                            selected = None;
+                        }
                     }
+                } else if ui
+                    .button(tf!("Herunterladen ({size})", "Download ({size})"))
+                    .on_hover_text(ai_stems::url(m))
+                    .clicked()
+                {
+                    let st = ai_stems::start_download(m, ui.ctx().clone());
+                    app.model_downloads.insert(m.id, st);
                 }
-            } else if installed {
-                ui.label(
-                    RichText::new(tf!("✔ installiert ({size})", "✔ installed ({size})"))
-                        .color(theme::PLAY),
-                );
-                if ui.small_button(tr("Löschen")).clicked() {
-                    ai_stems::remove(m);
-                    if selected.as_deref() == Some(m.id) {
-                        selected = None;
-                    }
-                }
-            } else if ui
-                .button(tf!("Herunterladen ({size})", "Download ({size})"))
-                .on_hover_text(ai_stems::url(m))
-                .clicked()
-            {
-                let st = ai_stems::start_download(m, ui.ctx().clone());
-                app.model_downloads.insert(m.id, st);
-            }
+            });
         });
     }
     if selected != app.cfg.stem_model {

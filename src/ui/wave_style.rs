@@ -292,7 +292,7 @@ pub fn peak_over(analysis: &[Bands], from: usize, to: usize) -> Bands {
 /// Auswahl für Ansicht/Einstellungen. Gibt `true` zurück, wenn geändert.
 pub fn style_picker(ui: &mut eframe::egui::Ui, style: &mut WaveformStyle) -> bool {
     let before = *style;
-    eframe::egui::ComboBox::from_label(tr("Waveform-Stil"))
+    eframe::egui::ComboBox::from_id_salt("wave_style")
         .selected_text(style.label())
         .show_ui(ui, |ui| {
             for s in WaveformStyle::ALL {

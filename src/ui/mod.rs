@@ -644,7 +644,7 @@ const ZOOM_PRESETS: [f32; 6] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5];
 /// made the handle jump back and forth. The slider therefore only edits a
 /// pending value (shown as %) and the zoom is applied when the mouse is
 /// released; presets and −/+ apply immediately.
-fn zoom_controls(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+pub(super) fn zoom_controls(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     let id = egui::Id::new("zoom_pending");
     let mut z: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(app.cfg.ui_zoom);
     let mut apply = None;
@@ -969,20 +969,6 @@ fn wave_info(app: &CrateDeckApp, ui: &egui::Ui, rect: egui::Rect, d: usize) {
         painter.galley(egui::pos2(x, top_right.y), g, theme::TEXT);
         x += w + gap;
     }
-}
-
-/// "Decks: 2 / 4" (View menu and settings). Going back to two decks pauses
-/// C and D (they stay loaded).
-pub fn deck_count_picker(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
-    ui.horizontal(|ui| {
-        ui.label(tr("Anzahl Decks:"));
-        let mut n = app.cfg.decks() as u8;
-        let a = ui.radio_value(&mut n, 2, "2");
-        let b = ui.radio_value(&mut n, 4, "4");
-        if (a.changed() || b.changed()) && n != app.cfg.deck_count {
-            app.set_deck_count(n);
-        }
-    });
 }
 
 impl CrateDeckApp {
