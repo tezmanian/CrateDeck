@@ -384,6 +384,27 @@ mod deck_count_tests {
     }
 
     #[test]
+    fn timecode_modes_and_input_uses_survive_a_restart_and_old_files_load() {
+        let mut c = AppConfig::default();
+        assert_eq!(c.timecode.modes, [1; 4], "relative by default");
+        c.timecode.modes = [0, 1, 2, 0];
+        c.timecode.sources = [0, 1, 0, 0];
+        c.timecode.mic_channel = Some(5);
+        c.timecode.rpm45 = true;
+        let back: AppConfig = toml::from_str(&toml::to_string_pretty(&c).unwrap()).unwrap();
+        assert_eq!(back.timecode.modes, [0, 1, 2, 0]);
+        assert_eq!(back.timecode.sources, [0, 1, 0, 0]);
+        assert_eq!(back.timecode.mic_channel, Some(5));
+        assert!(back.timecode.rpm45);
+        // A file from before has neither: the defaults.
+        let old: AppConfig =
+            toml::from_str("[timecode]\nenabled = true\nchannels = [0, 2]\n").unwrap();
+        assert_eq!(old.timecode.modes, [1; 4]);
+        assert_eq!(old.timecode.sources, [0; 4]);
+        assert_eq!(old.timecode.channels[..2], [Some(0), Some(2)]);
+    }
+
+    #[test]
     fn the_grid_toggle_survives_a_restart() {
         assert!(AppConfig::default().show_grid, "on by default");
         let c = AppConfig {

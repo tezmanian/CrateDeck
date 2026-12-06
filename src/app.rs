@@ -392,6 +392,10 @@ pub struct CrateDeckApp {
     pub live_beat: Option<crate::live_input::LiveBeatThread>,
     /// HID controllers (device search, mappings, recordings).
     pub hid: Option<crate::hid_app::HidManager>,
+    /// Decks whose saved timecode mode waits for a signal.
+    pub tc_waiting: [bool; core_audio::NUM_DECKS],
+    /// Decks already switched to live by their saved setting.
+    pub live_auto: [bool; core_audio::NUM_DECKS],
     /// Live broadcast (ON AIR).
     pub broadcast: crate::broadcast_app::BroadcastState,
     /// Tracks whose vocal regions are being found.
@@ -554,6 +558,8 @@ impl CrateDeckApp {
             link: None,
             live_beat: Some(live_beat),
             hid: None,
+            tc_waiting: [false; core_audio::NUM_DECKS],
+            live_auto: [false; core_audio::NUM_DECKS],
             broadcast: Default::default(),
             vocals_jobs: Default::default(),
             vocals_scanned: false,
@@ -1530,10 +1536,55 @@ impl CrateDeckApp {
     pub fn restart_timecode(&mut self) {
         let cfg = self.cfg.timecode.clone();
         match self.engine.set_timecode(&cfg) {
-            Ok(()) => self.timecode_error = None,
+            Ok(()) => {
+                self.timecode_error = None;
+                self.apply_saved_modes();
+            }
             Err(e) => {
                 self.set_status(tf!("Timecode-Eingang: {e}", "Timecode input: {e}"), true);
                 self.timecode_error = Some(e);
+            }
+        }
+    }
+
+    /// Put the saved timecode mode of every deck back. Without a timecode
+    /// signal the deck runs internally until one comes (`pump_timecode_modes`).
+    pub fn apply_saved_modes(&mut self) {
+        for d in 0..core_audio::NUM_DECKS {
+            let p = &self.engine.shared.decks[d];
+            let saved = self.cfg.timecode.modes[d];
+            if saved != 2 && p.vinyl_signal.get() < 0.3 {
+                p.tc_mode.set(2);
+                self.tc_waiting[d] = true;
+            } else {
+                p.tc_mode.set(saved);
+                self.tc_waiting[d] = false;
+            }
+        }
+    }
+
+    /// A waiting deck gets its saved mode as soon as a signal is there.
+    fn pump_timecode_modes(&mut self) {
+        // Decks marked "live" start as live decks once the input runs.
+        let input = self.engine.shared.live.rate.get() != 0;
+        for d in 0..core_audio::NUM_DECKS {
+            if !input {
+                self.live_auto[d] = false;
+            } else if self.cfg.timecode.sources[d] == 1
+                && !self.live_auto[d]
+                && !self.engine.shared.decks[d].live.get()
+                && self.cfg.timecode.channels[d].is_some()
+            {
+                self.live_auto[d] = true;
+                crate::ui::live_ui::toggle_live(self, d);
+            }
+        }
+        for d in 0..core_audio::NUM_DECKS {
+            if self.tc_waiting[d] && self.engine.shared.decks[d].vinyl_signal.get() > 0.3 {
+                self.engine.shared.decks[d]
+                    .tc_mode
+                    .set(self.cfg.timecode.modes[d]);
+                self.tc_waiting[d] = false;
             }
         }
     }
@@ -2461,6 +2512,7 @@ impl eframe::App for CrateDeckApp {
         let dt = now.duration_since(self.last_frame).as_secs_f64().min(0.5);
         self.last_frame = now;
         self.engine.maintenance();
+        self.pump_timecode_modes();
         if self.engine.device_lost() && !self.audio_lost_reported {
             self.audio_lost_reported = true;
             self.set_status(

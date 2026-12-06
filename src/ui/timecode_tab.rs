@@ -113,42 +113,16 @@ pub fn timecode_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             ui.checkbox(&mut tc.rpm45, tr("Platten laufen mit 45 U/min"));
             ui.end_row();
 
-            let max_ch = app
-                .settings
-                .tc_devices
-                .iter()
-                .find(|d| Some(&d.name) == tc.device.as_ref())
-                .or_else(|| app.settings.tc_devices.iter().find(|d| d.is_default))
-                .map(|d| d.max_channels as u32)
-                .unwrap_or(4)
-                .max(2);
             for d in 0..core_audio::NUM_DECKS {
                 ui.label(format!("Deck {}", crate::shortcuts::deck_letter(d)));
                 ui.horizontal(|ui| {
-                    let label = |c: Option<u32>| match c {
+                    let label = match tc.channels[d] {
                         Some(c) => tf!("Eingang {}/{}", "Input {}/{}", c + 1, c + 2),
-                        None => "aus".to_string(),
+                        None => tr("aus").to_string(),
                     };
-                    egui::ComboBox::from_id_salt(("tc_ch", d))
-                        .selected_text(label(tc.channels[d]))
-                        .show_ui(ui, |ui| {
-                            if ui
-                                .selectable_label(tc.channels[d].is_none(), tr("aus"))
-                                .clicked()
-                            {
-                                tc.channels[d] = None;
-                            }
-                            let mut c = 0;
-                            while c + 1 < max_ch {
-                                if ui
-                                    .selectable_label(tc.channels[d] == Some(c), label(Some(c)))
-                                    .clicked()
-                                {
-                                    tc.channels[d] = Some(c);
-                                }
-                                c += 2;
-                            }
-                        });
+                    ui.label(label).on_hover_text(tr(
+                        "Das Kanalpaar wird unter Einstellungen → Audio → Eingänge zugeordnet.",
+                    ));
                     ui.checkbox(&mut tc.invert[d], tr("Richtung umkehren"));
                     signal_meter(app, ui, d);
                 });
@@ -189,6 +163,17 @@ pub fn timecode_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             ui.label(RichText::new(tr("Aus")).color(theme::TEXT_DIM));
         }
     }
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(tr(
+                "Kanalpaare (Timecode, Live, Mikrofon) ordnest du unter Audio → Eingänge zu.",
+            ))
+            .color(theme::TEXT_DIM),
+        );
+        if ui.button(tr("Zu Audio → Eingänge")).clicked() {
+            app.settings.tab = 0;
+        }
+    });
     absolute_panel(app, ui);
     ui.label(
         RichText::new(tr(
@@ -255,6 +240,12 @@ fn absolute_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                             // only follows the record once a position is read.
                             p.tc_mode.set(v);
                             p.tc_auto_switched.set(false);
+                            // Saved: the mode is restored at the next start.
+                            app.cfg.timecode.modes[d] = v;
+                            app.tc_waiting[d] = false;
+                            if !app.demo_mode {
+                                app.cfg.save();
+                            }
                         }
                     }
                 })
@@ -284,6 +275,9 @@ fn absolute_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             let fill = egui::Rect::from_min_size(r.min, egui::vec2(r.width() * q, r.height()));
             ui.painter()
                 .rect_filled(fill, 2.0, if q > 0.6 { theme::PLAY } else { theme::CUE });
+            if app.tc_waiting[d] {
+                ui.label(RichText::new(tr("wartet auf Signal (läuft intern)")).color(theme::CUE));
+            }
             let rem = p.tc_remaining.get();
             if pos >= 0.0 && rem < 30.0 {
                 ui.label(

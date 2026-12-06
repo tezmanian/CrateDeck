@@ -318,50 +318,13 @@ pub fn settings_block(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         ))
         .color(theme::TEXT_DIM),
     );
-    ui.add_enabled_ui(ok || app.cfg.timecode.enabled, |ui| {
-        let mut tc = app.cfg.timecode.clone();
-        let max_ch = app
-            .settings
-            .tc_devices
-            .iter()
-            .find(|d| Some(&d.name) == tc.device.as_ref())
-            .or_else(|| app.settings.tc_devices.iter().find(|d| d.is_default))
-            .map(|d| d.max_channels as u32)
-            .unwrap_or(4)
-            .max(1);
-        ui.horizontal(|ui| {
-            ui.label(tr("Mikrofon-Eingang"));
-            let label = |c: Option<u32>| match c {
-                Some(c) => tf!("Eingang {}", "Input {}", c + 1),
-                None => tr("aus").to_string(),
-            };
-            egui::ComboBox::from_id_salt("tc_mic_ch")
-                .selected_text(label(tc.mic_channel))
-                .show_ui(ui, |ui| {
-                    if ui
-                        .selectable_label(tc.mic_channel.is_none(), tr("aus"))
-                        .clicked()
-                    {
-                        tc.mic_channel = None;
-                    }
-                    for c in 0..max_ch {
-                        if ui
-                            .selectable_label(tc.mic_channel == Some(c), label(Some(c)))
-                            .clicked()
-                        {
-                            tc.mic_channel = Some(c);
-                        }
-                    }
-                });
-            if tc != app.cfg.timecode {
-                app.cfg.timecode = tc;
-                app.restart_timecode();
-                if !app.demo_mode {
-                    app.cfg.save();
-                }
-            }
-        });
-    });
+    ui.label(
+        RichText::new(match app.cfg.timecode.mic_channel {
+            Some(c) => tf!("Mikrofon-Eingang: {}", "Microphone input: {}", c + 1),
+            None => tr("Mikrofon-Eingang: keiner (Einstellungen → Audio → Eingänge)").to_string(),
+        })
+        .color(theme::TEXT_DIM),
+    );
     let m = &sh.mic;
     let slider = |ui: &mut egui::Ui,
                   label: &str,
@@ -444,4 +407,178 @@ pub fn settings_block(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
 fn ctx_repaint(ui: &egui::Ui) {
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(100));
+}
+
+/// What one pair of input channels is used for (the table in
+/// Settings → Audio → Inputs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Use {
+    Unused,
+    Timecode(usize),
+    Live(usize),
+    MicLeft,
+    MicRight,
+}
+
+fn use_of(tc: &core_audio::timecode::TimecodeConfig, pair: u32) -> Use {
+    let first = pair * 2;
+    for d in 0..core_audio::NUM_DECKS {
+        if tc.channels[d] == Some(first) {
+            return if tc.sources[d] == 1 {
+                Use::Live(d)
+            } else {
+                Use::Timecode(d)
+            };
+        }
+    }
+    match tc.mic_channel {
+        Some(c) if c == first => Use::MicLeft,
+        Some(c) if c == first + 1 => Use::MicRight,
+        _ => Use::Unused,
+    }
+}
+
+/// Give a pair a new use (and take the old one of that pair and the old
+/// pair of that deck away).
+fn set_use(tc: &mut core_audio::timecode::TimecodeConfig, pair: u32, u: Use) {
+    let first = pair * 2;
+    for d in 0..core_audio::NUM_DECKS {
+        if tc.channels[d] == Some(first) {
+            tc.channels[d] = None;
+        }
+    }
+    if tc.mic_channel.is_some_and(|c| c == first || c == first + 1) {
+        tc.mic_channel = None;
+    }
+    match u {
+        Use::Unused => {}
+        Use::Timecode(d) | Use::Live(d) => {
+            tc.channels[d] = Some(first);
+            tc.sources[d] = u32::from(matches!(u, Use::Live(_)));
+        }
+        Use::MicLeft => tc.mic_channel = Some(first),
+        Use::MicRight => tc.mic_channel = Some(first + 1),
+    }
+}
+
+fn use_label(u: Use) -> String {
+    match u {
+        Use::Unused => tr("nicht genutzt").to_string(),
+        Use::Timecode(d) => format!("Timecode Deck {}", deck_letter(d)),
+        Use::Live(d) => format!("Live Deck {}", deck_letter(d)),
+        Use::MicLeft => tr("Mikrofon (linker Kanal)").to_string(),
+        Use::MicRight => tr("Mikrofon (rechter Kanal)").to_string(),
+    }
+}
+
+/// Settings → Audio → Inputs: which pair of input channels is a timecode
+/// turntable, a live deck or the microphone.
+pub fn inputs_section(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+    ui.add_space(10.0);
+    ui.separator();
+    ui.label(RichText::new(tr("Eingänge")).strong());
+    ui.label(
+        RichText::new(tr(
+            "Welches Kanalpaar des Eingangsgeräts ist ein Timecode-Plattenspieler, ein Live-Deck oder \
+             das Mikrofon? Das Gerät selbst wählst du unter Einstellungen → Timecode.",
+        ))
+        .color(theme::TEXT_DIM),
+    );
+    let mut tc = app.cfg.timecode.clone();
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut tc.enabled, tr("Eingang lesen"));
+        ui.label(
+            RichText::new(
+                tc.device
+                    .clone()
+                    .unwrap_or_else(|| tr("Standard-Eingang").into()),
+            )
+            .strong(),
+        );
+        if ui.button(tr("Gerät wählen …")).clicked() {
+            app.settings.tab = 1;
+        }
+    });
+    let max_ch = app
+        .settings
+        .tc_devices
+        .iter()
+        .find(|d| Some(&d.name) == tc.device.as_ref())
+        .or_else(|| app.settings.tc_devices.iter().find(|d| d.is_default))
+        .map(|d| d.max_channels as u32)
+        .unwrap_or(4)
+        .max(2);
+    egui::Grid::new("inputs_table")
+        .num_columns(2)
+        .spacing([12.0, 4.0])
+        .show(ui, |ui| {
+            ui.label(RichText::new(tr("Kanalpaar")).color(theme::TEXT_DIM));
+            ui.label(RichText::new(tr("Verwendung")).color(theme::TEXT_DIM));
+            ui.end_row();
+            for pair in 0..max_ch / 2 {
+                ui.label(format!("{}/{}", pair * 2 + 1, pair * 2 + 2));
+                let cur = use_of(&tc, pair);
+                egui::ComboBox::from_id_salt(("input_use", pair))
+                    .width(220.0)
+                    .selected_text(use_label(cur))
+                    .show_ui(ui, |ui| {
+                        let mut options = vec![Use::Unused];
+                        options.extend((0..core_audio::NUM_DECKS).map(Use::Timecode));
+                        options.extend((0..core_audio::NUM_DECKS).map(Use::Live));
+                        options.extend([Use::MicLeft, Use::MicRight]);
+                        for o in options {
+                            if ui.selectable_label(cur == o, use_label(o)).clicked() {
+                                set_use(&mut tc, pair, o);
+                            }
+                        }
+                    });
+                ui.end_row();
+            }
+        });
+    ui.label(
+        RichText::new(tr(
+            "Ein Deck mit „Live“ startet als Live-Deck, sobald der Eingang läuft; die Tasten VINYL und LIVE am Deck \
+             schalten jederzeit um.",
+        ))
+        .color(theme::TEXT_DIM),
+    );
+    if tc != app.cfg.timecode {
+        let restart = tc.channels != app.cfg.timecode.channels
+            || tc.mic_channel != app.cfg.timecode.mic_channel
+            || tc.enabled != app.cfg.timecode.enabled;
+        app.cfg.timecode = tc;
+        if restart {
+            app.restart_timecode();
+        }
+        if !app.demo_mode {
+            app.cfg.save();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core_audio::timecode::TimecodeConfig;
+
+    #[test]
+    fn a_pair_has_one_use_and_a_deck_one_pair() {
+        let mut tc = TimecodeConfig::default();
+        assert_eq!(use_of(&tc, 0), Use::Timecode(0));
+        set_use(&mut tc, 2, Use::Live(0));
+        assert_eq!(tc.channels[0], Some(4));
+        assert_eq!(use_of(&tc, 2), Use::Live(0));
+        assert_eq!(
+            use_of(&tc, 0),
+            Use::Unused,
+            "the old pair of the deck is free"
+        );
+        set_use(&mut tc, 3, Use::MicRight);
+        assert_eq!(tc.mic_channel, Some(7));
+        assert_eq!(use_of(&tc, 3), Use::MicRight);
+        // Taking the pair over for a deck frees the microphone.
+        set_use(&mut tc, 3, Use::Timecode(3));
+        assert_eq!(tc.mic_channel, None);
+        assert_eq!(use_of(&tc, 3), Use::Timecode(3));
+    }
 }

@@ -1091,7 +1091,9 @@ impl EngineCore {
                 continue;
             }
             if in_rate == 0 {
-                self.live_blocks[d][..n].iter_mut().for_each(|f| *f = [0.0; 2]);
+                self.live_blocks[d][..n]
+                    .iter_mut()
+                    .for_each(|f| *f = [0.0; 2]);
                 self.live_reader[d].reset();
                 continue;
             }
@@ -1103,8 +1105,12 @@ impl EngineCore {
             } else {
                 blk * 2.0 + 64.0
             };
-            let dist =
-                self.live_reader[d].pull(&home.live_bus[d], ratio, target, &mut self.live_blocks[d][..n]);
+            let dist = self.live_reader[d].pull(
+                &home.live_bus[d],
+                ratio,
+                target,
+                &mut self.live_blocks[d][..n],
+            );
             home.live
                 .latency_ms
                 .set(((dist + blk) / in_rate as f64 * 1000.0) as f32);
@@ -3387,7 +3393,6 @@ mod live_tests {
         assert!((rms(&after) / base - 1.0).abs() < 0.1);
     }
 
-
     /// An engine with a sandbox (headphones on channels 3/4).
     fn sandbox_engine() -> (EngineCore, Producer<Command>, Arc<Shared>) {
         let (e, tx, sh) = engine();
@@ -3470,13 +3475,20 @@ mod live_tests {
             .zip(&with_sandbox)
             .position(|(a, b)| a.to_bits() != b.to_bits());
         assert_eq!(first, None, "the master differs at sample {first:?}");
-        assert!(rms(&with_sandbox[with_sandbox.len() - 2 * BLOCK * 20..]) > 0.02, "audible");
+        assert!(
+            rms(&with_sandbox[with_sandbox.len() - 2 * BLOCK * 20..]) > 0.02,
+            "audible"
+        );
         // Talkover works on the master while the sandbox is on.
         assert!(duck > 10.0 && ref_duck > 10.0, "{duck} {ref_duck}");
         // The headphones hear the live deck (then the sandbox copy, which
         // the DJ has turned down – before that it is audible).
         let early = &phones[2 * BLOCK * 41..2 * BLOCK * 44];
-        assert!(rms(early) > 0.01, "the headphones hear the live deck: {}", rms(early));
+        assert!(
+            rms(early) > 0.01,
+            "the headphones hear the live deck: {}",
+            rms(early)
+        );
     }
     #[test]
     fn microphone_off_adds_nothing() {

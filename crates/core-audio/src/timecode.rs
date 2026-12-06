@@ -89,6 +89,21 @@ pub struct TimecodeConfig {
     #[serde(deserialize_with = "per_deck::de_bools")]
     pub invert: [bool; NUM_DECKS],
     /// Speed of the record at 0 % (45 rpm records = 1.35).
+    /// Mode per deck: 0 = absolute, 1 = relative, 2 = internal. Saved and
+    /// restored at start (without a signal the deck runs internally until
+    /// one comes).
+    #[serde(
+        serialize_with = "per_deck::ser_modes",
+        deserialize_with = "per_deck::de_modes"
+    )]
+    pub modes: [u32; NUM_DECKS],
+    /// What the input pair of a deck is used for: 0 = timecode, 1 = live
+    /// input (a deck marked live starts as a live deck once the input runs).
+    #[serde(
+        serialize_with = "per_deck::ser_modes",
+        deserialize_with = "per_deck::de_modes"
+    )]
+    pub sources: [u32; NUM_DECKS],
     /// Input channel (0-based, mono) of the microphone; `None` = no microphone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mic_channel: Option<u32>,
@@ -121,6 +136,19 @@ mod per_deck {
         Ok(out)
     }
 
+    pub fn ser_modes<S: Serializer>(v: &[u32; NUM_DECKS], s: S) -> Result<S::Ok, S::Error> {
+        v.to_vec().serialize(s)
+    }
+
+    pub fn de_modes<'de, D: Deserializer<'de>>(d: D) -> Result<[u32; NUM_DECKS], D::Error> {
+        let list = Vec::<u32>::deserialize(d)?;
+        let mut out = [1u32; NUM_DECKS];
+        for (k, v) in list.into_iter().take(NUM_DECKS).enumerate() {
+            out[k] = v.min(2);
+        }
+        Ok(out)
+    }
+
     pub fn de_bools<'de, D: Deserializer<'de>>(d: D) -> Result<[bool; NUM_DECKS], D::Error> {
         let list = Vec::<bool>::deserialize(d)?;
         let mut out = [false; NUM_DECKS];
@@ -141,6 +169,8 @@ impl Default for TimecodeConfig {
             channels: std::array::from_fn(|d| Some(d as u32 * 2)),
             invert: [false; NUM_DECKS],
             rpm45: false,
+            modes: [1; NUM_DECKS],
+            sources: [0; NUM_DECKS],
             mic_channel: None,
         }
     }
