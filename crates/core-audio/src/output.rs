@@ -599,7 +599,7 @@ where
                 let r = <f32 as FromSample<T>>::from_sample_(frame[*c + 1]);
                 dec.push(l, r);
                 abs.push(l, r);
-                if scope_n % 24 == 0 {
+                if scope_n.is_multiple_of(24) {
                     let p = &shared.decks[*d];
                     let i = p.tc_scope_idx.get() as usize % 64;
                     p.tc_scope[i * 2].set(l);
