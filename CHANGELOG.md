@@ -8,6 +8,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **AirPlay output:** own AirPlay 1 (RAOP) sender in `crates/airplay` – mDNS
+  discovery, ALAC/PCM, optional encryption and password, several speakers on one
+  time base with volume each, about 2 s target delay shown in the top bar,
+  headphones undelayed, titles delayed to match, reconnect after dropouts,
+  *AirPlay only* and *no sound card* modes, MCP `list_airplay_devices`/
+  `set_airplay_outputs`. AirPlay-2-only speakers are marked. Tested against a
+  built-in test receiver only. See `docs/airplay.md`.
 - **Live broadcast:** ON AIR sends the master to Icecast 2 (Ogg Opus or MP3,
   PUT with SOURCE fallback, optional TLS) or Shoutcast v1 (MP3). Server
   profiles in *Settings → Broadcast*, passwords only in the system keyring,

@@ -17,6 +17,7 @@ prints the complete list.
 | C wrapper for Signalsmith Stretch, based on [signalsmith-stretch-rs](https://github.com/colinmarc/signalsmith-stretch-rs) | MIT | `crates/stretch/cpp/wrapper.*` | `crates/stretch/cpp/WRAPPER-LICENSE.md` |
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) (AI stem separation) | MIT | linked into the app | Prebuilt library downloaded by the `ort` crate at **build time** and linked statically. |
 | [LAME](https://lame.sourceforge.io/) (MP3 encoding for live broadcast) | LGPL-2.0-or-later (bindings `mp3lame-sys`/`mp3lame-encoder` LGPL-3.0) | compiled into the app by `mp3lame-sys` | LGPL, combined with the GPL app. |
+| `mdns-sd`, `rsa`, `aes`, `cbc`, `md-5` (AirPlay output: discovery, key wrap, encryption, password digest) | MIT or Apache-2.0 | Cargo dependencies | Permissive; checked with `cargo deny`. |
 | [opus-rs](https://github.com/restsend/opus-rs) (Ogg Opus encoding, a Rust port of libopus) | BSD-3-Clause | crate | Output checked against libopus. |
 
 ## Fonts

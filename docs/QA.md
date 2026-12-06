@@ -337,6 +337,22 @@ Testserver unter Linux (Paket `icecast2` oder ein Docker-Image), siehe
   Sandbox). Auf schwachen Rechnern mit 4 Decks und Stems prüfen, dass keine
   Dropouts entstehen.
 
+## 11c. AirPlay
+
+Siehe [airplay.md](airplay.md). Testlautsprecher: echter AirPlay-1-Lautsprecher
+oder `shairport-sync -a Test` auf einem Linux-Rechner im selben Netz.
+
+- [ ] **Ein Lautsprecher:** erscheint in der Liste, Häkchen setzen – Ton nach etwa 2 s,
+  Kopfleiste zeigt „AirPlay: 1 Lautsprecher · ca. 2,x s Verzögerung“, Kopfhörer ohne Verzögerung.
+- [ ] **Zwei Lautsprecher:** spielen im Gleichlauf (kein Echo), Lautstärke einzeln regelbar.
+- [ ] **Nur AirPlay:** Master schweigt auf der Soundkarte, Kopfhörer läuft; „Kein Audiogerät“ geht.
+- [ ] **WLAN-Abbruch (10 s):** Meldung in der Statuszeile, danach wieder verbunden, Musik läuft weiter.
+- [ ] **Passwort:** Abfrage, falsches Passwort gibt klare Meldung, richtiges liegt im Schlüsselbund.
+- [ ] **AirPlay-2-Gerät** (HomePod): als „nicht unterstützt (nur AirPlay 2)“ markiert.
+- [ ] **Titel** auf dem Lautsprecher (falls angezeigt) wechseln mit der Verzögerung.
+- [ ] **Automix 1 Stunde** auf AirPlay: keine Aussetzer, Verzögerung bleibt stabil.
+- [ ] Das Ganze unter **Windows** (Firewall-Abfrage), **macOS** und **Linux**.
+
 ## 12. Sprachen
 
 - [ ] **Ansicht → Sprache → English:** Alle Menüs, Tooltips und Meldungen sind

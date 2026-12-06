@@ -281,6 +281,14 @@ format), playlist folders with a smart playlist and the suggestions panel.*
   `vocals:intro` (intro without vocals), `vocals:none` (instrumental) or
   `vocals:yes`; tracks without stems never match.
 
+### AirPlay
+
+* **AirPlay output** (*Settings → Audio → AirPlay*): CrateDeck sends the master
+  itself to AirPlay 1 speakers (several in sync, volume each), made for Automix
+  and parties. AirPlay delays by about 2 s; the headphones stay undelayed and
+  the top bar shows the delay. AirPlay-2-only devices are marked. Details:
+  [docs/airplay.md](docs/airplay.md).
+
 ### Live broadcast and sandbox
 
 ![On air with the sandbox on](shots/broadcast.png)
