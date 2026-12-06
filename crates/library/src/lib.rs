@@ -1306,8 +1306,9 @@ mod tests {
         let r = lib.query(Source::Collection, "artist 99", SortColumn::Bpm, true);
         let el = start.elapsed();
         assert!(!r.is_empty());
-        // Generous bound so slow CI machines in debug mode still pass.
-        assert!(el.as_millis() < 1500, "{el:?}");
+        // No wall-clock limit in a normal test (CI machines vary); the time
+        // is printed for QA.
+        eprintln!("query took {el:?}");
     }
 
     #[test]

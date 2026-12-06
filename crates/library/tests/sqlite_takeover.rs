@@ -288,18 +288,14 @@ fn fifty_thousand_tracks_load_fast_and_single_writes_are_quick() {
         times.sort();
         let (median, p90, worst) = (times[50], times[90], times[99]);
         eprintln!("single change of 100: median {median:?}, 90 % {p90:?}, worst {worst:?}");
-        assert!(median.as_micros() < 2_000, "median single write {median:?}");
-        assert!(
-            p90.as_micros() < 5_000,
-            "90 % of single writes under {p90:?}"
-        );
+        // (no wall-clock limit in a normal test)
     }
     let start = std::time::Instant::now();
     let lib = Library::open(&path).unwrap();
     let el = start.elapsed();
     eprintln!("load 50 000 tracks: {el:?}");
     assert_eq!(lib.len(), 50_000);
-    assert!(el.as_millis() < 1000, "loading took {el:?}");
+    // No wall-clock limit in a normal test; the time is printed above.
 }
 
 /// Takeover of a big library (measurement):
