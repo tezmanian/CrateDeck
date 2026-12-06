@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/airplay", "crates/core-audio", "crates/analysis", "crates/hid-ctl", "crates/library", "crates/midi", "crates/mixxx-script", "crates/stretch"]
+members = [".", "crates/airplay", "crates/core-audio", "crates/analysis", "crates/hid-ctl", "crates/library", "crates/midi", "crates/mixxx-script", "crates/stretch", "crates/upnp-out"]
 exclude = ["vendor"]
 resolver = "2"
 
@@ -18,6 +18,7 @@ hid-ctl = { path = "crates/hid-ctl" }
 midi = { path = "crates/midi" }
 mixxx-script = { path = "crates/mixxx-script" }
 stretch = { path = "crates/stretch" }
+upnp-out = { path = "crates/upnp-out" }
 
 cpal = "0.15"
 symphonia = { version = "0.5", features = ["all"] }
@@ -94,6 +95,7 @@ library.workspace = true
 midi.workspace = true
 mixxx-script.workspace = true
 hid-ctl.workspace = true
+upnp-out.workspace = true
 thread-priority.workspace = true
 
 # wgpu is the main renderer; glow (OpenGL) is a fallback for machines without

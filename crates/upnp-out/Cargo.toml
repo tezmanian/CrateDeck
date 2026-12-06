@@ -1,0 +1,15 @@
+[package]
+name = "upnp-out"
+description = "CrateDeck network speakers over UPnP/DLNA (Sonos): SSDP search, device description, SOAP control, HTTP stream server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+
+[dependencies]
+socket2 = { version = "0.5", features = ["all"] }
+if-addrs = "0.13"
+crossbeam-channel.workspace = true
+tracing.workspace = true
+rand = "0.9"
