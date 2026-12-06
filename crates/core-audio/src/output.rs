@@ -458,6 +458,7 @@ pub fn list_input_devices(host: Option<&str>) -> Vec<DeviceInfo> {
 
 /// A running timecode input stream (dropping it stops the input).
 pub struct TimecodeInput {
+    shared: Arc<Shared>,
     #[allow(dead_code)]
     stream: cpal::Stream,
     /// Device name.
@@ -490,6 +491,7 @@ pub fn start_timecode(
         .iter()
         .flatten()
         .map(|c| c + 2)
+        .chain(cfg.mic_channel.map(|c| c + 1))
         .max()
         .unwrap_or(2)
         .max(2) as u16;
@@ -555,15 +557,41 @@ pub fn start_timecode(
         })
         .collect();
     let stream = match format {
-        cpal::SampleFormat::F32 => build_input::<f32>(&device, &stream_cfg, decoders, shared),
-        cpal::SampleFormat::I16 => build_input::<i16>(&device, &stream_cfg, decoders, shared),
-        cpal::SampleFormat::U16 => build_input::<u16>(&device, &stream_cfg, decoders, shared),
-        cpal::SampleFormat::I32 => build_input::<i32>(&device, &stream_cfg, decoders, shared),
+        cpal::SampleFormat::F32 => build_input::<f32>(
+            &device,
+            &stream_cfg,
+            decoders,
+            cfg.mic_channel,
+            shared.clone(),
+        ),
+        cpal::SampleFormat::I16 => build_input::<i16>(
+            &device,
+            &stream_cfg,
+            decoders,
+            cfg.mic_channel,
+            shared.clone(),
+        ),
+        cpal::SampleFormat::U16 => build_input::<u16>(
+            &device,
+            &stream_cfg,
+            decoders,
+            cfg.mic_channel,
+            shared.clone(),
+        ),
+        cpal::SampleFormat::I32 => build_input::<i32>(
+            &device,
+            &stream_cfg,
+            decoders,
+            cfg.mic_channel,
+            shared.clone(),
+        ),
         other => Err(format!("Sampleformat {other:?} wird nicht unterstützt")),
     }?;
+    shared.live.rate.set(rate);
     stream.play().map_err(|e| e.to_string())?;
     tracing::info!("Timecode-Eingang: {device_name}, {rate} Hz, {channels} Kanäle");
     Ok(TimecodeInput {
+        shared,
         stream,
         device: device_name,
         sample_rate: rate,
@@ -575,6 +603,7 @@ fn build_input<T>(
     device: &cpal::Device,
     cfg: &cpal::StreamConfig,
     mut decoders: Vec<(usize, usize, crate::timecode::TimecodeDecoder, AbsDecoder)>,
+    mic: Option<u32>,
     shared: Arc<Shared>,
 ) -> Result<cpal::Stream, String>
 where
@@ -594,11 +623,18 @@ where
         // Real-time: no allocation, no locks – decode and publish atomics.
         for frame in data.chunks_exact(ch.max(1)) {
             scope_n = scope_n.wrapping_add(1);
+            if let Some(m) = mic {
+                let x = <f32 as FromSample<T>>::from_sample_(frame[m as usize]);
+                shared.live_bus[crate::NUM_DECKS].push(x, x);
+            }
             for (d, c, dec, abs) in decoders.iter_mut() {
                 let l = <f32 as FromSample<T>>::from_sample_(frame[*c]);
                 let r = <f32 as FromSample<T>>::from_sample_(frame[*c + 1]);
                 dec.push(l, r);
                 abs.push(l, r);
+                if shared.decks[*d].live.get() {
+                    shared.live_bus[*d].push(l, r);
+                }
                 if scope_n.is_multiple_of(24) {
                     let p = &shared.decks[*d];
                     let i = p.tc_scope_idx.get() as usize % 64;
@@ -791,5 +827,12 @@ mod rt_tests {
         eprintln!("real-time priority: {ok}");
         #[cfg(target_os = "windows")]
         assert!(ok, "MMCSS promotion should work on Windows");
+    }
+}
+
+impl Drop for TimecodeInput {
+    fn drop(&mut self) {
+        // No live input any more: the live decks fall silent, the UI greys out.
+        self.shared.live.rate.set(0);
     }
 }

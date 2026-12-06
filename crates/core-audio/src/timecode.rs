@@ -89,6 +89,9 @@ pub struct TimecodeConfig {
     #[serde(deserialize_with = "per_deck::de_bools")]
     pub invert: [bool; NUM_DECKS],
     /// Speed of the record at 0 % (45 rpm records = 1.35).
+    /// Input channel (0-based, mono) of the microphone; `None` = no microphone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mic_channel: Option<u32>,
     pub rpm45: bool,
 }
 
@@ -138,6 +141,7 @@ impl Default for TimecodeConfig {
             channels: std::array::from_fn(|d| Some(d as u32 * 2)),
             invert: [false; NUM_DECKS],
             rpm45: false,
+            mic_channel: None,
         }
     }
 }

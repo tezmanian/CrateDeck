@@ -104,6 +104,12 @@ pub struct EngineCore {
     master_vol: Smoother,
     cue_mix: Smoother,
     cue_vol: Smoother,
+    /// Live inputs: one reader per deck and one for the microphone.
+    live_reader: Vec<crate::live::LiveReader>,
+    mic_strip: crate::live::MicStrip,
+    talk: crate::live::Talkover,
+    /// Microphone after its strip (mono duplicated to stereo).
+    mic_buf: Vec<[f32; 2]>,
 }
 
 impl EngineCore {
@@ -154,6 +160,10 @@ impl EngineCore {
             master_vol: Smoother::new(0.8, 10.0, srf),
             cue_mix: Smoother::new(0.0, 10.0, srf),
             cue_vol: Smoother::new(0.8, 10.0, srf),
+            live_reader: vec![crate::live::LiveReader::default(); NUM_DECKS + 1],
+            mic_strip: Default::default(),
+            talk: Default::default(),
+            mic_buf: vec![[0.0; 2]; MAX_BLOCK],
         }
     }
 
@@ -384,6 +394,11 @@ impl EngineCore {
                 play,
             } => {
                 if deck < NUM_DECKS {
+                    // The live placeholder track is loaded with the live
+                    // flag already set (see `LIVE_TRACK_ID`).
+                    if track.id != crate::LIVE_TRACK_ID {
+                        self.shared.decks[deck].live.set(false);
+                    }
                     let (old, old_grid) =
                         self.decks[deck].load(track, grid, cue_point, hot_cues, start_at, play);
                     self.discard(old);
@@ -594,7 +609,13 @@ impl EngineCore {
     }
 
     fn set_sync(&mut self, deck: usize, on: bool) {
-        if on {
+        if on && self.shared.decks[deck].live.get() {
+            // A live input can only lead (its tempo is what it is); nothing
+            // can make it follow another deck.
+            self.decks[deck].sync = true;
+            self.master_pref = Some(deck);
+            self.leader = Some(deck);
+        } else if on {
             self.decks[deck].sync = true;
             match self.pick_leader(deck) {
                 Some(l) => {
@@ -750,7 +771,10 @@ impl EngineCore {
             let following = self.decks[d].sync
                 && self.leader.is_some_and(|l| l != d)
                 && self.decks[d].bpm > 0.0;
-            if p.vinyl_on() {
+            if p.live.get() {
+                // Live input: always at its own speed, never a follower.
+                self.decks[d].tempo = 1.0;
+            } else if p.vinyl_on() {
                 // Timecode vinyl: speed and direction come from the turntable;
                 // the deck "plays" whenever the record moves.
                 let s = p.vinyl_speed.get() as f64;
@@ -764,7 +788,10 @@ impl EngineCore {
             }
         }
         for d in 0..NUM_DECKS {
-            if self.decks[d].sync && self.leader.is_some_and(|l| l != d) && !sh.decks[d].vinyl_on()
+            if self.decks[d].sync
+                && self.leader.is_some_and(|l| l != d)
+                && !sh.decks[d].vinyl_on()
+                && !sh.decks[d].live.get()
             {
                 self.follow_block(d, false, n);
                 let range = sh.decks[d].pitch_range.get().max(0.001) as f64;
@@ -897,6 +924,55 @@ impl EngineCore {
             sh.sampler_status.peak[0].fetch_max(pk_l);
             sh.sampler_status.peak[1].fetch_max(pk_r);
         }
+        // Microphone: gain and EQ, talkover lowers the music, then it joins
+        // the master (and with it the recording and the broadcast).
+        let mut phones_sub = false;
+        if !self.headphones_only {
+            let mp = &sh.mic;
+            let rate = sh.live.rate.get();
+            if mp.on.get() && rate != 0 {
+                let ratio = rate as f64 / self.sr as f64;
+                let blk = n as f64 * ratio;
+                let target = if sh.live.direct.get() {
+                    blk * 0.5 + 16.0
+                } else {
+                    blk * 2.0 + 64.0
+                };
+                self.live_reader[NUM_DECKS].pull(
+                    &sh.live_bus[NUM_DECKS],
+                    ratio,
+                    target,
+                    &mut self.mic_buf[..n],
+                );
+                let gain = crate::live::db_to_gain(mp.gain_db.get());
+                let lo = crate::live::db_to_gain(mp.low_db.get());
+                let hi = crate::live::db_to_gain(mp.high_db.get());
+                let (thr, duck) = (mp.talk_threshold_db.get(), mp.talk_duck_db.get());
+                let (att, rel) = (mp.talk_attack_ms.get(), mp.talk_release_ms.get());
+                let talk_on = mp.talk_on.get();
+                let srf = self.sr as f32;
+                let mut peak = 0.0f32;
+                for i in 0..n {
+                    let x = self.mic_strip.process(self.mic_buf[i][0], gain, lo, hi, srf);
+                    peak = peak.max(x.abs());
+                    let dg = self.talk.next(x, talk_on, thr, duck, att, rel, srf);
+                    let m = &mut self.master_buf[i];
+                    m[0] = m[0] * dg + x;
+                    m[1] = m[1] * dg + x;
+                    self.mic_buf[i] = [x, x];
+                }
+                mp.level.set(peak.max(mp.level.get() * 0.9));
+                if peak >= 0.995 {
+                    mp.clip.set(true);
+                }
+                mp.ducking_db.set(self.talk.reduction_db());
+                phones_sub = !mp.to_phones.get();
+            } else {
+                self.live_reader[NUM_DECKS].reset();
+                mp.level.set(mp.level.get() * 0.9);
+                mp.ducking_db.set(0.0);
+            }
+        }
         // Master bus.
         let mv = mixer.master_volume.get();
         let limiter = mixer.limiter.get();
@@ -967,7 +1043,12 @@ impl EngineCore {
             let m = self.cue_mix.next(cm);
             let v = self.cue_vol.next(cv);
             let c = self.cue_buf[i];
-            let mm = self.master_buf[i];
+            let mut mm = self.master_buf[i];
+            if phones_sub {
+                // The microphone is not wanted in the headphones.
+                mm[0] -= self.mic_buf[i][0] * mv;
+                mm[1] -= self.mic_buf[i][1] * mv;
+            }
             let l = soft_limit((c[0] * (1.0 - m) + mm[0] * m) * v);
             let r = soft_limit((c[1] * (1.0 - m) + mm[1] * m) * v);
             self.cue_buf[i] = [l, r];
@@ -979,8 +1060,62 @@ impl EngineCore {
     }
 
     /// Render frames `from..to` of deck `d` into its buffer.
+    /// A deck playing a live input: the frames come from the input bus and
+    /// go through the same channel strip (trim, EQ, filter, channel effect)
+    /// as a track. The deck "position" is the input position in seconds, so
+    /// the grid the beat tracker sends lines up with what is heard.
+    fn render_live(&mut self, sh: &Shared, d: usize, from: usize, to: usize) {
+        let p = &sh.decks[d];
+        let in_rate = sh.live.rate.get();
+        let buf = &mut self.deck_buf[d][from..to];
+        if in_rate == 0 {
+            // No input device: silence.
+            buf.iter_mut().for_each(|f| *f = [0.0; 2]);
+            self.live_reader[d].reset();
+        } else {
+            let ratio = in_rate as f64 / self.sr as f64;
+            // Latency: two blocks of safety, or the least that works.
+            let blk = (to - from) as f64 * ratio;
+            let target = if sh.live.direct.get() {
+                blk * 0.5 + 16.0
+            } else {
+                blk * 2.0 + 64.0
+            };
+            let dist = self.live_reader[d].pull(&sh.live_bus[d], ratio, target, buf);
+            sh.live
+                .latency_ms
+                .set(((dist + blk) / in_rate as f64 * 1000.0) as f32);
+            // Trim and level / clip meter.
+            let g = crate::live::db_to_gain(p.live_gain_db.get());
+            let mut peak = 0.0f32;
+            for f in buf.iter_mut() {
+                f[0] *= g;
+                f[1] *= g;
+                peak = peak.max(f[0].abs()).max(f[1].abs());
+            }
+            p.live_level.set(peak.max(p.live_level.get() * 0.9));
+            if peak >= 0.995 {
+                p.live_clip.set(true);
+            }
+            self.decks[d].pos = self.live_reader[d].pos / ratio;
+        }
+        let deck = &mut self.decks[d];
+        deck.tempo = 1.0;
+        deck.playing = true;
+        deck.channel_fx = sh.mixer.channel_fx.get();
+        deck.eq_model = sh.mixer.eq_model.get();
+        let bpm = deck.effective_bpm();
+        let beat_sec = if bpm > 1.0 { (60.0 / bpm) as f32 } else { 0.5 };
+        let (beat0, step) = (deck.beat_index(), 1.0 / deck.beat_len().max(1.0));
+        deck.strip(buf, p, beat_sec, beat0, step);
+    }
+
     fn render_deck(&mut self, sh: &Shared, d: usize, from: usize, to: usize) {
         let p = &sh.decks[d];
+        if p.live.get() {
+            self.render_live(sh, d, from, to);
+            return;
+        }
         // Vinyl control: the turntable alone sets the speed (no bend).
         let rate = if p.vinyl_on() {
             self.decks[d].tempo
@@ -3059,5 +3194,152 @@ mod deck_cost {
             ));
         }
         eprintln!("4 decks, knob at ±0.6 on every channel (one core): {line}");
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+    use crate::HOT_CUES;
+
+    const BLOCK: usize = 480;
+
+    fn engine() -> (EngineCore, Producer<Command>, Arc<Shared>) {
+        let shared = Arc::new(Shared::new());
+        let (tx, rx) = rtrb::RingBuffer::new(64);
+        let (gtx, _grx) = rtrb::RingBuffer::new(8);
+        (
+            EngineCore::new(shared.clone(), 48_000, rx, gtx, None),
+            tx,
+            shared,
+        )
+    }
+
+    fn load_live(tx: &mut Producer<Command>, sh: &Shared, deck: usize, bpm: f64) {
+        sh.decks[deck].live.set(true);
+        tx.push(Command::Load {
+            deck,
+            track: Arc::new(TrackBuffer::new(crate::LIVE_TRACK_ID, vec![0.0; 4], 48_000)),
+            grid: Arc::new(analysis::grid::BeatGrid::constant(bpm, 0.0)),
+            cue_point: 0.0,
+            hot_cues: [None; HOT_CUES],
+            start_at: 0.0,
+            play: true,
+        })
+        .unwrap();
+    }
+
+    /// Writes one block of the input signals and renders one block.
+    fn step(e: &mut EngineCore, sh: &Shared, n: &mut usize, deck: f32, mic: f32) -> Vec<f32> {
+        for _ in 0..BLOCK {
+            let t = *n as f32 / 48_000.0;
+            let s = (t * 440.0 * std::f32::consts::TAU).sin();
+            sh.live_bus[0].push(deck * s, deck * s);
+            let m = (t * 1000.0 * std::f32::consts::TAU).sin();
+            sh.live_bus[NUM_DECKS].push(mic * m, mic * m);
+            *n += 1;
+        }
+        let mut out = vec![0.0f32; 2 * BLOCK];
+        e.process(&mut out, 2);
+        out
+    }
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn live_deck_plays_the_input_and_leads_the_sync() {
+        let (mut e, mut tx, sh) = engine();
+        sh.live.rate.set(48_000);
+        sh.decks[0].fader.set(1.0);
+        load_live(&mut tx, &sh, 0, 120.0);
+        // A track deck at 100 BPM.
+        tx.push(Command::Load {
+            deck: 1,
+            track: Arc::new(TrackBuffer::new(
+                1,
+                (0..48_000 * 20 * 2).map(|i| ((i / 2) as f32 * 0.02).sin()).collect(),
+                48_000,
+            )),
+            grid: Arc::new(analysis::grid::BeatGrid::constant(100.0, 0.0)),
+            cue_point: 0.0,
+            hot_cues: [None; HOT_CUES],
+            start_at: 0.0,
+            play: true,
+        })
+        .unwrap();
+        tx.push(Command::SetSync { deck: 0, on: true }).unwrap();
+        tx.push(Command::SetSync { deck: 1, on: true }).unwrap();
+        let mut n = 0;
+        let mut last = vec![];
+        for _ in 0..60 {
+            last = step(&mut e, &sh, &mut n, 0.5, 0.0);
+        }
+        assert!(rms(&last) > 0.02, "live input is audible: {}", rms(&last));
+        assert!(sh.decks[0].live_level.get() > 0.3);
+        assert_eq!(e.leader, Some(0), "the live deck leads");
+        // The track follows the live tempo (120 / 100).
+        assert!((e.decks[1].tempo - 1.2).abs() < 0.01, "{}", e.decks[1].tempo);
+        // Nothing can make the live deck follow.
+        tx.push(Command::SetSync { deck: 0, on: true }).unwrap();
+        for _ in 0..4 {
+            step(&mut e, &sh, &mut n, 0.5, 0.0);
+        }
+        assert!((e.decks[0].tempo - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn live_deck_is_silent_without_an_input_device() {
+        let (mut e, mut tx, sh) = engine();
+        sh.live.rate.set(0);
+        load_live(&mut tx, &sh, 0, 120.0);
+        let mut n = 0;
+        let out = step(&mut e, &sh, &mut n, 0.5, 0.0);
+        assert!(rms(&out) < 1e-6);
+    }
+
+    #[test]
+    fn microphone_talkover_lowers_the_music_and_releases() {
+        let (mut e, mut tx, sh) = engine();
+        sh.live.rate.set(48_000);
+        load_live(&mut tx, &sh, 0, 120.0);
+        sh.mic.on.set(true);
+        sh.mic.talk_on.set(true);
+        let mut n = 0;
+        // Music only.
+        let mut music = vec![];
+        for _ in 0..40 {
+            music = step(&mut e, &sh, &mut n, 0.5, 0.0);
+        }
+        let base = rms(&music);
+        assert!(base > 0.02 && sh.mic.ducking_db.get() < 0.5);
+        // Speaking.
+        let mut talk = vec![];
+        for _ in 0..80 {
+            talk = step(&mut e, &sh, &mut n, 0.5, 0.3);
+        }
+        assert!(sh.mic.ducking_db.get() > 10.0, "{}", sh.mic.ducking_db.get());
+        assert!(sh.mic.level.get() > 0.2);
+        assert!(rms(&talk) > 0.02, "the voice is on the master");
+        // Silence again: back to the music at full level.
+        let mut after = vec![];
+        for _ in 0..400 {
+            after = step(&mut e, &sh, &mut n, 0.5, 0.0);
+        }
+        assert!(sh.mic.ducking_db.get() < 1.0, "{}", sh.mic.ducking_db.get());
+        assert!((rms(&after) / base - 1.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn microphone_off_adds_nothing() {
+        let (mut e, _tx, sh) = engine();
+        sh.live.rate.set(48_000);
+        let mut n = 0;
+        let mut out = vec![];
+        for _ in 0..20 {
+            out = step(&mut e, &sh, &mut n, 0.0, 0.8);
+        }
+        assert!(rms(&out) < 1e-6);
     }
 }

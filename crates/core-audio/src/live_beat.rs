@@ -183,9 +183,7 @@ impl LiveBeat {
         }
         let (period, t0) = if pts.len() >= 4 {
             let m = pts.len() as f32;
-            let (sk, st) = pts
-                .iter()
-                .fold((0.0, 0.0), |(a, b), (k, t)| (a + k, b + t));
+            let (sk, st) = pts.iter().fold((0.0, 0.0), |(a, b), (k, t)| (a + k, b + t));
             let (mk, mt) = (sk / m, st / m);
             let (mut num, mut den) = (0.0, 0.0);
             for (k, t) in &pts {

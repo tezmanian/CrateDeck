@@ -78,6 +78,20 @@ pub struct DeckParams {
     pub tc_scope: [AtomicF32; 128],
     /// Write index into `tc_scope` (in pairs).
     pub tc_scope_idx: AtomicU32Cell,
+    /// The deck plays a live input instead of a track.
+    pub live: Flag,
+    /// Input gain of the live deck in dB.
+    pub live_gain_db: AtomicF32,
+    /// Peak level of the live input 0..1 (display).
+    pub live_level: AtomicF32,
+    /// The live input clipped.
+    pub live_clip: Flag,
+    /// Tempo found by the live beat tracker (0 = none).
+    pub live_bpm: AtomicF32,
+    /// Confidence of the live tempo 0..1.
+    pub live_conf: AtomicF32,
+    /// Beat phase of the live input 0..1 (display).
+    pub live_phase: AtomicF32,
     /// Stem volumes 0..1: vocals, drums, bass, melody (used once stems exist).
     pub stems: [AtomicF32; 4],
     /// Stem filters −1 (low-pass) … 0 (off) … +1 (high-pass), same order.
@@ -128,6 +142,13 @@ impl Default for DeckParams {
             tc_auto_switched: Flag::new(false),
             tc_scope: std::array::from_fn(|_| AtomicF32::new(0.0)),
             tc_scope_idx: AtomicU32Cell::new(0),
+            live: Flag::new(false),
+            live_gain_db: AtomicF32::new(0.0),
+            live_level: AtomicF32::new(0.0),
+            live_clip: Flag::new(false),
+            live_bpm: AtomicF32::new(0.0),
+            live_conf: AtomicF32::new(0.0),
+            live_phase: AtomicF32::new(0.0),
             stems: std::array::from_fn(|_| AtomicF32::new(1.0)),
             stem_filter: std::array::from_fn(|_| AtomicF32::new(0.0)),
             key_shift: AtomicF32::new(0.0),
@@ -449,6 +470,12 @@ pub struct Shared {
     /// Beat and tempo of the sync master, once per callback (MIDI Clock,
     /// Link). Always the real master, also during the sandbox.
     pub clock: crate::clock::ClockShared,
+    /// Sample buses of the live inputs: one per deck plus the microphone.
+    pub live_bus: [crate::live::LiveBus; NUM_DECKS + 1],
+    /// Settings of the live inputs.
+    pub live: crate::live::LiveParams,
+    /// Microphone channel.
+    pub mic: crate::live::MicParams,
     /// Common time base for position timestamps (audio and GUI threads).
     pub epoch: std::time::Instant,
 }
@@ -467,6 +494,9 @@ impl Default for Shared {
             automix: AutomixStatus::default(),
             preview: Default::default(),
             clock: Default::default(),
+            live_bus: std::array::from_fn(|_| crate::live::LiveBus::new()),
+            live: Default::default(),
+            mic: Default::default(),
             epoch: std::time::Instant::now(),
         }
     }

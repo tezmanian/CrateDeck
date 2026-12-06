@@ -26,6 +26,12 @@ pub struct LiveBus {
     written: AtomicU64,
 }
 
+impl std::fmt::Debug for LiveBus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "LiveBus({} frames)", self.written())
+    }
+}
+
 impl Default for LiveBus {
     fn default() -> Self {
         Self::new()
@@ -127,10 +133,7 @@ impl LiveReader {
             let frac = (self.pos - i) as f32;
             let a = bus.frame(i as u64);
             let b = bus.frame(i as u64 + 1);
-            *f = [
-                a[0] + (b[0] - a[0]) * frac,
-                a[1] + (b[1] - a[1]) * frac,
-            ];
+            *f = [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac];
             self.pos += step;
         }
         w - self.pos
@@ -249,7 +252,10 @@ pub struct Talkover {
 
 impl Default for Talkover {
     fn default() -> Self {
-        Self { env: 0.0, gain: 1.0 }
+        Self {
+            env: 0.0,
+            gain: 1.0,
+        }
     }
 }
 
@@ -277,7 +283,11 @@ impl Talkover {
             self.env += (a - self.env) * (1.0 - (-1.0 / (0.08 * sr)).exp());
         }
         let loud = enabled && self.env > db_to_gain(threshold_db);
-        let target = if loud { db_to_gain(-duck_db.abs()) } else { 1.0 };
+        let target = if loud {
+            db_to_gain(-duck_db.abs())
+        } else {
+            1.0
+        };
         let ms = if target < self.gain {
             attack_ms
         } else {

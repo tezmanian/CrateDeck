@@ -30,6 +30,8 @@ pub mod deck;
 pub mod dsp;
 pub mod engine;
 pub mod fx;
+pub mod live;
+pub mod live_beat;
 pub mod output;
 pub mod params;
 pub mod preview;
@@ -39,8 +41,6 @@ pub mod sandbox;
 pub mod tap;
 pub mod timecode;
 pub mod timecode_abs;
-pub mod live;
-pub mod live_beat;
 pub mod track;
 
 use std::sync::{Arc, Mutex};
@@ -466,3 +466,7 @@ impl Engine {
         }
     }
 }
+
+/// Track id of the placeholder "track" a live deck holds (so the deck counts
+/// as loaded, playing and able to lead the sync).
+pub const LIVE_TRACK_ID: u64 = u64::MAX - 7;
