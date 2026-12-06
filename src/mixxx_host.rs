@@ -203,11 +203,20 @@ pub fn mixxx_get(sh: &Shared, group: &str, key: &str) -> Option<f64> {
     }
 }
 
+/// A HID device as a script sees it (`controller.send`, `getFeatureReport`).
+pub trait HidIo: Send + Sync {
+    /// Send a report (`id` 0 = unnumbered).
+    fn send(&self, kind: mixxx_script::HidReport, id: u8, data: &[u8]);
+    /// Read a report on request (empty = none).
+    fn get(&self, kind: mixxx_script::HidReport, id: u8) -> Vec<u8>;
+}
+
 /// The app's backend for the script thread.
 pub struct AppBackend {
     ctl: Ctl,
     ui: Sender<MidiUi>,
     out: Sender<Vec<u8>>,
+    hid: Option<std::sync::Arc<dyn HidIo>>,
     soft: HashSet<String>,
     takeover: HashMap<String, Takeover>,
 }
@@ -220,9 +229,16 @@ impl AppBackend {
             ctl,
             ui,
             out,
+            hid: None,
             soft: HashSet::new(),
             takeover: HashMap::new(),
         }
+    }
+
+    /// The HID device this script talks to.
+    pub fn with_hid(mut self, io: std::sync::Arc<dyn HidIo>) -> Self {
+        self.hid = Some(io);
+        self
     }
 
     fn perform(&self, a: Action, pressed: bool) {
@@ -370,6 +386,19 @@ impl Backend for AppBackend {
 
     fn send_midi(&mut self, bytes: &[u8]) {
         let _ = self.out.try_send(bytes.to_vec());
+    }
+
+    fn send_hid(&mut self, kind: mixxx_script::HidReport, id: u8, data: &[u8]) {
+        if let Some(io) = &self.hid {
+            io.send(kind, id, data);
+        }
+    }
+
+    fn get_hid(&mut self, kind: mixxx_script::HidReport, id: u8) -> Vec<u8> {
+        self.hid
+            .as_ref()
+            .map(|io| io.get(kind, id))
+            .unwrap_or_default()
     }
 
     fn log(&mut self, text: &str) {

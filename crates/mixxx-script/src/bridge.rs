@@ -1342,6 +1342,81 @@ mod hid_tests {
         assert!(w.iter().all(|x| *x > mean * 0.7), "{w:?}");
     }
 
+    /// A synthetic recording like a real S2 MK3 would give: touch, 1.5 s of
+    /// wheel at 8 steps per 10 ms with overflowing counters, release.
+    fn synthetic_recording() -> hid_ctl::rec::Recording {
+        let mut rec = hid_ctl::rec::Recording {
+            device: "17cc:1710 Traktor Kontrol S2 MK3 (synthetic)".into(),
+            reports: Vec::new(),
+        };
+        let (mut time, mut pos) = (0x40_0000u32 - 30_000, 1000i32);
+        rec.reports.push((0, report(true, time, pos as u32)));
+        for k in 1..=150u64 {
+            time = time.wrapping_add(1000) & 0x3F_FFFF;
+            pos = (pos + 8).rem_euclid(1024);
+            rec.reports.push((k * 10, report(true, time, pos as u32)));
+        }
+        rec.reports.push((1501, report(false, time, pos as u32)));
+        rec
+    }
+
+    /// Feed a recording to the script like the device thread would.
+    fn replay(rec: &hid_ctl::rec::Recording) -> TickLog {
+        let xml = std::fs::read_to_string(format!("{DIR}Traktor Kontrol S2 MK3.hid.xml")).unwrap();
+        let log = Ticks::default();
+        let mut run = Runner::start(
+            &xml,
+            |n| std::fs::read_to_string(format!("{DIR}{n}")).ok(),
+            log.clone(),
+        )
+        .expect("the S2 MK3 script starts");
+        let t0 = Instant::now();
+        let mut next = 0;
+        for ms in 0..rec.duration_ms() + 400 {
+            log.0.borrow_mut().now_ms = ms;
+            while next < rec.reports.len() && rec.reports[next].0 <= ms {
+                run.hid(&rec.reports[next].1);
+                next += 1;
+            }
+            run.tick(t0 + Duration::from_millis(ms));
+        }
+        let l = log.0.borrow();
+        TickLog {
+            now_ms: l.now_ms,
+            ticks: l.ticks.clone(),
+            on: l.on.clone(),
+            off: l.off.clone(),
+            hid_out: l.hid_out,
+        }
+    }
+
+    const RECORDING: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/hid/s2-mk3-synthetic.hidrec"
+    );
+
+    /// Regenerate the checked-in recording:
+    /// `cargo test -p mixxx-script write_synthetic_recording -- --ignored`
+    #[test]
+    #[ignore]
+    fn write_synthetic_recording() {
+        std::fs::write(RECORDING, synthetic_recording().to_text()).unwrap();
+    }
+
+    #[test]
+    fn a_recording_plays_through_script_and_host() {
+        let rec = hid_ctl::rec::Recording::parse(&std::fs::read_to_string(RECORDING).unwrap());
+        assert_eq!(rec, synthetic_recording(), "the file is the generated one");
+        let l = replay(&rec);
+        assert_eq!(l.on.len(), 1);
+        let w = windows(&l, 100, 1400);
+        let mean = w.iter().sum::<f64>() / w.len() as f64;
+        assert!((mean - 16.0).abs() < 1.0, "mean {mean}");
+        assert!(
+            w.iter().all(|x| *x > mean * 0.7 && *x < mean * 1.3),
+            "{w:?}"
+        );
+    }
     #[test]
     fn many_tiny_ticks_are_bundled_per_millisecond() {
         let l = spin(1, 1, 0, 0);

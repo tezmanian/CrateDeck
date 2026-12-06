@@ -8,6 +8,7 @@ pub mod browser;
 pub mod columns;
 pub mod components_tab;
 pub mod deck;
+pub mod hid_ui;
 pub mod live_ui;
 pub mod logo;
 pub mod midi_ui;

@@ -35,6 +35,7 @@ mod demo;
 mod drives;
 mod file_state;
 mod grid_edit;
+mod hid_app;
 mod i18n_en;
 mod key_shift;
 mod library_io;

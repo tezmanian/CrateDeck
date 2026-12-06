@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/airplay", "crates/core-audio", "crates/analysis", "crates/library", "crates/midi", "crates/mixxx-script", "crates/stretch"]
+members = [".", "crates/airplay", "crates/core-audio", "crates/analysis", "crates/hid-ctl", "crates/library", "crates/midi", "crates/mixxx-script", "crates/stretch"]
 exclude = ["vendor"]
 resolver = "2"
 
@@ -14,6 +14,7 @@ authors = ["CrateDeck contributors"]
 core-audio = { path = "crates/core-audio" }
 analysis = { path = "crates/analysis" }
 library = { path = "crates/library" }
+hid-ctl = { path = "crates/hid-ctl" }
 midi = { path = "crates/midi" }
 mixxx-script = { path = "crates/mixxx-script" }
 stretch = { path = "crates/stretch" }
@@ -92,6 +93,7 @@ analysis.workspace = true
 library.workspace = true
 midi.workspace = true
 mixxx-script.workspace = true
+hid-ctl.workspace = true
 thread-priority.workspace = true
 
 # wgpu is the main renderer; glow (OpenGL) is a fallback for machines without

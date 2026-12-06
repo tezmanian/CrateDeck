@@ -548,6 +548,7 @@ fn midi_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 ui.end_row();
             }
         });
+    super::hid_ui::section(app, ui);
 }
 
 /// Mixer: EQ model of all channels (applies at once, without a click).

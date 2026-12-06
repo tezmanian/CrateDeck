@@ -31,6 +31,8 @@ pub struct AppConfig {
     /// Sharing tempo and bars: MIDI Clock out (and later Ableton Link).
     #[serde(default)]
     pub sync: SyncConfig,
+    /// HID controllers.
+    pub hid: HidConfig,
     /// Lighting a controller has on its own (base of the Starlight): its
     /// own show, the level of the deck, or dark.
     #[serde(default)]
@@ -190,6 +192,7 @@ impl Default for AppConfig {
             midi_device: None,
             midi_base_light: Default::default(),
             sync: Default::default(),
+            hid: Default::default(),
             record_format: RecordFormat::Wav,
             record_dir: None,
             ui_zoom: 1.0,
@@ -402,6 +405,27 @@ mod deck_count_tests {
         assert_eq!(c.decks(), 2);
         let four: AppConfig = toml::from_str("deck_count = 4\n").unwrap();
         assert_eq!(four.decks(), 4);
+    }
+}
+
+/// Settings of the HID controllers (Native Instruments Traktor Kontrol and
+/// others that speak HID instead of MIDI).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HidConfig {
+    /// Look for HID controllers and run their mappings.
+    pub enabled: bool,
+    /// Mapping chosen by hand for devices no mapping recognises:
+    /// `"vvvv:pppp"` (hex) → file name of the `*.hid.xml`.
+    pub manual: std::collections::BTreeMap<String, String>,
+}
+
+impl Default for HidConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            manual: Default::default(),
+        }
     }
 }
 

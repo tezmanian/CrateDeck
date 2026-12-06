@@ -390,6 +390,8 @@ pub struct CrateDeckApp {
     /// Beat tracker thread for live decks.
     #[allow(dead_code)] // kept alive for its Drop (stops the thread)
     pub live_beat: Option<crate::live_input::LiveBeatThread>,
+    /// HID controllers (device search, mappings, recordings).
+    pub hid: Option<crate::hid_app::HidManager>,
     /// Live broadcast (ON AIR).
     pub broadcast: crate::broadcast_app::BroadcastState,
     /// Tracks whose vocal regions are being found.
@@ -551,6 +553,7 @@ impl CrateDeckApp {
             #[cfg(has_link)]
             link: None,
             live_beat: Some(live_beat),
+            hid: None,
             broadcast: Default::default(),
             vocals_jobs: Default::default(),
             vocals_scanned: false,
@@ -615,6 +618,15 @@ impl CrateDeckApp {
         // QA: CRATEDECK_PANIC_TEST=1 crashes on purpose (checks the crash notice).
         if std::env::var_os("CRATEDECK_PANIC_TEST").is_some() && !demo_mode {
             panic!("CRATEDECK_PANIC_TEST: absichtlicher Absturz zum Testen");
+        }
+        if !demo_mode {
+            let egui_ctx = cc.egui_ctx.clone();
+            app.hid = Some(crate::hid_app::HidManager::start(
+                app.ctl.clone(),
+                app.midi.ui_tx.clone(),
+                app.cfg.hid.clone(),
+                move || egui_ctx.request_repaint(),
+            ));
         }
         app
     }

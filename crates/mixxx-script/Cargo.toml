@@ -13,3 +13,6 @@ thiserror.workspace = true
 crossbeam-channel.workspace = true
 tracing.workspace = true
 midi = { path = "../midi" }
+
+[dev-dependencies]
+hid-ctl = { path = "../hid-ctl", default-features = false }

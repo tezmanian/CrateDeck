@@ -769,7 +769,6 @@ pub fn export_xml(m: &Mapping) -> String {
 mod tests {
     use super::*;
 
-
     #[test]
     fn a_hid_mapping_names_its_device_and_settings() {
         let p = parse_xml(include_str!(

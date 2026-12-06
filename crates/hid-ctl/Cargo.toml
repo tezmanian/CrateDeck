@@ -1,0 +1,18 @@
+[package]
+name = "hid-ctl"
+description = "CrateDeck HID controller support: device discovery, reader and writer threads, HID report recordings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+
+[features]
+default = ["device"]
+# The real HID access (hidapi). Without it only the pure parts are built.
+device = ["dep:hidapi"]
+
+[dependencies]
+crossbeam-channel.workspace = true
+tracing.workspace = true
+hidapi = { version = "2.6", optional = true, default-features = false, features = ["linux-static-hidraw", "windows-native", "macos-shared-device"] }
