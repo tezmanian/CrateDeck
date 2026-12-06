@@ -34,11 +34,25 @@ Settings → Sync → MIDI Clock, and the **CLK** button in the top bar (shows t
   curve, not a line per buffer.
 * **Latency compensation** in ms, also negative. The latency of the audio device is already added, so the clock falls
   together with what is heard; many devices need a head start (negative).
-* **Timing:** a thread with raised priority plans the next messages (8 ms ahead), sleeps until about 3 ms before each
-  one and waits actively for the rest. Measured on the development machine (Windows 11, release build,
-  10 s at 120 BPM, `cargo test --release midi_clock_jitter -- --ignored --nocapture`): mean lateness 0.001 ms,
-  worst 0.09 ms between planned time and the moment `send` is called. What the MIDI driver and cable add after that
-  is not part of this number.
+* **Timing:** the thread (`src/rt_timing.rs`) asks the system for steady wake-ups: **Windows** `timeBeginPeriod(1)` (without it `sleep` rounds
+  up to the 15.6 ms timer tick), **macOS** a real-time policy (`thread_time_constraint_policy`: period 1 ms,
+  computation 0.1 ms, constraint 0.5 ms) and an activity "user initiated + latency critical" so App Nap and timer
+  coalescing do not delay it, **Linux** the highest priority the user may have (a warning in the log, no error, when
+  the right is missing). It plans the next messages (8 ms ahead), sleeps until about 3 ms before each one and waits
+  actively for the rest. The Link thread does the same.
+
+  Measured (10 s at 120 BPM, release build, `cargo test --release midi_clock_jitter -- --ignored --nocapture`, between
+  planned time and the moment `send` is called; what the MIDI driver and cable add after that is not part of it):
+
+  | System | Mean | 99 % under | Worst | When |
+  |---|---|---|---|---|
+  | Windows 11 (development machine, desktop in use) | 0.002–0.018 ms | 0.022 ms | 0.6–1.8 ms (single messages) | 2026-12-06 |
+  | macOS | – not measured yet | | | by hand, see `docs/QA.md` 11d |
+  | Linux | – not measured yet | | | by hand, see `docs/QA.md` 11d |
+
+  The worst single message depends on what else the machine does at that moment; the test asserts the mean (< 0.5 ms)
+  and the 99 % value (< 2 ms) only in this by-hand run. The normal tests check no wall-clock limits (CI machines
+  vary): they check that all messages go out, in order, never early, with the right spacing of the plan.
 
 Pure logic with tests (`crates/core-audio/src/clock.rs`): ticks in a time window (120 BPM = 20.833 ms apart), Start
 on the bar, Song Position Pointer, Stop/Start, tempo ramp and tempo marker without phase error, latency shift, never
@@ -73,7 +87,7 @@ Linking the GPL-2.0-or-later library into the GPL-3.0-or-later app is allowed (G
 **Joining never takes over a running session.** A deck with SYNC adopts the session's tempo; only a deck without SYNC
 (or a changed state of the master the user caused) leads.
 
-**Where it runs.** On its own thread (`cratedeck-link`, raised priority), about every 5 ms, never in the audio callback.
+**Where it runs.** On its own thread (`cratedeck-link`, raised priority, timer resolution and App-Nap protection like the MIDI Clock thread: `src/rt_timing.rs`), about every 5 ms, never in the audio callback.
 It reads the snapshot the callback writes (beat, tempo, time, deck) and converts the time of the buffer to Link's clock,
 adding the **latency of the audio device and the latency compensation** of the Sync tab. The sandbox does not matter:
 the snapshot is the real master. (The audio-thread variant of the session state exists in the wrapper, but is not used:

@@ -54,6 +54,7 @@ mod mixxx_update;
 mod pads;
 mod playhead;
 mod preview_player;
+mod rt_timing;
 mod sample_rec;
 mod sampler;
 mod sampler_banks;

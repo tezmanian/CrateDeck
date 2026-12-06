@@ -970,6 +970,8 @@ dependencies = [
  "mixxx-script",
  "mp3lame-encoder",
  "notify",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
  "opus-rs",
  "ort",
  "percent-encoding",

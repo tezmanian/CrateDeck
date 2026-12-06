@@ -477,9 +477,15 @@ Siehe [sync.md](sync.md).
 - [ ] **Mehrere Ausgänge**, auch der eines Controllers; Ausgang abziehen und wieder anstecken.
 - [ ] **Eine Stunde Automix:** Gerät und Master laufen nicht auseinander.
 - [ ] Unter Windows, macOS und Linux.
-- [ ] **Jitter:** `cargo test --release midi_clock_jitter -- --ignored --nocapture` (Entwicklungsrechner, Windows 11:
-  Mittel 0,001 ms, schlimmster Wert 0,09 ms zwischen geplanter Zeit und Senden). Mit einem MIDI-Monitor/Interface mit
-  Zeitstempel auf Ankunft prüfen.
+- [ ] **Jitter, auf jedem System in Release, von Hand:** `cargo test --release midi_clock_jitter -- --ignored --nocapture`
+  (die normalen Tests prüfen keine Wanduhrzeit). Die Zeile ausgeben lassen und in `docs/sync.md` (Tabelle „Measured“)
+  eintragen: Windows 11 (Entwicklungsrechner): Mittel 0,002–0,018 ms, 99 % unter 0,022 ms, schlimmster Wert 0,6–1,8 ms.
+  **macOS und Linux stehen noch aus** – auf macOS besonders auf Mittel und 99 %-Wert achten (Echtzeit-Richtlinie,
+  App Nap): Liegt das Mittel über ~1 ms, stimmt die Richtlinie nicht. Die Meldung „keine hohe Thread-Priorität möglich“
+  im Log (Linux ohne Rechte) ist eine Warnung, kein Fehler. Danach mit einem MIDI-Monitor/Interface mit Zeitstempel auf
+  Ankunft prüfen.
+- [ ] **macOS, App Nap:** Clock läuft, CrateDeck im Hintergrund oder abgedunkelter Bildschirm 5 Minuten: Das Tempo am
+  Drumcomputer bleibt stabil (kein Wackeln, keine Aussetzer).
 
 **Ableton Link** (siehe sync.md). Mit Ableton Live oder der kostenlosen **LinkHut** bzw. einer Link-App auf dem Handy
 im selben WLAN. „App“ = CrateDeck; „Master“ = ein Deck mit Beatgrid spielt. Die Punkte entsprechen

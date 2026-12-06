@@ -122,6 +122,9 @@ sha2 = "0.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = "0.30"
+# Real-time policy and "no App Nap" for the timing threads (src/rt_timing.rs).
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject"] }
 
 # Windows: app icon, product name and description inside the .exe (build.rs).
 [target.'cfg(windows)'.build-dependencies]

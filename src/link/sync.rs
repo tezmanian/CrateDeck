@@ -91,9 +91,8 @@ impl LinkSync {
         let join = std::thread::Builder::new()
             .name("cratedeck-link".into())
             .spawn(move || {
-                let _ = thread_priority::set_current_thread_priority(
-                    thread_priority::ThreadPriority::Max,
-                );
+                // Priority, timer resolution, real-time policy, no App Nap.
+                let _rt = crate::rt_timing::enter("Link");
                 run(&l2, &shared, &ctl, &c2, &s2, &st2);
             })
             .ok();
