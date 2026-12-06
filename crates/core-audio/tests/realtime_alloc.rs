@@ -418,7 +418,11 @@ fn live_input_microphone_and_absolute_timecode_never_allocate() {
     shared.decks[0].live.set(true);
     tx.push(Command::Load {
         deck: 0,
-        track: Arc::new(TrackBuffer::new(core_audio::LIVE_TRACK_ID, vec![0.0; 4], SR)),
+        track: Arc::new(TrackBuffer::new(
+            core_audio::LIVE_TRACK_ID,
+            vec![0.0; 4],
+            SR,
+        )),
         grid: Arc::new(analysis::grid::BeatGrid::constant(120.0, 0.0)),
         cue_point: 0.0,
         hot_cues: [None; HOT_CUES],
@@ -453,7 +457,8 @@ fn live_input_microphone_and_absolute_timecode_never_allocate() {
         for _ in 0..256 {
             let t = n as f32 / SR as f32;
             let s = (t * 220.0 * std::f32::consts::TAU).sin() * 0.4;
-            let m = (t * 800.0 * std::f32::consts::TAU).sin() * if b % 400 < 200 { 0.4 } else { 0.0 };
+            let m =
+                (t * 800.0 * std::f32::consts::TAU).sin() * if b % 400 < 200 { 0.4 } else { 0.0 };
             shared.live_bus[0].push(s, s);
             shared.live_bus[core_audio::NUM_DECKS].push(m, m);
             let ph = t * 1000.0 * std::f32::consts::TAU;

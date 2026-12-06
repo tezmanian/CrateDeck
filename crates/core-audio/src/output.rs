@@ -816,6 +816,13 @@ where
         .map_err(|e| e.to_string())
 }
 
+impl Drop for TimecodeInput {
+    fn drop(&mut self) {
+        // No live input any more: the live decks fall silent, the UI greys out.
+        self.shared.live.rate.set(0);
+    }
+}
+
 #[cfg(test)]
 mod rt_tests {
     #[test]
@@ -827,12 +834,5 @@ mod rt_tests {
         eprintln!("real-time priority: {ok}");
         #[cfg(target_os = "windows")]
         assert!(ok, "MMCSS promotion should work on Windows");
-    }
-}
-
-impl Drop for TimecodeInput {
-    fn drop(&mut self) {
-        // No live input any more: the live decks fall silent, the UI greys out.
-        self.shared.live.rate.set(0);
     }
 }

@@ -41,6 +41,7 @@ mod library_io;
 mod library_ops;
 mod library_windows;
 mod link;
+mod live_input;
 mod mcp;
 mod mcp_tools;
 mod midi_clock;

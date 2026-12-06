@@ -260,8 +260,13 @@ impl DeckView {
         let inner = frame.show(ui, |ui| {
             ui.set_min_size(ui.available_size());
             ui.spacing_mut().item_spacing.y = 5.0;
-            self.header(app, ui);
-            self.overview(app, ui);
+            let live = app.engine.shared.decks[d].live.get();
+            if live {
+                super::live_ui::top(app, ui, d);
+            } else {
+                self.header(app, ui);
+                self.overview(app, ui);
+            }
             let avail = ui.available_size();
             let pitch_w = 66.0;
             ui.horizontal_top(|ui| {
@@ -271,10 +276,14 @@ impl DeckView {
                 let w = (ui.available_width() - if self.mirrored { pitch_w + 8.0 } else { 0.0 })
                     .max(200.0);
                 ui.allocate_ui_with_layout(vec2(w, avail.y), Layout::top_down(Align::Min), |ui| {
-                    let ctl = app.ctl.clone();
-                    transport(app, ui, d, &ctl);
-                    pads(app, ui, d, &ctl);
-                    stem_channels(app, ui, d);
+                    if live {
+                        super::live_ui::controls(app, ui, d);
+                    } else {
+                        let ctl = app.ctl.clone();
+                        transport(app, ui, d, &ctl);
+                        pads(app, ui, d, &ctl);
+                        stem_channels(app, ui, d);
+                    }
                 });
                 if self.mirrored {
                     pitch_column(app, ui, d, pitch_w, avail.y);
@@ -1820,6 +1829,21 @@ fn pitch_column(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
                 }
             }
         }
+        // Live input instead of a track (greyed out without an input).
+        let live = p.live.get();
+        let live_ok = super::live_ui::input_available(app);
+        ui.add_enabled_ui(live_ok || live, |ui| {
+            if widgets::dj_button(ui, "LIVE", vec2(w - 4.0, 20.0), small(theme::RED, live))
+                .on_hover_text(if live_ok {
+                    tr("Live-Eingang als Deck (Plattenspieler, CDJ, Synthesizer …)")
+                } else {
+                    tr("Live-Eingang: zuerst unter Einstellungen → Timecode einen Eingang aktivieren")
+                })
+                .clicked()
+            {
+                super::live_ui::toggle_live(app, d);
+            }
+        });
         // Range selector.
         let range = p.pitch_range.get();
         ui.horizontal(|ui| {

@@ -197,6 +197,7 @@ pub fn timecode_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         ))
         .color(theme::TEXT_DIM),
     );
+    super::live_ui::settings_block(app, ui);
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(50));
 }

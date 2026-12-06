@@ -953,7 +953,9 @@ impl EngineCore {
                 let srf = self.sr as f32;
                 let mut peak = 0.0f32;
                 for i in 0..n {
-                    let x = self.mic_strip.process(self.mic_buf[i][0], gain, lo, hi, srf);
+                    let x = self
+                        .mic_strip
+                        .process(self.mic_buf[i][0], gain, lo, hi, srf);
                     peak = peak.max(x.abs());
                     let dg = self.talk.next(x, talk_on, thr, duck, att, rel, srf);
                     let m = &mut self.master_buf[i];
@@ -3259,7 +3261,9 @@ mod live_tests {
             deck: 1,
             track: Arc::new(TrackBuffer::new(
                 1,
-                (0..48_000 * 20 * 2).map(|i| ((i / 2) as f32 * 0.02).sin()).collect(),
+                (0..48_000 * 20 * 2)
+                    .map(|i| ((i / 2) as f32 * 0.02).sin())
+                    .collect(),
                 48_000,
             )),
             grid: Arc::new(analysis::grid::BeatGrid::constant(100.0, 0.0)),
@@ -3280,7 +3284,11 @@ mod live_tests {
         assert!(sh.decks[0].live_level.get() > 0.3);
         assert_eq!(e.leader, Some(0), "the live deck leads");
         // The track follows the live tempo (120 / 100).
-        assert!((e.decks[1].tempo - 1.2).abs() < 0.01, "{}", e.decks[1].tempo);
+        assert!(
+            (e.decks[1].tempo - 1.2).abs() < 0.01,
+            "{}",
+            e.decks[1].tempo
+        );
         // Nothing can make the live deck follow.
         tx.push(Command::SetSync { deck: 0, on: true }).unwrap();
         for _ in 0..4 {
@@ -3319,7 +3327,11 @@ mod live_tests {
         for _ in 0..80 {
             talk = step(&mut e, &sh, &mut n, 0.5, 0.3);
         }
-        assert!(sh.mic.ducking_db.get() > 10.0, "{}", sh.mic.ducking_db.get());
+        assert!(
+            sh.mic.ducking_db.get() > 10.0,
+            "{}",
+            sh.mic.ducking_db.get()
+        );
         assert!(sh.mic.level.get() > 0.2);
         assert!(rms(&talk) > 0.02, "the voice is on the master");
         // Silence again: back to the music at full level.

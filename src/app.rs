@@ -387,6 +387,9 @@ pub struct CrateDeckApp {
     /// Ableton Link adapter (None if this build has no Link).
     #[cfg(has_link)]
     pub link: Option<crate::link::sync::LinkSync>,
+    /// Beat tracker thread for live decks.
+    #[allow(dead_code)] // kept alive for its Drop (stops the thread)
+    pub live_beat: Option<crate::live_input::LiveBeatThread>,
     /// Live broadcast (ON AIR).
     pub broadcast: crate::broadcast_app::BroadcastState,
     /// Tracks whose vocal regions are being found.
@@ -412,6 +415,7 @@ impl CrateDeckApp {
         ui::theme::apply(&cc.egui_ctx);
         cc.egui_ctx.set_zoom_factor(cfg.ui_zoom.clamp(0.6, 2.0));
         let engine = Engine::start(&cfg.audio, demo_mode);
+        let live_beat = crate::live_input::LiveBeatThread::start(engine.controller());
         let ctl = Ctl {
             engine: engine.controller(),
             state: Arc::new(ControlState::default()),
@@ -546,6 +550,7 @@ impl CrateDeckApp {
             clock: None,
             #[cfg(has_link)]
             link: None,
+            live_beat: Some(live_beat),
             broadcast: Default::default(),
             vocals_jobs: Default::default(),
             vocals_scanned: false,
