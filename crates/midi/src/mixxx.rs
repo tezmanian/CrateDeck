@@ -1,0 +1,837 @@
+//! Mixxx controller mappings (`*.midi.xml`): reading, translating to a
+//! CrateDeck [`Mapping`] with a coverage report, and writing a simple
+//! mapping back as Mixxx XML.
+//!
+//! Mixxx is GPL-2.0-or-later; its mappings keep their origin and licence
+//! (`Preset::author`, `source` of the imported mapping). Only the XML part is
+//! translated here. Controls bound to scripts (`script-binding`) are not run
+//! by this module; they are counted in the coverage report as "script".
+
+use quick_xml::events::Event;
+use quick_xml::reader::Reader;
+
+use crate::{
+    Binding, ControlMode, Mapping, MidiKey, MidiKind, OutputBinding, OutputKind, RelEncoding,
+};
+
+pub mod table;
+
+/// A script file of a mapping.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptFile {
+    /// File name.
+    pub filename: String,
+    /// Prefix of the functions in it (`functionprefix`).
+    pub prefix: String,
+}
+
+/// A `<control>` of the XML.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Control {
+    /// Mixxx group, e.g. `[Channel1]`.
+    pub group: String,
+    /// Control name or script function.
+    pub key: String,
+    /// Status byte (0x90 …).
+    pub status: u8,
+    /// Note or CC number.
+    pub midino: u8,
+    /// Options in lower case (`normal`, `invert`, `soft-takeover` …).
+    pub options: Vec<String>,
+}
+
+/// An `<output>` (LED) of the XML.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Output {
+    /// Mixxx group.
+    pub group: String,
+    /// Control name.
+    pub key: String,
+    /// Status byte.
+    pub status: u8,
+    /// Note or CC number.
+    pub midino: u8,
+    /// Value sent when the control is in range.
+    pub on: u8,
+    /// Value sent otherwise.
+    pub off: u8,
+    /// Lower end of the range that counts as on.
+    pub minimum: f32,
+    /// Upper end.
+    pub maximum: f32,
+}
+
+/// A parsed Mixxx mapping file.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Preset {
+    /// Name.
+    pub name: String,
+    /// Author.
+    pub author: String,
+    /// Description.
+    pub description: String,
+    /// Forum link.
+    pub forums: String,
+    /// Wiki link.
+    pub wiki: String,
+    /// `controller id` (device name).
+    pub controller_id: String,
+    /// Script files.
+    pub scripts: Vec<ScriptFile>,
+    /// Controls.
+    pub controls: Vec<Control>,
+    /// Outputs.
+    pub outputs: Vec<Output>,
+}
+
+/// Errors reading a mapping.
+#[derive(Debug, thiserror::Error)]
+pub enum MixxxError {
+    /// Not valid XML.
+    #[error("Ungültiges XML: {0}")]
+    Xml(String),
+    /// Not a Mixxx MIDI mapping.
+    #[error("Das ist kein Mixxx-MIDI-Mapping")]
+    NotMixxx,
+}
+
+/// A number as Mixxx writes it: `0x90` or decimal.
+pub fn parse_number(s: &str) -> Option<f64> {
+    let s = s.trim();
+    if let Some(h) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        return u32::from_str_radix(h, 16).ok().map(f64::from);
+    }
+    s.parse().ok()
+}
+
+fn byte(s: &str) -> Option<u8> {
+    let v = parse_number(s)?;
+    (0.0..=255.0).contains(&v).then_some(v as u8)
+}
+
+/// Read a `*.midi.xml` (root `MixxxControllerPreset` or the older
+/// `MixxxMIDIPreset`).
+pub fn parse_xml(text: &str) -> Result<Preset, MixxxError> {
+    let mut reader = Reader::from_str(text);
+    reader.config_mut().trim_text(true);
+    let mut p = Preset::default();
+    let mut path: Vec<String> = Vec::new();
+    let mut root_ok = false;
+    let mut cur_control: Option<Control> = None;
+    let mut cur_output: Option<Output> = None;
+    let mut options = false;
+    loop {
+        let ev = reader
+            .read_event()
+            .map_err(|e| MixxxError::Xml(e.to_string()))?;
+        match ev {
+            Event::Start(ref e) | Event::Empty(ref e) => {
+                let empty = matches!(ev, Event::Empty(_));
+                let name = e.name().as_ref().to_string();
+                if path.is_empty() {
+                    root_ok = name == "MixxxControllerPreset" || name == "MixxxMIDIPreset";
+                    if !root_ok {
+                        return Err(MixxxError::NotMixxx);
+                    }
+                }
+                let attr = |k: &str| -> String {
+                    e.attributes()
+                        .flatten()
+                        .find(|a| a.key.as_ref() == k)
+                        .map(|a| a.value.to_string())
+                        .unwrap_or_default()
+                };
+                match name.as_str() {
+                    "controller" => p.controller_id = attr("id"),
+                    "file" => p.scripts.push(ScriptFile {
+                        filename: attr("filename"),
+                        prefix: attr("functionprefix"),
+                    }),
+                    "control" => {
+                        cur_control = Some(Control {
+                            group: String::new(),
+                            key: String::new(),
+                            status: 0,
+                            midino: 0,
+                            options: Vec::new(),
+                        })
+                    }
+                    "output" => {
+                        cur_output = Some(Output {
+                            group: String::new(),
+                            key: String::new(),
+                            status: 0,
+                            midino: 0,
+                            on: 0x7F,
+                            off: 0,
+                            minimum: 0.0,
+                            maximum: 1.0,
+                        })
+                    }
+                    "options" => options = !empty,
+                    n if options && cur_control.is_some() => {
+                        if let Some(c) = cur_control.as_mut() {
+                            c.options.push(n.to_ascii_lowercase());
+                        }
+                    }
+                    _ => {}
+                }
+                if !empty {
+                    path.push(name);
+                }
+            }
+            Event::End(_) => match path.pop().as_deref() {
+                Some("control") => {
+                    if let Some(c) = cur_control.take() {
+                        p.controls.push(c);
+                    }
+                }
+                Some("output") => {
+                    if let Some(o) = cur_output.take() {
+                        p.outputs.push(o);
+                    }
+                }
+                Some("options") => options = false,
+                _ => {}
+            },
+            Event::Text(ref t) => {
+                let text = t
+                    .xml_content(quick_xml::XmlVersion::Implicit1_0)
+                    .trim()
+                    .to_string();
+                let Some(leaf) = path.last().cloned() else {
+                    continue;
+                };
+                let parent = path.len().checked_sub(2).map(|i| path[i].as_str());
+                match (parent, leaf.as_str()) {
+                    (Some("info"), "name") => p.name = text,
+                    (Some("info"), "author") => p.author = text,
+                    (Some("info"), "description") => p.description = text,
+                    (Some("info"), "forums") => p.forums = text,
+                    (Some("info"), "wiki") => p.wiki = text,
+                    (Some("control"), k) => {
+                        if let Some(c) = cur_control.as_mut() {
+                            match k {
+                                "group" => c.group = text,
+                                "key" => c.key = text,
+                                "status" => c.status = byte(&text).unwrap_or(0),
+                                "midino" => c.midino = byte(&text).unwrap_or(0),
+                                _ => {}
+                            }
+                        }
+                    }
+                    (Some("output"), k) => {
+                        if let Some(o) = cur_output.as_mut() {
+                            match k {
+                                "group" => o.group = text,
+                                "key" => o.key = text,
+                                "status" => o.status = byte(&text).unwrap_or(0),
+                                "midino" => o.midino = byte(&text).unwrap_or(0),
+                                "on" => o.on = byte(&text).unwrap_or(0x7F),
+                                "off" => o.off = byte(&text).unwrap_or(0),
+                                "minimum" => o.minimum = parse_number(&text).unwrap_or(0.0) as f32,
+                                "maximum" => o.maximum = parse_number(&text).unwrap_or(1.0) as f32,
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    if !root_ok {
+        return Err(MixxxError::NotMixxx);
+    }
+    Ok(p)
+}
+
+/// Why a control or output was not translated.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Missing {
+    /// `[Group] key` as in the file.
+    pub what: String,
+    /// Reason.
+    pub reason: String,
+}
+
+/// What came over and what did not.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Coverage {
+    /// Controls plus outputs in the file.
+    pub total: usize,
+    /// Translated to native bindings and LEDs.
+    pub translated: usize,
+    /// Bound to a script function (needs the script layer).
+    pub script: usize,
+    /// Not supported, with the reason.
+    pub missing: Vec<Missing>,
+}
+
+impl Coverage {
+    /// Share of entries that work without the script layer (0..100).
+    pub fn percent_native(&self) -> u32 {
+        (self.translated * 100).checked_div(self.total).unwrap_or(0) as u32
+    }
+
+    /// "92 % supported – 7 entries missing: …"
+    pub fn summary(&self, english: bool) -> String {
+        let covered = self.translated + self.script;
+        let pct = (covered * 100).checked_div(self.total).unwrap_or(0);
+        let list: Vec<&str> = self
+            .missing
+            .iter()
+            .take(8)
+            .map(|m| m.what.as_str())
+            .collect();
+        if english {
+            format!(
+                "{pct} % supported ({} native, {} by script) – {} missing: {}",
+                self.translated,
+                self.script,
+                self.missing.len(),
+                list.join(", ")
+            )
+        } else {
+            format!(
+                "{pct} % unterstützt ({} nativ, {} per Skript) – {} fehlen: {}",
+                self.translated,
+                self.script,
+                self.missing.len(),
+                list.join(", ")
+            )
+        }
+    }
+}
+
+/// The result of translating a preset.
+#[derive(Debug, Clone)]
+pub struct Imported {
+    /// Native mapping (controls bound to scripts are left out).
+    pub mapping: Mapping,
+    /// Coverage report.
+    pub coverage: Coverage,
+    /// Controls that need the script layer: (group, function).
+    pub script_controls: Vec<(String, String)>,
+}
+
+fn key_of(status: u8, midino: u8) -> Option<MidiKey> {
+    let kind = match status & 0xF0 {
+        0x80 | 0x90 => MidiKind::Note,
+        0xB0 => MidiKind::Cc,
+        0xE0 => MidiKind::PitchBend,
+        _ => return None,
+    };
+    Some(MidiKey {
+        kind,
+        channel: status & 0x0F,
+        number: if kind == MidiKind::PitchBend {
+            0
+        } else {
+            midino
+        },
+    })
+}
+
+/// Translate a preset: bindings and LEDs from the XML, a coverage report.
+pub fn import(p: &Preset) -> Imported {
+    let mut m = Mapping {
+        name: if p.name.is_empty() {
+            p.controller_id.clone()
+        } else {
+            p.name.clone()
+        },
+        author: p.author.clone(),
+        version: "Mixxx".into(),
+        source: format!(
+            "Mixxx controller mapping '{}' by {} (GPL-2.0-or-later){}",
+            p.name,
+            p.author,
+            if p.forums.is_empty() {
+                String::new()
+            } else {
+                format!(", {}", p.forums)
+            }
+        ),
+        ..Default::default()
+    };
+    if !p.controller_id.is_empty() {
+        m.devices.push(p.controller_id.clone());
+    }
+    let mut cov = Coverage {
+        total: p.controls.len() + p.outputs.len(),
+        ..Default::default()
+    };
+    let mut script_controls = Vec::new();
+    let has = |c: &Control, o: &str| c.options.iter().any(|x| x == o);
+    for c in &p.controls {
+        let what = format!("{} {}", c.group, c.key);
+        if has(c, "script-binding") {
+            cov.script += 1;
+            script_controls.push((c.group.clone(), c.key.clone()));
+            continue;
+        }
+        // The low half of a 14-bit pair is merged into the high half.
+        if has(c, "fourteen-bit-lsb") {
+            cov.translated += 1;
+            continue;
+        }
+        let Some(key) = key_of(c.status, c.midino) else {
+            cov.missing.push(Missing {
+                what,
+                reason: format!("Nachricht 0x{:02X} nicht unterstützt", c.status),
+            });
+            continue;
+        };
+        let Some(tr) = table::control(&c.group, &c.key) else {
+            cov.missing.push(Missing {
+                what,
+                reason: "Steuerung gibt es in CrateDeck nicht".into(),
+            });
+            continue;
+        };
+        // Mode and encoding from the options.
+        let rel = [
+            "rot64",
+            "rot64inv",
+            "rot64fast",
+            "diff",
+            "selectknob",
+            "spread64",
+            "herc-jog",
+        ]
+        .iter()
+        .find(|o| has(c, o));
+        let mode = match (tr.kind, rel) {
+            (table::Kind::Relative, _) | (_, Some(_)) => ControlMode::Relative,
+            (table::Kind::Button, _) => ControlMode::Button,
+            (table::Kind::Absolute, None) => {
+                if key.kind == MidiKind::Note {
+                    ControlMode::Button
+                } else {
+                    ControlMode::Absolute
+                }
+            }
+        };
+        let mut b = Binding::new(key, &tr.target, mode);
+        b.encoding = match rel.copied() {
+            Some("rot64" | "rot64inv" | "rot64fast" | "spread64") => RelEncoding::Offset64,
+            _ => RelEncoding::TwosComplement,
+        };
+        b.invert = has(c, "invert") || has(c, "rot64inv");
+        b.soft_takeover = has(c, "soft-takeover");
+        if has(c, "fourteen-bit-msb") {
+            let lsb = p.controls.iter().find(|l| {
+                has(l, "fourteen-bit-lsb")
+                    && l.group == c.group
+                    && l.key == c.key
+                    && l.status == c.status
+            });
+            match lsb {
+                Some(l) => b.cc_lsb = Some(l.midino),
+                None => {
+                    cov.missing.push(Missing {
+                        what,
+                        reason: "14-Bit ohne Gegenstück (LSB) in der Datei".into(),
+                    });
+                    continue;
+                }
+            }
+        }
+        m.bindings.push(b);
+        cov.translated += 1;
+    }
+    for o in &p.outputs {
+        let what = format!("{} {}", o.group, o.key);
+        let (Some(key), Some(tr)) = (key_of(o.status, o.midino), table::output(&o.group, &o.key))
+        else {
+            cov.missing.push(Missing {
+                what,
+                reason: "LED-Zustand gibt es in CrateDeck nicht".into(),
+            });
+            continue;
+        };
+        let mut ob = OutputBinding::new(&tr.state, key, o.on, o.off);
+        if tr.level {
+            ob.kind = OutputKind::Value;
+            ob.min = o.off;
+            ob.max = o.on;
+        }
+        m.outputs.push(ob);
+        cov.translated += 1;
+    }
+    Imported {
+        mapping: m,
+        coverage: cov,
+        script_controls,
+    }
+}
+
+/// Things a CrateDeck mapping has that Mixxx XML cannot say (they are left
+/// out of an export, the list is shown first).
+pub fn export_losses(m: &Mapping) -> Vec<String> {
+    let mut v = Vec::new();
+    for b in &m.bindings {
+        if b.layer == crate::Layer::Shift && table::reverse_control(&b.target).is_none() {
+            continue;
+        }
+        if table::reverse_control(&b.target).is_none() && b.target != "shift" {
+            v.push(b.target.clone());
+        }
+    }
+    for o in &m.outputs {
+        if table::reverse_output(&o.state).is_none() {
+            v.push(format!("LED {}", o.state));
+        }
+    }
+    if !m.on_connect.is_empty() || !m.on_disconnect.is_empty() || m.keep_alive.is_some() {
+        v.push("on_connect / on_disconnect / keep_alive (braucht Skript)".into());
+    }
+    if m.follow_device_pad_mode {
+        v.push("follow_device_pad_mode (braucht Skript)".into());
+    }
+    v.dedup();
+    v
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// A Mixxx XML for the simple parts of a mapping (buttons, knobs, 14-bit,
+/// soft takeover, LEDs). Shift layers, pad modes and raw messages need a
+/// script and are not written (see [`export_losses`]).
+pub fn export_xml(m: &Mapping) -> String {
+    let status = |k: &MidiKey, note_on: bool| -> u8 {
+        let hi = match k.kind {
+            MidiKind::Note => {
+                if note_on {
+                    0x90
+                } else {
+                    0x80
+                }
+            }
+            MidiKind::Cc => 0xB0,
+            MidiKind::PitchBend => 0xE0,
+        };
+        hi | (k.channel & 0x0F)
+    };
+    let mut x = String::new();
+    x.push_str("<?xml version='1.0' encoding='utf-8'?>\n");
+    x.push_str(
+        "<!--\n  Exported from CrateDeck. Licence: GPL-2.0-or-later (so that the mapping can be\n  submitted to Mixxx). By exporting you agree to this licence for this file.\n-->\n",
+    );
+    x.push_str("<MixxxControllerPreset mixxxVersion=\"2.3.0+\" schemaVersion=\"1\">\n  <info>\n");
+    x.push_str(&format!("    <name>{}</name>\n", esc(&m.name)));
+    x.push_str(&format!("    <author>{}</author>\n", esc(&m.author)));
+    x.push_str("    <description>Exported from CrateDeck</description>\n  </info>\n");
+    x.push_str(&format!(
+        "  <controller id=\"{}\">\n    <controls>\n",
+        esc(m.devices.first().map(String::as_str).unwrap_or(&m.name))
+    ));
+    for b in &m.bindings {
+        if b.layer == crate::Layer::Shift || b.ignore || b.pad_mode.is_some() {
+            continue;
+        }
+        let Some((group, key)) = table::reverse_control(&b.target) else {
+            continue;
+        };
+        let mut opts = Vec::new();
+        if b.cc_lsb.is_some() {
+            opts.push("fourteen-bit-msb");
+        }
+        if b.invert {
+            opts.push("invert");
+        }
+        if b.mode == ControlMode::Relative {
+            opts.push(match b.encoding {
+                RelEncoding::Offset64 => "rot64",
+                _ => "diff",
+            });
+        }
+        if b.soft_takeover && b.mode == ControlMode::Absolute {
+            opts.push("soft-takeover");
+        }
+        if opts.is_empty() {
+            opts.push("normal");
+        }
+        let mut entry = |st: u8, no: u8, o: &[&str]| {
+            x.push_str(&format!(
+                "      <control>\n        <group>{}</group>\n        <key>{}</key>\n        <status>0x{:02X}</status>\n        <midino>0x{:02X}</midino>\n        <options>{}</options>\n      </control>\n",
+                esc(&group),
+                esc(key),
+                st,
+                no,
+                o.iter().map(|n| format!("<{n}/>")).collect::<String>()
+            ));
+        };
+        entry(status(&b.key, true), b.key.number, &opts);
+        if let Some(l) = b.cc_lsb {
+            let mut o2: Vec<&str> = vec!["fourteen-bit-lsb"];
+            if b.soft_takeover {
+                o2.push("soft-takeover");
+            }
+            entry(status(&b.key, true), l, &o2);
+        }
+    }
+    x.push_str("    </controls>\n    <outputs>\n");
+    for o in &m.outputs {
+        let Some((group, key)) = table::reverse_output(&o.state) else {
+            continue;
+        };
+        x.push_str(&format!(
+            "      <output>\n        <group>{}</group>\n        <key>{}</key>\n        <status>0x{:02X}</status>\n        <midino>0x{:02X}</midino>\n        <on>0x{:02X}</on>\n        <off>0x{:02X}</off>\n        <minimum>0.5</minimum>\n      </output>\n",
+            esc(&group),
+            esc(key),
+            status(&o.key, true),
+            o.key.number,
+            o.on,
+            o.off
+        ));
+    }
+    x.push_str("    </outputs>\n  </controller>\n</MixxxControllerPreset>\n");
+    x
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STARLIGHT: &str =
+        include_str!("../../../tests/data/mixxx/Hercules DJControl Starlight.midi.xml");
+    const FLX4: &str = include_str!("../../../tests/data/mixxx/Pioneer-DDJ-FLX4.midi.xml");
+    const MIXTRACK: &str =
+        include_str!("../../../tests/data/mixxx/Numark Mixtrack Pro FX.midi.xml");
+
+    #[test]
+    fn real_mixxx_files_parse() {
+        let s = parse_xml(STARLIGHT).unwrap();
+        assert_eq!(s.name, "Hercules DJControl Starlight");
+        assert_eq!(s.controller_id, "DJControl Starlight");
+        assert!(s.author.contains("Hercules Technical Support"));
+        assert!(!s.scripts.is_empty());
+        assert!(s.scripts.iter().any(|f| f.filename.contains("Starlight")));
+        assert!(s.controls.len() > 70 && !s.outputs.is_empty());
+        // The first Mixxx control of the file: crossfader.
+        let c = s.controls.iter().find(|c| c.key == "crossfader").unwrap();
+        assert_eq!(
+            (c.group.as_str(), c.status, c.midino),
+            ("[Master]", 0xB0, 0)
+        );
+        let f = parse_xml(FLX4).unwrap();
+        assert!(f.name.contains("FLX4") && f.controls.len() > 200);
+        assert!(parse_xml(MIXTRACK).unwrap().controls.len() > 50);
+        assert!(matches!(parse_xml("<html/>"), Err(MixxxError::NotMixxx)));
+        assert!(parse_xml("<a><b></a>").is_err());
+    }
+
+    #[test]
+    fn options_become_binding_fields() {
+        let xml = r#"<MixxxControllerPreset><info><name>T</name></info><controller id="Dev"><controls>
+<control><group>[Channel1]</group><key>volume</key><status>0xB0</status><midino>0x07</midino><options><fourteen-bit-msb/><soft-takeover/></options></control>
+<control><group>[Channel1]</group><key>volume</key><status>0xB0</status><midino>0x27</midino><options><fourteen-bit-lsb/><soft-takeover/></options></control>
+<control><group>[Channel1]</group><key>rate</key><status>0xB0</status><midino>0x01</midino><options><invert/></options></control>
+<control><group>[Channel1]</group><key>jog</key><status>0xB0</status><midino>0x02</midino><options><rot64/></options></control>
+<control><group>[Channel2]</group><key>jog</key><status>0xB1</status><midino>0x02</midino><options><rot64inv/></options></control>
+<control><group>[Library]</group><key>MoveVertical</key><status>0xB0</status><midino>0x40</midino><options><selectknob/></options></control>
+<control><group>[Channel1]</group><key>play</key><status>0x90</status><midino>0x0B</midino><options><normal/></options></control>
+<control><group>[Channel1]</group><key>DJC.wheelTouch</key><status>0x90</status><midino>0x08</midino><options><script-binding/></options></control>
+<control><group>[Channel1]</group><key>quantize</key><status>0x90</status><midino>0x09</midino><options><normal/></options></control>
+<control><group>[Master]</group><key>crossfader</key><status>0xB0</status><midino>0x00</midino><options><normal/></options></control>
+</controls><outputs>
+<output><group>[Channel1]</group><key>play_indicator</key><status>0x90</status><midino>0x0B</midino><on>0x7F</on><off>0x00</off></output>
+<output><group>[Channel1]</group><key>VuMeter</key><status>0xB0</status><midino>0x02</midino><on>0x7F</on><off>0x00</off></output>
+<output><group>[Channel1]</group><key>weird</key><status>0x90</status><midino>0x03</midino></output>
+</outputs></controller></MixxxControllerPreset>"#;
+        let imp = import(&parse_xml(xml).unwrap());
+        let m = &imp.mapping;
+        let b = |t: &str| {
+            m.bindings
+                .iter()
+                .find(|b| b.target == t)
+                .unwrap_or_else(|| panic!("{t}"))
+        };
+        let vol = b("deck1.volume");
+        assert_eq!(
+            (vol.key.number, vol.cc_lsb, vol.soft_takeover),
+            (7, Some(0x27), true)
+        );
+        assert_eq!(vol.mode, ControlMode::Absolute);
+        let rate = b("deck1.pitch");
+        assert!(rate.invert && !rate.soft_takeover);
+        let jog1 = b("deck1.jog_bend");
+        assert_eq!(
+            (jog1.mode, jog1.encoding, jog1.invert),
+            (ControlMode::Relative, RelEncoding::Offset64, false)
+        );
+        let jog2 = b("deck2.jog_bend");
+        assert!(jog2.invert, "rot64inv turns the steps round");
+        assert_eq!(b("library.browse").encoding, RelEncoding::TwosComplement);
+        assert_eq!(b("deck1.play").mode, ControlMode::Button);
+        assert_eq!(b("mixer.crossfader").key.channel, 0);
+        // Coverage: 10 controls + 3 outputs.
+        let c = &imp.coverage;
+        assert_eq!(c.total, 13);
+        assert_eq!(c.script, 1);
+        assert_eq!(
+            imp.script_controls,
+            vec![("[Channel1]".to_string(), "DJC.wheelTouch".to_string())]
+        );
+        // LSB (merged) + 7 translated controls + 2 LEDs.
+        assert_eq!(c.translated, 9 + 1);
+        assert_eq!(c.missing.len(), 2, "{:?}", c.missing);
+        assert!(c.missing.iter().any(|x| x.what == "[Channel1] quantize"));
+        assert!(c.missing.iter().any(|x| x.what == "[Channel1] weird"));
+        let vu = m.outputs.iter().find(|o| o.state == "side1.vu").unwrap();
+        assert_eq!(vu.kind, OutputKind::Value);
+        assert!(c.summary(false).contains("fehlen") && c.summary(true).contains("missing"));
+        assert_eq!(m.devices, vec!["Dev".to_string()]);
+    }
+
+    #[test]
+    fn the_router_reads_inverted_controls_the_other_way() {
+        let mut b = Binding::new(
+            MidiKey {
+                kind: MidiKind::Cc,
+                channel: 0,
+                number: 1,
+            },
+            "x.y",
+            ControlMode::Absolute,
+        );
+        b.invert = true;
+        b.soft_takeover = false;
+        let m = Mapping {
+            bindings: vec![b],
+            ..Default::default()
+        };
+        let mut r = crate::compiled::Router::new(m, |_| Some(()));
+        let mut got = Vec::new();
+        r.handle(&crate::parse(&[0xB0, 1, 127]).unwrap(), |_, h| {
+            got.push(h.value)
+        });
+        assert!(got[0].abs() < 1e-6);
+    }
+
+    #[test]
+    fn real_starlight_mapping_translates_what_it_can() {
+        let imp = import(&parse_xml(STARLIGHT).unwrap());
+        let c = &imp.coverage;
+        assert_eq!(
+            c.total,
+            parse_xml(STARLIGHT).unwrap().controls.len()
+                + parse_xml(STARLIGHT).unwrap().outputs.len()
+        );
+        assert_eq!(c.translated + c.script + c.missing.len(), c.total);
+        // Plain controls come over with the numbers of the file.
+        let play = imp
+            .mapping
+            .bindings
+            .iter()
+            .find(|b| b.target == "deck1.play")
+            .unwrap();
+        assert_eq!(
+            (play.key.kind, play.key.channel, play.key.number),
+            (MidiKind::Note, 1, 7)
+        );
+        let pitch = imp
+            .mapping
+            .bindings
+            .iter()
+            .find(|b| b.target == "deck1.pitch")
+            .unwrap();
+        assert_eq!(
+            (pitch.key.number, pitch.cc_lsb, pitch.soft_takeover),
+            (8, Some(40), true)
+        );
+        assert!(c.script > 5, "the jog wheels and Shift are scripts");
+        assert!(imp.mapping.source.contains("GPL-2.0-or-later"));
+    }
+
+    #[test]
+    fn export_and_reimport_give_the_same_bindings() {
+        let native = Mapping::parse(include_str!(
+            "../../../mappings/hercules-djcontrol-starlight.toml"
+        ))
+        .unwrap();
+        let xml = export_xml(&native);
+        assert!(xml.contains("GPL-2.0-or-later"));
+        let back = import(&parse_xml(&xml).unwrap());
+        assert!(
+            back.coverage.missing.is_empty(),
+            "{:?}",
+            back.coverage.missing
+        );
+        // Every simple (normal-layer, no pad mode) binding that has a Mixxx
+        // counterpart comes back with the same control and target.
+        let mut n = 0;
+        for b in &native.bindings {
+            if b.layer == crate::Layer::Shift
+                || b.ignore
+                || b.pad_mode.is_some()
+                || table::reverse_control(&b.target).is_none()
+            {
+                continue;
+            }
+            // side1/side2 come back as deck1/deck2.
+            let want = b
+                .target
+                .replace("side1.", "deck1.")
+                .replace("side2.", "deck2.");
+            let got = back
+                .mapping
+                .bindings
+                .iter()
+                .find(|x| x.key == b.key && x.target == want)
+                .unwrap_or_else(|| panic!("{} lost", b.target));
+            assert_eq!((got.mode, got.cc_lsb), (b.mode, b.cc_lsb), "{}", b.target);
+            n += 1;
+        }
+        assert!(n >= 15, "{n} bindings compared");
+        assert!(
+            !export_losses(&native).is_empty(),
+            "pad modes and raw messages are listed"
+        );
+        for o in &native.outputs {
+            if let Some((_g, _)) = table::reverse_output(&o.state) {
+                assert!(
+                    back.mapping.outputs.iter().any(|x| x.key == o.key),
+                    "LED {}",
+                    o.state
+                );
+            }
+        }
+    }
+
+    /// Survey over a folder of Mixxx mappings (set CRATEDECK_MIXXX_DIR):
+    /// `cargo test -p midi mixxx::tests::survey -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn survey() {
+        let Ok(dir) = std::env::var("CRATEDECK_MIXXX_DIR") else {
+            return;
+        };
+        let (mut files, mut ok, mut tot, mut native, mut script) = (0, 0, 0, 0, 0);
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let Ok(text) = std::fs::read_to_string(e.path()) else {
+                continue;
+            };
+            files += 1;
+            match parse_xml(&text) {
+                Ok(p) => {
+                    ok += 1;
+                    let c = import(&p).coverage;
+                    tot += c.total;
+                    native += c.translated;
+                    script += c.script;
+                }
+                Err(err) => println!("FAIL {:?}: {err}", e.file_name()),
+            }
+        }
+        println!("{ok}/{files} parse; entries {tot}: native {native}, script {script}");
+    }
+}

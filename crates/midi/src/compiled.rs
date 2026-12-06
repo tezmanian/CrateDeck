@@ -206,11 +206,16 @@ impl<T: Clone> Router<T> {
             } else {
                 ev.value
             };
+            let (value, steps) = if e.binding.invert {
+                (1.0 - value, -e.binding.encoding.decode(ev.raw))
+            } else {
+                (value, e.binding.encoding.decode(ev.raw))
+            };
             let hit = Hit {
                 entry: i,
                 pressed: if button { ev.pressed } else { value >= 0.5 },
                 value,
-                steps: e.binding.encoding.decode(ev.raw),
+                steps,
                 layer,
             };
             act(e, hit);

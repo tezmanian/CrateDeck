@@ -1,0 +1,482 @@
+//! Translation table: Mixxx group and control names ↔ CrateDeck targets and
+//! LED states. Pure data and lookups; every row is tested, also in the
+//! reverse direction (used by the export).
+//!
+//! Value ranges: Mixxx's `rate` (−1..1), `volume` (0..1), EQ (0..4, neutral
+//! 1, as a knob 0..1 with the centre at 0.5), `super1` (0..1, centre 0.5)
+//! and `headMix` (−1..1) all come from the hardware as 0..1 and are
+//! scaled by the CrateDeck target itself (`pitch`: value·2−1, EQ and filter
+//! as knobs, `mixer.cue_mix` 0..1), so no extra scaling is applied here.
+
+/// What kind of control a target is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Button.
+    Button,
+    /// Fader or knob.
+    Absolute,
+    /// Encoder.
+    Relative,
+}
+
+/// A translated control.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tr {
+    /// CrateDeck target.
+    pub target: String,
+    /// Kind.
+    pub kind: Kind,
+}
+
+/// A translated LED state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutTr {
+    /// CrateDeck LED state.
+    pub state: String,
+    /// A level (`Value`), not on/off.
+    pub level: bool,
+}
+
+/// `[Channel3]` → 3.
+fn channel_no(group: &str) -> Option<usize> {
+    let n: usize = group
+        .strip_prefix("[Channel")?
+        .strip_suffix(']')?
+        .parse()
+        .ok()?;
+    (1..=4).contains(&n).then_some(n)
+}
+
+/// `[EqualizerRack1_[Channel2]_Effect1]` → 2.
+fn eq_channel(group: &str) -> Option<usize> {
+    let n: usize = group
+        .strip_prefix("[EqualizerRack1_[Channel")?
+        .strip_suffix("]_Effect1]")?
+        .parse()
+        .ok()?;
+    (1..=4).contains(&n).then_some(n)
+}
+
+/// `[QuickEffectRack1_[Channel2]]` → 2.
+fn quick_channel(group: &str) -> Option<usize> {
+    let n: usize = group
+        .strip_prefix("[QuickEffectRack1_[Channel")?
+        .strip_suffix("]]")?
+        .parse()
+        .ok()?;
+    (1..=4).contains(&n).then_some(n)
+}
+
+/// `[Sampler5]` → 5.
+fn sampler_no(group: &str) -> Option<usize> {
+    let n: usize = group
+        .strip_prefix("[Sampler")?
+        .strip_suffix(']')?
+        .parse()
+        .ok()?;
+    (1..=16).contains(&n).then_some(n)
+}
+
+/// `[EffectRack1_EffectUnit2]` → 2.
+fn unit_no(group: &str) -> Option<usize> {
+    let n: usize = group
+        .strip_prefix("[EffectRack1_EffectUnit")?
+        .strip_suffix(']')?
+        .parse()
+        .ok()?;
+    (1..=2).contains(&n).then_some(n)
+}
+
+/// `[EffectRack1_EffectUnit2_Effect1]` → 2.
+fn unit_effect1_no(group: &str) -> Option<usize> {
+    let n: usize = group
+        .strip_prefix("[EffectRack1_EffectUnit")?
+        .strip_suffix("_Effect1]")?
+        .parse()
+        .ok()?;
+    (1..=2).contains(&n).then_some(n)
+}
+
+/// Controls of `[ChannelN]`: Mixxx name, CrateDeck suffix, kind.
+pub const CHANNEL_CONTROLS: &[(&str, &str, Kind)] = &[
+    ("play", "play", Kind::Button),
+    ("cue_default", "cue", Kind::Button),
+    ("sync_enabled", "sync", Kind::Button),
+    ("sync_leader", "sync_master", Kind::Button),
+    ("pfl", "pfl", Kind::Button),
+    ("keylock", "keylock", Kind::Button),
+    ("slip_enabled", "slip", Kind::Button),
+    ("reverse", "reverse", Kind::Button),
+    ("start", "to_start", Kind::Button),
+    ("play_stutter", "stutter", Kind::Button),
+    ("LoadSelectedTrack", "load", Kind::Button),
+    ("loop_in", "loop_in", Kind::Button),
+    ("loop_out", "loop_out", Kind::Button),
+    ("reloop_toggle", "reloop", Kind::Button),
+    ("loop_halve", "loop_halve", Kind::Button),
+    ("loop_double", "loop_double", Kind::Button),
+    ("beatjump_forward", "jump_fwd", Kind::Button),
+    ("beatjump_backward", "jump_back", Kind::Button),
+    ("rate_temp_up", "bend_up", Kind::Button),
+    ("rate_temp_down", "bend_down", Kind::Button),
+    ("brake_activate", "brake", Kind::Button),
+    ("volume", "volume", Kind::Absolute),
+    ("pregain", "gain", Kind::Absolute),
+    ("rate", "pitch", Kind::Absolute),
+    ("jog", "jog_bend", Kind::Relative),
+];
+
+/// LED states of `[ChannelN]` (decks 1 and 2): Mixxx name, state, level.
+pub const CHANNEL_OUTPUTS: &[(&str, &str, bool)] = &[
+    ("play_indicator", "play", false),
+    ("play", "play", false),
+    ("cue_indicator", "cue", false),
+    ("sync_enabled", "sync", false),
+    ("pfl", "pfl", false),
+    ("loop_enabled", "loop_active", false),
+    ("slip_enabled", "slip", false),
+    ("keylock", "keylock", false),
+    ("VuMeter", "vu", true),
+];
+
+/// Translate a control (`None` = CrateDeck has no counterpart).
+pub fn control(group: &str, key: &str) -> Option<Tr> {
+    let tr = |target: String, kind| Some(Tr { target, kind });
+    if let Some(n) = channel_no(group) {
+        if let Some(k) = key
+            .strip_prefix("hotcue_")
+            .and_then(|r| r.strip_suffix("_activate"))
+            .and_then(|k| k.parse::<usize>().ok())
+            .filter(|k| (1..=8).contains(k))
+        {
+            return tr(format!("deck{n}.hotcue{k}"), Kind::Button);
+        }
+        return CHANNEL_CONTROLS
+            .iter()
+            .find(|(m, _, _)| *m == key)
+            .and_then(|(_, s, kind)| tr(format!("deck{n}.{s}"), *kind));
+    }
+    if let Some(n) = eq_channel(group) {
+        let band = match key {
+            "parameter1" => "eq_low",
+            "parameter2" => "eq_mid",
+            "parameter3" => "eq_high",
+            _ => return None,
+        };
+        return tr(format!("deck{n}.{band}"), Kind::Absolute);
+    }
+    if let Some(n) = quick_channel(group) {
+        return (key == "super1").then(|| Tr {
+            target: format!("deck{n}.filter"),
+            kind: Kind::Absolute,
+        });
+    }
+    if let Some(n) = sampler_no(group) {
+        return matches!(key, "cue_gotoandplay" | "start_play" | "play").then(|| Tr {
+            target: format!("sampler.slot{n}"),
+            kind: Kind::Button,
+        });
+    }
+    if let Some(n) = unit_no(group) {
+        return match key {
+            "mix" => tr(format!("fx{n}.wet"), Kind::Absolute),
+            "enabled" => tr(format!("fx{n}.on"), Kind::Button),
+            _ => None,
+        };
+    }
+    if let Some(n) = unit_effect1_no(group) {
+        return (key == "meta").then(|| Tr {
+            target: format!("fx{n}.param"),
+            kind: Kind::Absolute,
+        });
+    }
+    match (group, key) {
+        ("[Master]", "crossfader") => tr("mixer.crossfader".into(), Kind::Absolute),
+        ("[Master]", "headMix") => tr("mixer.cue_mix".into(), Kind::Absolute),
+        ("[Master]", "headGain") => tr("mixer.cue_volume".into(), Kind::Absolute),
+        ("[Master]", "gain") => tr("mixer.master".into(), Kind::Absolute),
+        ("[Library]", "MoveVertical") => tr("library.browse".into(), Kind::Relative),
+        ("[Library]", "MoveUp") => tr("library.up".into(), Kind::Button),
+        ("[Library]", "MoveDown") => tr("library.down".into(), Kind::Button),
+        _ => None,
+    }
+}
+
+/// Translate an LED output.
+pub fn output(group: &str, key: &str) -> Option<OutTr> {
+    if let Some(n) = channel_no(group).filter(|n| *n <= 2) {
+        if let Some(k) = key
+            .strip_prefix("hotcue_")
+            .and_then(|r| {
+                r.strip_suffix("_enabled")
+                    .or_else(|| r.strip_suffix("_status"))
+            })
+            .and_then(|k| k.parse::<usize>().ok())
+            .filter(|k| (1..=8).contains(k))
+        {
+            return Some(OutTr {
+                state: format!("side{n}.hotcue_{k}"),
+                level: false,
+            });
+        }
+        return CHANNEL_OUTPUTS
+            .iter()
+            .find(|(m, _, _)| *m == key)
+            .map(|(_, s, level)| OutTr {
+                state: format!("side{n}.{s}"),
+                level: *level,
+            });
+    }
+    if let Some(n) = sampler_no(group) {
+        return (key == "play_indicator" || key == "play").then(|| OutTr {
+            state: format!("sampler_{n}"),
+            level: false,
+        });
+    }
+    None
+}
+
+/// The Mixxx group and control of a CrateDeck target (for the export).
+pub fn reverse_control(target: &str) -> Option<(String, &'static str)> {
+    // Leak-free: names come from the static tables.
+    let (head, rest) = target.split_once('.')?;
+    let side_deck = |h: &str| -> Option<usize> {
+        match h {
+            "side1" => Some(1),
+            "side2" => Some(2),
+            _ => h
+                .strip_prefix("deck")
+                .and_then(|n| n.parse().ok())
+                .filter(|n| (1..=4).contains(n)),
+        }
+    };
+    if let Some(n) = side_deck(head) {
+        let g = format!("[Channel{n}]");
+        if let Some(k) = rest
+            .strip_prefix("hotcue")
+            .and_then(|k| k.parse::<usize>().ok())
+        {
+            const KEYS: [&str; 8] = [
+                "hotcue_1_activate",
+                "hotcue_2_activate",
+                "hotcue_3_activate",
+                "hotcue_4_activate",
+                "hotcue_5_activate",
+                "hotcue_6_activate",
+                "hotcue_7_activate",
+                "hotcue_8_activate",
+            ];
+            return (1..=8).contains(&k).then(|| (g, KEYS[k - 1]));
+        }
+        if let Some((m, _, _)) = CHANNEL_CONTROLS.iter().find(|(_, s, _)| *s == rest) {
+            return Some((g, m));
+        }
+        let (grp, key) = match rest {
+            "eq_low" => (
+                format!("[EqualizerRack1_[Channel{n}]_Effect1]"),
+                "parameter1",
+            ),
+            "eq_mid" => (
+                format!("[EqualizerRack1_[Channel{n}]_Effect1]"),
+                "parameter2",
+            ),
+            "eq_high" => (
+                format!("[EqualizerRack1_[Channel{n}]_Effect1]"),
+                "parameter3",
+            ),
+            "filter" => (format!("[QuickEffectRack1_[Channel{n}]]"), "super1"),
+            _ => return None,
+        };
+        return Some((grp, key));
+    }
+    match target {
+        "mixer.crossfader" => Some(("[Master]".into(), "crossfader")),
+        "mixer.cue_mix" => Some(("[Master]".into(), "headMix")),
+        "mixer.cue_volume" => Some(("[Master]".into(), "headGain")),
+        "mixer.master" => Some(("[Master]".into(), "gain")),
+        "library.browse" => Some(("[Library]".into(), "MoveVertical")),
+        "library.up" => Some(("[Library]".into(), "MoveUp")),
+        "library.down" => Some(("[Library]".into(), "MoveDown")),
+        "fx1.wet" => Some(("[EffectRack1_EffectUnit1]".into(), "mix")),
+        "fx2.wet" => Some(("[EffectRack1_EffectUnit2]".into(), "mix")),
+        "fx1.on" => Some(("[EffectRack1_EffectUnit1]".into(), "enabled")),
+        "fx2.on" => Some(("[EffectRack1_EffectUnit2]".into(), "enabled")),
+        "fx1.param" => Some(("[EffectRack1_EffectUnit1_Effect1]".into(), "meta")),
+        "fx2.param" => Some(("[EffectRack1_EffectUnit2_Effect1]".into(), "meta")),
+        _ => None,
+    }
+}
+
+/// The Mixxx group and control of a CrateDeck LED state.
+pub fn reverse_output(state: &str) -> Option<(String, &'static str)> {
+    let (head, rest) = state.split_once('.')?;
+    let n = match head {
+        "side1" => 1,
+        "side2" => 2,
+        _ => return None,
+    };
+    if let Some(k) = rest
+        .strip_prefix("hotcue_")
+        .and_then(|k| k.parse::<usize>().ok())
+    {
+        const KEYS: [&str; 8] = [
+            "hotcue_1_enabled",
+            "hotcue_2_enabled",
+            "hotcue_3_enabled",
+            "hotcue_4_enabled",
+            "hotcue_5_enabled",
+            "hotcue_6_enabled",
+            "hotcue_7_enabled",
+            "hotcue_8_enabled",
+        ];
+        return (1..=8)
+            .contains(&k)
+            .then(|| (format!("[Channel{n}]"), KEYS[k - 1]));
+    }
+    CHANNEL_OUTPUTS
+        .iter()
+        .find(|(_, s, _)| *s == rest)
+        .map(|(m, _, _)| (format!("[Channel{n}]"), *m))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_channel_control_translates_and_comes_back() {
+        for n in 1..=4 {
+            let group = format!("[Channel{n}]");
+            for (m, s, kind) in CHANNEL_CONTROLS {
+                let t = control(&group, m).unwrap_or_else(|| panic!("{m}"));
+                assert_eq!(t.target, format!("deck{n}.{s}"));
+                assert_eq!(t.kind, *kind, "{m}");
+                let (g, k) = reverse_control(&t.target).unwrap_or_else(|| panic!("{s}"));
+                // Several Mixxx names may share a target; the first wins.
+                assert_eq!(g, group);
+                assert_eq!(control(&g, k).unwrap().target, t.target, "{m}");
+            }
+            for k in 1..=8 {
+                let t = control(&group, &format!("hotcue_{k}_activate")).unwrap();
+                assert_eq!(t.target, format!("deck{n}.hotcue{k}"));
+                let (g, key) = reverse_control(&t.target).unwrap();
+                assert_eq!(
+                    (g.as_str(), key.to_string()),
+                    (group.as_str(), format!("hotcue_{k}_activate"))
+                );
+            }
+            assert!(control(&group, "hotcue_9_activate").is_none());
+        }
+        assert!(control("[Channel5]", "play").is_none());
+    }
+
+    #[test]
+    fn eq_filter_master_sampler_effects_library() {
+        let c = |g: &str, k: &str| control(g, k).map(|t| (t.target, t.kind));
+        assert_eq!(
+            c("[EqualizerRack1_[Channel1]_Effect1]", "parameter1"),
+            Some(("deck1.eq_low".into(), Kind::Absolute))
+        );
+        assert_eq!(
+            c("[EqualizerRack1_[Channel2]_Effect1]", "parameter2")
+                .unwrap()
+                .0,
+            "deck2.eq_mid"
+        );
+        assert_eq!(
+            c("[EqualizerRack1_[Channel3]_Effect1]", "parameter3")
+                .unwrap()
+                .0,
+            "deck3.eq_high"
+        );
+        assert_eq!(c("[EqualizerRack1_[Channel1]_Effect1]", "parameter4"), None);
+        assert_eq!(
+            c("[QuickEffectRack1_[Channel4]]", "super1").unwrap().0,
+            "deck4.filter"
+        );
+        assert_eq!(c("[Master]", "crossfader").unwrap().0, "mixer.crossfader");
+        assert_eq!(c("[Master]", "headMix").unwrap().0, "mixer.cue_mix");
+        assert_eq!(c("[Master]", "headGain").unwrap().0, "mixer.cue_volume");
+        assert_eq!(c("[Master]", "gain").unwrap().0, "mixer.master");
+        assert_eq!(
+            c("[Sampler3]", "cue_gotoandplay").unwrap().0,
+            "sampler.slot3"
+        );
+        assert_eq!(c("[Sampler17]", "play"), None);
+        assert_eq!(c("[EffectRack1_EffectUnit2]", "mix").unwrap().0, "fx2.wet");
+        assert_eq!(c("[EffectRack1_EffectUnit3]", "mix"), None);
+        assert_eq!(
+            c("[Library]", "MoveVertical"),
+            Some(("library.browse".into(), Kind::Relative))
+        );
+        assert_eq!(c("[Library]", "focused_widget"), None);
+        assert_eq!(c("[Master]", "unknown_thing"), None);
+        // And back.
+        for t in [
+            "mixer.crossfader",
+            "mixer.cue_mix",
+            "mixer.cue_volume",
+            "mixer.master",
+            "library.browse",
+            "fx1.wet",
+            "fx2.param",
+            "deck2.eq_high",
+            "side1.filter",
+        ] {
+            let (g, k) = reverse_control(t).unwrap_or_else(|| panic!("{t}"));
+            let back = control(&g, k).unwrap().target;
+            assert_eq!(
+                back.replace("deck1.", "side1.").replace("deck2.", "side2."),
+                t.replace("deck1.", "side1.").replace("deck2.", "side2.")
+            );
+        }
+    }
+
+    #[test]
+    fn leds_translate_for_the_first_two_decks_and_back() {
+        for (m, s, level) in CHANNEL_OUTPUTS {
+            let o = output("[Channel2]", m).unwrap();
+            assert_eq!(
+                (o.state.as_str(), o.level),
+                (format!("side2.{s}").as_str(), *level)
+            );
+            let (g, k) = reverse_output(&o.state).unwrap();
+            assert_eq!(g, "[Channel2]");
+            assert_eq!(output(&g, k).unwrap().state, o.state);
+        }
+        assert_eq!(
+            output("[Channel1]", "hotcue_3_enabled").unwrap().state,
+            "side1.hotcue_3"
+        );
+        assert_eq!(
+            output("[Channel1]", "hotcue_3_status").unwrap().state,
+            "side1.hotcue_3"
+        );
+        assert_eq!(
+            output("[Channel3]", "play_indicator"),
+            None,
+            "only sides 1 and 2 have LED states"
+        );
+        assert_eq!(
+            output("[Sampler5]", "play_indicator").unwrap().state,
+            "sampler_5"
+        );
+        assert_eq!(output("[Channel1]", "nonsense"), None);
+    }
+
+    #[test]
+    fn value_ranges_stay_with_the_target() {
+        // rate −1..1, volume 0..1, EQ 0..4, super1 0..1, headMix −1..1 all
+        // arrive as hardware 0..1; the targets scale (see the module text).
+        let kind = |g: &str, k: &str| control(g, k).unwrap().kind;
+        for (g, k) in [
+            ("[Channel1]", "rate"),
+            ("[Channel1]", "volume"),
+            ("[EqualizerRack1_[Channel1]_Effect1]", "parameter1"),
+            ("[QuickEffectRack1_[Channel1]]", "super1"),
+            ("[Master]", "headMix"),
+        ] {
+            assert_eq!(kind(g, k), Kind::Absolute, "{g} {k}");
+        }
+    }
+}

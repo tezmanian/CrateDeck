@@ -19,6 +19,7 @@ pub mod devices;
 pub mod fourteen;
 pub mod guide;
 pub mod leds;
+pub mod mixxx;
 pub mod monitor;
 pub mod palette;
 pub mod raw;
@@ -251,6 +252,9 @@ pub struct Binding {
     /// built-in sound card): never acted on.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ignore: bool,
+    /// Read the control the other way round (value 1−v, encoder steps −n).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub invert: bool,
     /// Pad mode the device is in when it sends this control (`hotcue`,
     /// `loop`, `fx`, `sampler` …). With `follow_device_pad_mode` the
     /// display of the pad mode follows the pad that was pressed last.
@@ -270,6 +274,7 @@ impl Binding {
             soft_takeover: true,
             cc_lsb: None,
             ignore: false,
+            invert: false,
             pad_mode: None,
         }
     }

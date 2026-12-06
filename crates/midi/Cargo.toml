@@ -12,4 +12,5 @@ midir.workspace = true
 serde.workspace = true
 toml.workspace = true
 thiserror.workspace = true
+quick-xml.workspace = true
 tracing.workspace = true

@@ -1,0 +1,12 @@
+[package]
+name = "mixxx-script"
+description = "CrateDeck: runs the JavaScript of Mixxx controller mappings in a sandboxed QuickJS engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+repository.workspace = true
+
+[dependencies]
+rquickjs = { version = "0.15", default-features = false }
+thiserror.workspace = true
