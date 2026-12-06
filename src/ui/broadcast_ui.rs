@@ -80,7 +80,7 @@ pub fn on_air_button(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         }
         if ui.button(tr("Server einrichten …")).clicked() {
             app.settings.open = true;
-            app.settings.tab = super::settings::STREAMING_TAB;
+            app.settings.page = super::settings::Page::Streaming;
             app.settings.focus = Some("broadcast");
             ui.close_menu();
         }

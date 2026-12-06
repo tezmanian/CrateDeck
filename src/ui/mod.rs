@@ -94,11 +94,11 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             let area = ui.available_rect_before_wrap();
             let total_w = ui.available_width();
-            let mixer_w = 330.0f32.min(total_w * 0.3);
+            let four = app.cfg.decks() == 4;
+            let mixer_w = mixer::mixer_width(total_w, four);
             let deck_w = ((total_w - mixer_w - 16.0) / 2.0).max(200.0);
             let fx_h = 66.0;
             let h = (ui.available_height() - fx_h - 6.0).max(200.0);
-            let four = app.cfg.decks() == 4;
             ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(vec2(deck_w, h), Layout::top_down(Align::Min), |ui| {
                     if four {

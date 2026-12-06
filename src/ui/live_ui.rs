@@ -29,7 +29,7 @@ pub fn toggle_live(app: &mut CrateDeckApp, d: usize) {
     }
     if !input_available(app) {
         app.settings.open = true;
-        app.settings.tab = 1;
+        app.settings.page = super::settings::Page::Inputs;
         app.set_status(
             tr("Live-Eingang: zuerst unter Einstellungen → Timecode einen Eingang aktivieren"),
             true,
@@ -233,66 +233,109 @@ pub fn controls(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize) {
     );
 }
 
-/// Small MIC controls for the mixer bar: on, talkover, level.
-pub fn mic_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+/// The microphone area of the mixer: MIC (on the master), TALK (talkover) and
+/// the level. Without a microphone input assigned only a small hint is shown.
+pub fn mic_area(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     let sh = app.engine.shared.clone();
     let m = &sh.mic;
-    let ok = input_available(app) && app.cfg.timecode.mic_channel.is_some();
-    ui.add_enabled_ui(ok, |ui| {
-        let on = m.on.get();
-        if widgets::dj_button(
-            ui,
-            "MIC",
-            vec2(34.0, 20.0),
-            ButtonStyle {
-                color: theme::PLAY,
-                active: on,
-                text_size: 9.5,
-            },
-        )
-        .on_hover_text(if ok {
-            tr("Mikrofon auf den Master (Einstellungen → Timecode für Pegel, EQ, Talkover)")
-        } else {
-            tr("Kein Mikrofon: Eingang und Mikrofonkanal unter Einstellungen → Timecode wählen")
-        })
-        .clicked()
-        {
-            m.on.set(!on);
-            if !on {
-                m.clip.set(false);
-            }
-        }
-        let talk = m.talk_on.get();
-        if widgets::dj_button(
-            ui,
-            "TALK",
-            vec2(34.0, 20.0),
-            ButtonStyle {
-                color: theme::CUE,
-                active: talk,
-                text_size: 9.5,
-            },
-        )
-        .on_hover_text(tr(
-            "Talkover: die Musik wird leiser, solange gesprochen wird",
-        ))
-        .clicked()
-        {
-            m.talk_on.set(!talk);
-        }
-        let (r, _) = ui.allocate_exact_size(vec2(24.0, 10.0), Sense::hover());
-        ui.painter().rect_filled(r, 2.0, theme::METER_BG);
-        let lvl = m.level.get().clamp(0.0, 1.0);
-        ui.painter().rect_filled(
-            egui::Rect::from_min_size(r.min, vec2(r.width() * lvl, r.height())),
-            2.0,
-            if m.clip.get() {
-                theme::RED
-            } else {
-                theme::PLAY
-            },
-        );
-    });
+    let configured = app.cfg.timecode.mic_channel.is_some();
+    egui::Frame::new()
+        .fill(theme::PANEL)
+        .stroke(Stroke::new(1.0_f32, theme::BORDER))
+        .corner_radius(4)
+        .inner_margin(egui::Margin::symmetric(5, 2))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if !configured {
+                    ui.label(
+                        RichText::new(tr("Mikrofon"))
+                            .size(12.0)
+                            .strong()
+                            .color(theme::LABEL),
+                    );
+                    if ui
+                        .small_button(tr("Mikrofon einrichten …"))
+                        .on_hover_text(tr(
+                            "Einstellungen → Eingänge: einen Eingangskanal als Mikrofon zuordnen",
+                        ))
+                        .clicked()
+                    {
+                        app.open_settings(crate::ui::settings::Page::Inputs, Some("mic"));
+                    }
+                    return;
+                }
+                let ok = input_available(app);
+                ui.add_enabled_ui(ok, |ui| {
+                    ui.label(
+                        RichText::new(tr("Mikrofon"))
+                            .size(12.0)
+                            .strong()
+                            .color(theme::LABEL),
+                    );
+                    let on = m.on.get();
+                    if widgets::dj_button(
+                        ui,
+                        "MIC",
+                        vec2(46.0, 24.0),
+                        ButtonStyle {
+                            color: theme::PLAY,
+                            active: on,
+                            text_size: 12.0,
+                        },
+                    )
+                    .on_hover_text(if ok {
+                        tr("Mikrofon auf den Master (Pegel, EQ und Talkover: Einstellungen → Mixer)")
+                    } else {
+                        tr("Kein Eingang aktiv – Einstellungen → Eingänge")
+                    })
+                    .clicked()
+                    {
+                        m.on.set(!on);
+                        if !on {
+                            m.clip.set(false);
+                        }
+                    }
+                    let talk = m.talk_on.get();
+                    if widgets::dj_button(
+                        ui,
+                        "TALK",
+                        vec2(52.0, 24.0),
+                        ButtonStyle {
+                            color: theme::CUE,
+                            active: talk,
+                            text_size: 12.0,
+                        },
+                    )
+                    .on_hover_text(tr("Talkover: die Musik wird leiser, solange gesprochen wird"))
+                    .clicked()
+                    {
+                        m.talk_on.set(!talk);
+                    }
+                    // Level (red when it clips).
+                    let w = ui.available_width().clamp(30.0, 120.0);
+                    let (r, _) = ui.allocate_exact_size(vec2(w, 12.0), Sense::hover());
+                    ui.painter().rect_filled(r, 2.0, theme::METER_BG);
+                    ui.painter().rect_stroke(
+                        r,
+                        2.0,
+                        Stroke::new(1.0_f32, theme::BORDER),
+                        egui::StrokeKind::Inside,
+                    );
+                    let lvl = widgets::meter_fraction(m.level.get());
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(r.min, vec2(r.width() * lvl, r.height())),
+                        2.0,
+                        if m.clip.get() {
+                            theme::METER_RED
+                        } else {
+                            theme::METER_GREEN
+                        },
+                    );
+                });
+            });
+        });
 }
 
 /// Settings block: input channels for live decks, microphone, latency.
@@ -496,7 +539,7 @@ pub fn inputs_section(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             .strong(),
         );
         if ui.button(tr("Gerät wählen …")).clicked() {
-            app.settings.tab = 1;
+            app.settings.page = super::settings::Page::Inputs;
         }
     });
     let max_ch = app

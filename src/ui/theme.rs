@@ -58,13 +58,13 @@ pub const KNOB_BG: Color32 = Color32::from_rgb(14, 15, 19);
 /// Knob cap.
 pub const KNOB_CAP: Color32 = Color32::from_rgb(44, 48, 58);
 /// Fader/knob track.
-pub const TRACK: Color32 = Color32::from_rgb(38, 42, 52);
+pub const TRACK: Color32 = Color32::from_rgb(60, 66, 82);
 /// Fader cap.
 pub const FADER_CAP: Color32 = Color32::from_rgb(70, 76, 90);
 /// Scale ticks.
 pub const TICK: Color32 = Color32::from_rgb(70, 76, 90);
 /// Meter background.
-pub const METER_BG: Color32 = Color32::from_rgb(6, 7, 9);
+pub const METER_BG: Color32 = Color32::from_rgb(3, 4, 5);
 /// Meter green.
 pub const METER_GREEN: Color32 = Color32::from_rgb(60, 220, 100);
 /// Meter yellow.
@@ -154,7 +154,8 @@ pub fn apply(ctx: &egui::Context) {
     ctx.set_style(style);
 }
 
-/// Relative luminance of a colour (WCAG).
+/// Relative luminance of a colour (WCAG; used by the contrast tests).
+#[cfg(test)]
 pub fn luminance(c: Color32) -> f32 {
     let lin = |v: u8| {
         let s = f32::from(v) / 255.0;
@@ -168,12 +169,14 @@ pub fn luminance(c: Color32) -> f32 {
 }
 
 /// Contrast ratio of two colours (1 = none, 21 = black on white).
+#[cfg(test)]
 pub fn contrast(a: Color32, b: Color32) -> f32 {
     let (la, lb) = (luminance(a), luminance(b));
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
 

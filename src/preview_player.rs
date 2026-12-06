@@ -197,7 +197,7 @@ pub fn strip(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 .clicked()
         {
             app.settings.open = true;
-            app.settings.tab = 0;
+            app.settings.page = crate::ui::settings::Page::AudioOut;
         }
         // Small overview: peaks if the analysis has them, phrases, vocals.
         let (rect, resp) = ui.allocate_exact_size(vec2(260.0, 18.0), Sense::click());

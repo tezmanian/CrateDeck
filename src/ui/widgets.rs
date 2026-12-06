@@ -19,8 +19,19 @@ pub fn knob(
     color: Color32,
     diameter: f32,
 ) -> Response {
-    let label_h = if label.is_empty() { 0.0 } else { 13.0 };
-    let size = vec2(diameter + 6.0, diameter + label_h + 2.0);
+    let label_h = if label.is_empty() { 0.0 } else { 14.0 };
+    let label_font = FontId::proportional(11.5);
+    // The label may be wider than the knob: the cell grows with the text, so
+    // nothing is cut off.
+    let text_w = if label.is_empty() {
+        0.0
+    } else {
+        ui.painter()
+            .layout_no_wrap(label.to_string(), label_font.clone(), theme::LABEL)
+            .size()
+            .x
+    };
+    let size = vec2((diameter + 6.0).max(text_w + 4.0), diameter + label_h + 2.0);
     let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
     if resp.dragged() {
         let d = resp.drag_delta();
@@ -40,7 +51,7 @@ pub fn knob(
             resp.mark_changed();
         }
     }
-    let p = ui.painter_at(rect.expand(2.0));
+    let p = ui.painter_at(rect.expand(3.0));
     let c = pos2(rect.center().x, rect.top() + diameter / 2.0 + 1.0);
     let r = diameter / 2.0;
     let start = std::f32::consts::PI * 0.75;
@@ -57,8 +68,17 @@ pub fn knob(
     p.circle_filled(c, r, theme::KNOB_BG);
     p.add(Shape::line(
         arc(start, start + sweep, r - 2.0),
-        Stroke::new(3.0_f32, theme::TRACK),
+        Stroke::new(3.5_f32, theme::TRACK),
     ));
+    // The centre position (EQ 0 dB, filter off) as a small tick.
+    if bipolar {
+        let a = start + sweep * 0.5;
+        let d = vec2(a.cos(), a.sin());
+        p.line_segment(
+            [c + d * (r + 0.5), c + d * (r + 4.0)],
+            Stroke::new(1.5_f32, theme::LABEL),
+        );
+    }
     let a_val = start + sweep * *value;
     let a_from = if bipolar { start + sweep * 0.5 } else { start };
     if (a_val - a_from).abs() > 0.01 {
@@ -67,7 +87,7 @@ pub fn knob(
         } else {
             (a_val, a_from)
         };
-        p.add(Shape::line(arc(a, b, r - 2.0), Stroke::new(3.0_f32, color)));
+        p.add(Shape::line(arc(a, b, r - 2.0), Stroke::new(4.0_f32, color)));
     }
     p.circle_filled(c, r - 6.0, theme::KNOB_CAP);
     let tip = c + vec2(a_val.cos(), a_val.sin()) * (r - 6.0);
@@ -78,8 +98,8 @@ pub fn knob(
             pos2(rect.center().x, rect.bottom() - 1.0),
             Align2::CENTER_BOTTOM,
             label,
-            FontId::proportional(10.5),
-            theme::TEXT_DIM,
+            label_font,
+            theme::LABEL,
         );
     }
     resp
@@ -95,7 +115,7 @@ pub fn vfader(
     center_mark: bool,
 ) -> Response {
     let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    let cap_h = 22.0f32.min(size.y * 0.2);
+    let cap_h = 28.0f32.min(size.y * 0.22);
     let travel = rect.height() - cap_h;
     if resp.dragged() {
         let fine = ui.input(|i| i.modifiers.shift);
@@ -114,8 +134,14 @@ pub fn vfader(
         resp.mark_changed();
     }
     let p = ui.painter_at(rect.expand(1.0));
-    let track = Rect::from_center_size(rect.center(), vec2(6.0, rect.height() - cap_h * 0.5));
-    p.rect_filled(track, 3.0, theme::TRACK);
+    let track = Rect::from_center_size(rect.center(), vec2(8.0, rect.height() - cap_h * 0.5));
+    p.rect_filled(track, 4.0, theme::TRACK);
+    p.rect_stroke(
+        track,
+        4.0,
+        Stroke::new(1.0_f32, theme::BORDER_HI),
+        StrokeKind::Inside,
+    );
     // Scale ticks.
     for i in 0..=10 {
         let y = rect.top() + cap_h / 2.0 + travel * i as f32 / 10.0;
@@ -137,7 +163,7 @@ pub fn vfader(
         );
     }
     let cy = rect.top() + cap_h / 2.0 + travel * (1.0 - *value);
-    let cap = Rect::from_center_size(pos2(rect.center().x, cy), vec2(size.x - 6.0, cap_h));
+    let cap = Rect::from_center_size(pos2(rect.center().x, cy), vec2(size.x - 4.0, cap_h));
     p.rect_filled(cap, 3.0, theme::FADER_CAP);
     p.rect_stroke(
         cap,
@@ -155,7 +181,7 @@ pub fn vfader(
 /// Horizontal fader (crossfader), `value` −1 … 1.
 pub fn hfader(ui: &mut Ui, value: &mut f32, size: Vec2, color: Color32) -> Response {
     let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    let cap_w = 26.0;
+    let cap_w = 34.0;
     let travel = rect.width() - cap_w;
     if resp.dragged() {
         let d = resp.drag_delta().x / travel * 2.0;
@@ -167,8 +193,14 @@ pub fn hfader(ui: &mut Ui, value: &mut f32, size: Vec2, color: Color32) -> Respo
         resp.mark_changed();
     }
     let p = ui.painter_at(rect.expand(1.0));
-    let track = Rect::from_center_size(rect.center(), vec2(rect.width() - cap_w * 0.5, 6.0));
-    p.rect_filled(track, 3.0, theme::TRACK);
+    let track = Rect::from_center_size(rect.center(), vec2(rect.width() - cap_w * 0.5, 8.0));
+    p.rect_filled(track, 4.0, theme::TRACK);
+    p.rect_stroke(
+        track,
+        4.0,
+        Stroke::new(1.0_f32, theme::BORDER_HI),
+        StrokeKind::Inside,
+    );
     for i in 0..=8 {
         let x = rect.left() + cap_w / 2.0 + travel * i as f32 / 8.0;
         let h = if i % 4 == 0 { 7.0 } else { 4.0 };
@@ -210,6 +242,12 @@ pub fn meter_fraction(level: f32) -> f32 {
 pub fn meter(ui: &Ui, rect: Rect, levels: &[f32]) {
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 2.0, theme::METER_BG);
+    p.rect_stroke(
+        rect,
+        2.0,
+        Stroke::new(1.0_f32, theme::BORDER),
+        StrokeKind::Inside,
+    );
     let n = levels.len().max(1);
     let gap = 2.0;
     let w = (rect.width() - gap * (n as f32 + 1.0)) / n as f32;
@@ -231,7 +269,15 @@ pub fn meter(ui: &Ui, rect: Rect, levels: &[f32]) {
             } else {
                 theme::METER_GREEN
             };
-            p.rect_filled(r, 0.0, if on { col } else { col.gamma_multiply(0.12) });
+            // Unlit segments are visible; the tip of the bar is brighter.
+            let fill = if on && s + 1 == lit {
+                col.lerp_to_gamma(Color32::WHITE, 0.35)
+            } else if on {
+                col
+            } else {
+                col.gamma_multiply(0.22)
+            };
+            p.rect_filled(r, 0.0, fill);
         }
     }
 }

@@ -13,23 +13,221 @@ use crate::config;
 use crate::control::continuous_targets;
 use crate::shortcuts::{default_shortcuts, Action};
 
-const TABS: [&str; 11] = [
-    "Audio",
-    "Timecode",
-    "MIDI",
-    "Tastatur",
-    "Bibliothek",
-    "Aufnahme",
-    "Sampler",
-    "MCP",
-    "Komponenten",
-    "Streaming",
-    "Sync",
+/// Settings pages, shown in the sidebar (grouped).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Page {
+    #[default]
+    General,
+    AudioOut,
+    Inputs,
+    Mixer,
+    Decks,
+    Timecode,
+    Library,
+    Stems,
+    Controller,
+    Keyboard,
+    Sampler,
+    Record,
+    Streaming,
+    Sync,
+    System,
+}
+
+impl Page {
+    pub const ALL: [Page; 15] = [
+        Page::General,
+        Page::AudioOut,
+        Page::Inputs,
+        Page::Mixer,
+        Page::Decks,
+        Page::Timecode,
+        Page::Sampler,
+        Page::Library,
+        Page::Stems,
+        Page::Controller,
+        Page::Keyboard,
+        Page::Record,
+        Page::Streaming,
+        Page::Sync,
+        Page::System,
+    ];
+    pub fn title(self) -> &'static str {
+        match self {
+            Page::General => "Allgemein",
+            Page::AudioOut => "Audio-Ausgang",
+            Page::Inputs => "Eingänge",
+            Page::Mixer => "Mixer",
+            Page::Decks => "Decks",
+            Page::Timecode => "Timecode",
+            Page::Library => "Bibliothek",
+            Page::Stems => "Stems & KI",
+            Page::Controller => "Controller",
+            Page::Keyboard => "Tastatur",
+            Page::Sampler => "Sampler",
+            Page::Record => "Aufnahme",
+            Page::Streaming => "Streaming",
+            Page::Sync => "Sync",
+            Page::System => "System",
+        }
+    }
+    pub fn group(self) -> &'static str {
+        match self {
+            Page::General | Page::System => "Programm",
+            Page::AudioOut | Page::Inputs | Page::Mixer => "Audio",
+            Page::Decks | Page::Timecode | Page::Sampler => "Auflegen",
+            Page::Library | Page::Stems => "Musik",
+            Page::Controller | Page::Keyboard => "Steuerung",
+            Page::Record | Page::Streaming | Page::Sync => "Senden & Sync",
+        }
+    }
+}
+
+/// One searchable settings section: page, section key and search words
+/// (lower case, German and English). Every section lives on exactly one page.
+pub struct Entry {
+    pub page: Page,
+    pub section: &'static str,
+    pub title: &'static str,
+    pub keywords: &'static str,
+}
+
+const fn e(
+    page: Page,
+    section: &'static str,
+    title: &'static str,
+    keywords: &'static str,
+) -> Entry {
+    Entry {
+        page,
+        section,
+        title,
+        keywords,
+    }
+}
+
+pub const INDEX: &[Entry] = &[
+    e(Page::General, "language", "Sprache", "sprache language deutsch english"),
+    e(Page::General, "zoom", "Bedienoberfläche", "zoom skalierung größe ui"),
+    e(Page::General, "wave", "Wellenform", "wellenform waveform farbe style"),
+    e(Page::AudioOut, "audio", "Audio-Ausgang", "audio treiber driver gerät device samplerate puffer buffer latenz asio wasapi kopfhörer phones master split kein audiogerät"),
+    e(Page::Inputs, "inputs", "Eingänge", "eingang input kanal mikrofon mic live zuordnung"),
+    e(Page::Mixer, "eq", "EQ-Modell", "eq kill isolator equalizer"),
+    e(Page::Mixer, "mic", "Mikrofon & Talkover", "mikrofon mic talkover schwelle absenkung pegel"),
+    e(Page::Decks, "decks", "Deck-Verhalten", "decks anzahl pitch bereich keylock key sync auto-gain lufs quantize quantisierung"),
+    e(Page::Decks, "sandbox", "Sandbox", "sandbox cue wechsel"),
+    e(Page::Timecode, "timecode", "Timecode-Vinyl", "timecode vinyl dvs 45 rpm richtung modus signal"),
+    e(Page::Library, "folders", "Ordner & Import", "ordner import rekordbox traktor überwachen"),
+    e(Page::Library, "analysis", "Analyse", "analyse bpm phrasen hot cues"),
+    e(Page::Library, "storage", "Datenbank & Sicherungen", "datenbank sqlite sicherung backup"),
+    e(Page::Stems, "stems", "Stems & KI", "stems ki modelle demucs trennen vorberechnen"),
+    e(Page::Controller, "midi", "MIDI / HID", "midi hid controller mapping mixxx jog scratch monitor"),
+    e(Page::Keyboard, "keys", "Tastaturkürzel", "tastatur shortcut kürzel taste"),
+    e(Page::Sampler, "sampler", "Sampler", "sampler slots pads"),
+    e(Page::Record, "record", "Aufnahme", "aufnahme record wav flac"),
+    e(Page::Streaming, "speakers", "Netzwerk-Lautsprecher", "sonos upnp dlna lautsprecher speakers netzwerk"),
+    e(Page::Streaming, "broadcast", "Live senden", "go live on air stream server broadcast icecast"),
+    e(Page::Sync, "sync", "Link & MIDI-Clock", "link ableton midi clock sync tempo"),
+    e(Page::System, "mcp", "MCP-Server", "mcp ki assistent claude server port"),
+    e(Page::System, "components", "Komponenten", "komponenten modelle download status"),
 ];
-/// Index of the streaming tab (speakers, live broadcast, stream server).
-pub const STREAMING_TAB: usize = 9;
-/// Index of the sampler tab.
-pub const SAMPLER_TAB: usize = 6;
+
+/// Entries matching a search text (every word must occur).
+pub fn search(query: &str) -> Vec<&'static Entry> {
+    let words: Vec<String> = query
+        .to_lowercase()
+        .split_whitespace()
+        .map(String::from)
+        .collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    INDEX
+        .iter()
+        .filter(|e| {
+            let hay = format!("{} {} {}", e.title, e.keywords, e.page.title()).to_lowercase();
+            words.iter().all(|w| hay.contains(w))
+        })
+        .collect()
+}
+
+impl CrateDeckApp {
+    /// Open the settings on a page and scroll to a section.
+    pub fn open_settings(&mut self, page: Page, focus: Option<&'static str>) {
+        self.settings.open = true;
+        self.settings.page = page;
+        self.settings.focus = focus;
+    }
+}
+
+/// A titled card around one settings section.
+fn card(ui: &mut egui::Ui, title: &'static str, body: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(theme::PANEL)
+        .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+        .corner_radius(6)
+        .inner_margin(egui::Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(tr(title)).strong().size(14.0));
+            ui.add_space(4.0);
+            body(ui);
+        });
+    ui.add_space(8.0);
+}
+
+/// Content of the selected page. Existing sections are reused unchanged.
+fn page_content(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
+    match app.settings.page {
+        Page::General => {
+            card(ui, "Sprache", |ui| {
+                super::language_picker(app, ui, true);
+            });
+            card(ui, "Decks", |ui| {
+                super::deck_count_picker(app, ui);
+            });
+            card(ui, "Wellenform", |ui| {
+                super::wave_style::style_picker(ui, &mut app.cfg.waveform_style);
+            });
+        }
+        Page::AudioOut => card(ui, "Audio-Ausgang", |ui| audio_tab(app, ui, ctx)),
+        Page::Inputs => card(ui, "Eingänge", |ui| {
+            super::live_ui::inputs_section(app, ui)
+        }),
+        Page::Mixer => {
+            card(ui, "EQ-Modell", |ui| eq_model_settings(app, ui));
+            card(ui, "Mikrofon & Talkover", |ui| {
+                super::live_ui::settings_block(app, ui)
+            });
+        }
+        Page::Decks => card(ui, "Deck-Verhalten", |ui| decks_settings(app, ui)),
+        Page::Timecode => card(ui, "Timecode-Vinyl", |ui| timecode_tab(app, ui)),
+        Page::Library => card(ui, "Bibliothek", |ui| library_tab(app, ui, ctx)),
+        Page::Stems => card(ui, "Stems & KI", |ui| {
+            stems_page(app, ui);
+        }),
+        Page::Controller => card(ui, "MIDI / HID", |ui| midi_tab(app, ui, ctx)),
+        Page::Keyboard => card(ui, "Tastaturkürzel", |ui| keys_tab(app, ui)),
+        Page::Sampler => card(ui, "Sampler", |ui| {
+            super::sampler_extra::sampler_settings(app, ui)
+        }),
+        Page::Record => card(ui, "Aufnahme", |ui| record_tab(app, ui)),
+        Page::Streaming => card(ui, "Streaming", |ui| {
+            super::broadcast_ui::streaming_tab(app, ui)
+        }),
+        Page::Sync => card(ui, "Link & MIDI-Clock", |ui| {
+            super::sync_ui::sync_tab(app, ui)
+        }),
+        Page::System => {
+            card(ui, "MCP-Server", |ui| mcp_tab(app, ui, ctx));
+            card(ui, "Komponenten", |ui| {
+                super::components_tab::components_tab(app, ui)
+            });
+        }
+    }
+    app.settings.focus = None;
+}
+
 const BUFFER_SIZES: [u32; 7] = [64, 128, 256, 512, 1024, 2048, 4096];
 
 /// Show the settings window if open.
@@ -41,32 +239,69 @@ pub fn settings_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
     egui::Window::new(tr("Einstellungen"))
         .id(egui::Id::new("settings_window"))
         .open(&mut open)
-        .default_size([640.0, 520.0])
+        .default_size([980.0, 700.0])
+        .min_size([640.0, 420.0])
         .resizable(true)
         .collapsible(false)
         .show(ctx, |ui| {
-            super::language_picker(app, ui, true);
-            ui.separator();
-            ui.horizontal(|ui| {
-                for (i, t) in TABS.iter().enumerate() {
-                    if ui.selectable_label(app.settings.tab == i, tr(t)).clicked() {
-                        app.settings.tab = i;
-                    }
-                }
-            });
-            ui.separator();
-            egui::ScrollArea::vertical().show(ui, |ui| match app.settings.tab {
-                0 => audio_tab(app, ui, ctx),
-                1 => timecode_tab(app, ui),
-                2 => midi_tab(app, ui, ctx),
-                3 => keys_tab(app, ui),
-                4 => library_tab(app, ui, ctx),
-                5 => record_tab(app, ui),
-                6 => super::sampler_extra::sampler_settings(app, ui),
-                7 => mcp_tab(app, ui, ctx),
-                STREAMING_TAB => super::broadcast_ui::streaming_tab(app, ui),
-                10 => super::sync_ui::sync_tab(app, ui),
-                _ => super::components_tab::components_tab(app, ui),
+            let screen = ctx.screen_rect().size();
+            ui.set_min_size(egui::vec2(
+                (screen.x - 80.0).clamp(500.0, 940.0),
+                (screen.y - 120.0).clamp(360.0, 620.0),
+            ));
+            egui::SidePanel::left("settings_side")
+                .resizable(false)
+                .exact_width(180.0)
+                .show_inside(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.settings.search)
+                            .hint_text(tr("Einstellung suchen …"))
+                            .desired_width(f32::INFINITY),
+                    );
+                    ui.add_space(4.0);
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        if !app.settings.search.trim().is_empty() {
+                            let hits = search(&app.settings.search);
+                            if hits.is_empty() {
+                                ui.label(
+                                    RichText::new(tr("Nichts gefunden")).color(theme::TEXT_DIM),
+                                );
+                            }
+                            for h in hits {
+                                let t = format!("{} › {}", tr(h.page.title()), tr(h.title));
+                                if ui.selectable_label(false, t).clicked() {
+                                    app.settings.page = h.page;
+                                    app.settings.focus = Some(h.section);
+                                    app.settings.search.clear();
+                                }
+                            }
+                            return;
+                        }
+                        let mut last = "";
+                        for p in Page::ALL {
+                            if p.group() != last {
+                                last = p.group();
+                                ui.add_space(6.0);
+                                ui.label(
+                                    RichText::new(tr(last))
+                                        .strong()
+                                        .size(12.0)
+                                        .color(theme::LABEL),
+                                );
+                            }
+                            if ui
+                                .selectable_label(app.settings.page == p, tr(p.title()))
+                                .clicked()
+                            {
+                                app.settings.page = p;
+                            }
+                        }
+                    });
+                });
+            egui::CentralPanel::default().show_inside(ui, |ui| {
+                ui.heading(tr(app.settings.page.title()));
+                ui.separator();
+                egui::ScrollArea::vertical().show(ui, |ui| page_content(app, ui, ctx));
             });
         });
     if !open {
@@ -359,8 +594,6 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         );
     }
     ui.add_space(6.0);
-    eq_model_settings(app, ui);
-    ui.add_space(6.0);
     ui.checkbox(
         &mut pending.no_device,
         tr("Kein Audiogerät verwenden (z. B. nur Netzwerk)"),
@@ -373,11 +606,10 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
                 .color(super::theme::TEXT_DIM),
         );
         if ui.button(tr("Zu Streaming")).clicked() {
-            app.settings.tab = STREAMING_TAB;
+            app.settings.page = Page::Streaming;
             app.settings.focus = Some("speakers");
         }
     });
-    super::live_ui::inputs_section(app, ui);
     app.settings.audio = Some(pending);
 }
 
@@ -794,8 +1026,10 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         RichText::new(tf!("Ausstehend: {}", "Pending: {}", app.analyzer.pending))
             .color(theme::TEXT_DIM),
     );
-    ui.separator();
-    ui.label(RichText::new(tr("Decks")).strong());
+    library_storage(app, ui);
+}
+
+fn decks_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.label(tr("Standard-Pitchbereich:"));
         for (r, l) in [(0.08f32, "±8 %"), (0.16, "±16 %"), (0.5, "±50 %")] {
@@ -810,7 +1044,6 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             }
         }
     });
-    super::deck_count_picker(app, ui);
     ui.checkbox(&mut app.cfg.keylock_default, tr("Keylock standardmäßig an"));
     ui.checkbox(
         &mut app.cfg.reset_key_on_load,
@@ -854,6 +1087,9 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
             egui::Slider::new(&mut app.cfg.auto_gain_target, -18.0..=-6.0).suffix(" LUFS"),
         );
     });
+}
+
+fn stems_page(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.checkbox(
         &mut app.cfg.auto_stems,
         tr("Stems (Vocals, Drums, Bass, Melodie) nach dem Laden automatisch trennen"),
@@ -862,10 +1098,6 @@ fn library_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
         "Läuft im Hintergrund, benötigt etwa das 1,5-Fache des Track-Speichers zusätzlich",
     ));
     stems_settings(app, ui);
-    ui.separator();
-    ui.label(RichText::new(tr("Ansicht")).strong());
-    super::wave_style::style_picker(ui, &mut app.cfg.waveform_style);
-    library_storage(app, ui);
 }
 
 /// Where the library is, its backups and "restore a backup".
@@ -1142,4 +1374,41 @@ fn stems_settings(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         ))
         .color(theme::TEXT_DIM),
     );
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+
+    #[test]
+    fn sections_are_unique_per_page() {
+        for (i, a) in INDEX.iter().enumerate() {
+            for b in &INDEX[i + 1..] {
+                assert!(
+                    !(a.page == b.page && a.section == b.section),
+                    "duplicate section {}",
+                    a.section
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_page_has_a_section() {
+        for p in Page::ALL {
+            assert!(INDEX.iter().any(|e| e.page == p), "{p:?} has no entry");
+        }
+    }
+
+    #[test]
+    fn search_finds_the_right_page() {
+        let page = |q: &str| search(q).first().map(|e| e.page);
+        assert_eq!(page("Puffer"), Some(Page::AudioOut));
+        assert_eq!(page("Mikrofon").map(|_| ()), Some(()));
+        assert!(search("Mikrofon").iter().any(|e| e.page == Page::Mixer));
+        assert!(search("Mikrofon").iter().any(|e| e.page == Page::Inputs));
+        assert_eq!(page("Sandbox"), Some(Page::Decks));
+        assert_eq!(page("Link"), Some(Page::Sync));
+        assert_eq!(page("Sonos"), Some(Page::Streaming));
+    }
 }

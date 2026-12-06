@@ -450,7 +450,7 @@ pub fn samples_view(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Conte
             .clicked()
         {
             app.settings.open = true;
-            app.settings.tab = crate::ui::settings::SAMPLER_TAB;
+            app.settings.page = crate::ui::settings::Page::Sampler;
         }
     });
     ui.add_space(2.0);

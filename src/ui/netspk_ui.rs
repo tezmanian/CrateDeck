@@ -386,7 +386,7 @@ pub fn top_bar_label(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             ));
         if r.clicked() {
             app.settings.open = true;
-            app.settings.tab = super::settings::STREAMING_TAB;
+            app.settings.page = super::settings::Page::Streaming;
             app.settings.focus = Some("speakers");
         }
     }

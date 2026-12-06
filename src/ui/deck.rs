@@ -1819,7 +1819,7 @@ fn pitch_column(app: &mut CrateDeckApp, ui: &mut egui::Ui, d: usize, w: f32, h: 
         if vinyl_btn.clicked() {
             if !vinyl && !tc_on {
                 app.settings.open = true;
-                app.settings.tab = 1;
+                app.settings.page = super::settings::Page::Timecode;
             } else {
                 p.vinyl.set(!vinyl);
                 if vinyl {

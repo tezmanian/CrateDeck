@@ -99,7 +99,7 @@ impl CrateDeckApp {
                 true,
             );
             self.settings.open = true;
-            self.settings.tab = crate::ui::settings::STREAMING_TAB;
+            self.settings.page = crate::ui::settings::Page::Streaming;
             self.settings.focus = Some("broadcast");
             return false;
         };

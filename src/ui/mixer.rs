@@ -15,7 +15,48 @@ use super::widgets::{self, ButtonStyle};
 use crate::app::CrateDeckApp;
 use crate::shortcuts::deck_letter;
 
-const KNOB: f32 = 30.0;
+const KNOB: f32 = 34.0;
+
+/// Width of the mixer in the middle: at least 320 px and 24 % of the window
+/// (with four decks more: four strips need room), never more than 40 %.
+pub fn mixer_width(total_w: f32, four: bool) -> f32 {
+    let (share, min) = if four { (0.32, 440.0) } else { (0.24, 320.0) };
+    (total_w * share).max(min).min(total_w * 0.4)
+}
+
+/// Estimated width of a text in the UI font (Inter averages about 0.58 em per
+/// character, capitals a bit more), plus the padding of a button.
+pub fn text_width(text: &str, font_px: f32) -> f32 {
+    text.chars().count() as f32 * font_px * 0.62 + 16.0
+}
+
+/// How the channel effects are offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FxLayout {
+    /// Buttons with the full name, `cols` per row.
+    Buttons {
+        /// Buttons per row.
+        cols: usize,
+    },
+    /// One selector ("FX: Dub Echo ▾").
+    Selector,
+}
+
+/// Buttons in 3 columns if every full name fits, else 2, else a selector –
+/// never a button narrower than its text.
+pub fn fx_layout(avail_w: f32, labels: &[&str], font_px: f32, gap: f32) -> FxLayout {
+    let need = labels
+        .iter()
+        .map(|l| text_width(l, font_px))
+        .fold(0.0f32, f32::max);
+    for cols in [3usize, 2] {
+        let w = (avail_w - gap * (cols as f32 - 1.0)) / cols as f32;
+        if w >= need {
+            return FxLayout::Buttons { cols };
+        }
+    }
+    FxLayout::Selector
+}
 
 /// Beat divisions offered for time based effects.
 const FX_BEATS: [f32; 9] = [1.0 / 16.0, 0.125, 0.25, 0.5, 0.75, 1.0, 2.0, 4.0, 8.0];
@@ -32,7 +73,7 @@ pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             ui.set_min_size(ui.available_size());
             let full_h = ui.available_height();
             let w = ui.available_width();
-            let xfader_h = 38.0;
+            let xfader_h = 36.0;
             // Two decks: A | master | B. Four decks: C A | master | B D
             // (the usual order on four-channel DJ mixers).
             let four = app.cfg.decks() == 4;
@@ -42,16 +83,25 @@ pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 (&[0], &[1])
             };
             let n = (left.len() + right.len()) as f32;
-            let strip_w = (w - 96.0 - (n - 2.0) * 4.0) / n;
-            let fx_bar_h = 24.0;
-            let body_h = full_h - xfader_h - fx_bar_h;
+            let master_w = 100.0;
+            let strip_w = (w - master_w - 12.0 - (n - 2.0) * 4.0) / n;
+            // Effect buttons (one or two rows of three, or a selector) and
+            // the microphone area get their own rows.
+            let labels: Vec<&str> = ChannelFx::ALL.iter().map(|k| k.name()).collect();
+            let fx_rows = match fx_layout(w - 12.0, &labels, 12.0, 4.0) {
+                FxLayout::Buttons { cols } => labels.len().div_ceil(cols),
+                FxLayout::Selector => 1,
+            };
+            let fx_bar_h = fx_rows as f32 * 22.0 + 2.0;
+            let mic_h = 26.0;
+            let body_h = (full_h - xfader_h - fx_bar_h - mic_h - 12.0).max(180.0);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 for &d in left {
                     channel_strip(app, ui, d, strip_w, body_h, four);
                 }
                 ui.allocate_ui_with_layout(
-                    vec2(84.0, body_h),
+                    vec2(master_w, body_h),
                     Layout::top_down(Align::Center),
                     |ui| {
                         master_section(app, ui, body_h);
@@ -61,18 +111,20 @@ pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                     channel_strip(app, ui, d, strip_w, body_h, four);
                 }
             });
-            channel_fx_bar(app, ui);
+            channel_fx_bar(app, ui, &labels);
+            super::live_ui::mic_area(app, ui);
             // Crossfader.
             ui.vertical_centered(|ui| {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(if four { "A C" } else { "A" })
+                            .size(15.0)
                             .strong()
                             .color(theme::DECK_A),
                     );
                     let mut x = sh.mixer.crossfader.get();
-                    let fw = ui.available_width() - 24.0;
-                    if widgets::hfader(ui, &mut x, vec2(fw, 30.0), theme::TEXT)
+                    let fw = ui.available_width() - 40.0;
+                    if widgets::hfader(ui, &mut x, vec2(fw, 34.0), theme::TEXT)
                         .on_hover_text(tr("Crossfader (Doppelklick = Mitte)"))
                         .changed()
                     {
@@ -80,6 +132,7 @@ pub fn mixer_panel(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                     }
                     ui.label(
                         RichText::new(if four { "B D" } else { "B" })
+                            .size(15.0)
                             .strong()
                             .color(theme::DECK_B),
                     );
@@ -105,7 +158,7 @@ fn channel_strip(
         ui.spacing_mut().item_spacing.y = 1.0;
         ui.label(
             RichText::new(format!("CH {}", deck_letter(d)))
-                .size(11.0)
+                .size(12.0)
                 .strong()
                 .color(color),
         );
@@ -131,12 +184,12 @@ fn channel_strip(
                 let kill = p.kill[band].get();
                 let kr = widgets::dj_button(
                     ui,
-                    "K",
-                    vec2(16.0, 16.0),
+                    "KILL",
+                    vec2(34.0, 20.0),
                     ButtonStyle {
                         color: theme::RED,
                         active: kill,
-                        text_size: 9.5,
+                        text_size: 10.0,
                     },
                 )
                 .on_hover_text(format!("{label} kill"));
@@ -191,12 +244,12 @@ fn channel_strip(
             let pfl = p.pfl.get();
             if widgets::dj_button(
                 ui,
-                "🎧",
-                vec2(16.0, 16.0),
+                "CUE",
+                vec2(34.0, 20.0),
                 ButtonStyle {
-                    color: theme::CUE,
+                    color: theme::deck_color(d),
                     active: pfl,
-                    text_size: 9.5,
+                    text_size: 10.0,
                 },
             )
             .on_hover_text(tr("Vorhören (PFL)"))
@@ -216,7 +269,7 @@ fn channel_strip(
         }
         ui.add_space(3.0);
         // Fader + meter.
-        let rest = (ui.available_height() - 4.0).max(50.0);
+        let rest = (ui.available_height() - 4.0).max(30.0);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
             let (mr, _) = ui.allocate_exact_size(vec2(14.0, rest), Sense::hover());
@@ -264,43 +317,69 @@ fn channel_fx_hint(k: ChannelFx) -> &'static str {
 }
 
 /// Effect choice for all channel knobs (like the colour effect buttons of
-/// a club mixer).
-fn channel_fx_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
+/// a club mixer): buttons with the full name in rows of three or two, or –
+/// when the mixer is too narrow for the text – one selector.
+fn channel_fx_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui, labels: &[&str]) {
     let cur = ChannelFx::from_u32(app.engine.shared.mixer.channel_fx.get());
     let w = ui.available_width();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 3.0;
-        let n = ChannelFx::ALL.len() as f32;
-        let bw = (((w - 108.0) - 3.0 * (n - 1.0)) / n).max(24.0);
-        for k in ChannelFx::ALL {
-            let label = k.name().to_uppercase();
-            if widgets::dj_button(
-                ui,
-                &label,
-                vec2(bw, 20.0),
-                ButtonStyle {
-                    color: if k == ChannelFx::Filter {
-                        theme::CUE
-                    } else {
-                        theme::LOOP
-                    },
-                    active: k == cur,
-                    text_size: 7.5,
-                },
-            )
-            .on_hover_text(format!(
-                "{}
-{}",
-                tr("Kanal-FX für alle Kanalregler"),
-                channel_fx_hint(k)
-            ))
-            .clicked()
-            {
-                app.set_channel_fx(k);
+    let gap = 4.0;
+    let hover = |k: ChannelFx| {
+        format!(
+            "{}\n{}",
+            tr("Kanal-FX für alle Kanalregler"),
+            channel_fx_hint(k)
+        )
+    };
+    match fx_layout(w, labels, 12.0, gap) {
+        FxLayout::Buttons { cols } => {
+            let bw = (w - gap * (cols as f32 - 1.0)) / cols as f32;
+            ui.spacing_mut().item_spacing = vec2(gap, 3.0);
+            for row in ChannelFx::ALL.chunks(cols) {
+                ui.horizontal(|ui| {
+                    for &k in row {
+                        let on = k == cur;
+                        if widgets::dj_button(
+                            ui,
+                            k.name(),
+                            vec2(bw, 20.0),
+                            ButtonStyle {
+                                color: if k == ChannelFx::Filter {
+                                    theme::CUE
+                                } else {
+                                    theme::LOOP
+                                },
+                                active: on,
+                                text_size: 12.0,
+                            },
+                        )
+                        .on_hover_text(hover(k))
+                        .clicked()
+                        {
+                            app.set_channel_fx(k);
+                        }
+                    }
+                });
             }
         }
-        super::live_ui::mic_bar(app, ui);
-    });
+        FxLayout::Selector => {
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("channel_fx")
+                    .width((w - 8.0).max(60.0))
+                    .selected_text(format!("FX: {}", cur.name()))
+                    .show_ui(ui, |ui| {
+                        for k in ChannelFx::ALL {
+                            if ui
+                                .selectable_label(k == cur, k.name())
+                                .on_hover_text(hover(k))
+                                .clicked()
+                            {
+                                app.set_channel_fx(k);
+                            }
+                        }
+                    });
+            });
+        }
+    }
 }
 
 fn master_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, h: f32) {
@@ -309,7 +388,7 @@ fn master_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, h: f32) {
     ui.spacing_mut().item_spacing.y = 1.0;
     ui.label(
         RichText::new(tr("MASTER"))
-            .size(11.0)
+            .size(12.0)
             .strong()
             .color(theme::TEXT),
     );
@@ -324,7 +403,7 @@ fn master_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, h: f32) {
     ui.add_space(2.0);
     ui.label(
         RichText::new(tr("PHONES"))
-            .size(10.5)
+            .size(12.0)
             .strong()
             .color(theme::CUE),
     );
@@ -633,4 +712,38 @@ fn xfader_assign(ui: &mut egui::Ui, p: &core_audio::params::DeckParams, d: usize
             }
         }
     });
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn mixer_is_wide_enough() {
+        for w in [1280.0f32, 1920.0, 2560.0] {
+            assert!(mixer_width(w, false) >= 320.0 || mixer_width(w, false) >= w * 0.24 - 0.5);
+            assert!(mixer_width(w, true) >= 320.0);
+            assert!(mixer_width(w, false) <= w * 0.4 + 0.5);
+        }
+        assert!(mixer_width(1920.0, false) >= 0.24 * 1920.0 - 0.5);
+    }
+
+    #[test]
+    fn fx_labels_fit_or_become_a_selector() {
+        let labels = ["Filter", "Dub Echo", "Space", "Noise", "Crush", "Pitch"];
+        let w_big = mixer_width(1920.0, false) - 12.0;
+        match fx_layout(w_big, &labels, 12.0, 4.0) {
+            FxLayout::Buttons { cols } => {
+                let bw = (w_big - 4.0 * (cols as f32 - 1.0)) / cols as f32;
+                for l in labels {
+                    assert!(text_width(l, 12.0) <= bw, "{l} is cut off");
+                }
+            }
+            FxLayout::Selector => {}
+        }
+        assert!(matches!(
+            fx_layout(60.0, &labels, 12.0, 4.0),
+            FxLayout::Selector
+        ));
+    }
 }

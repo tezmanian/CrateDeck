@@ -178,7 +178,9 @@ pub struct SettingsState {
     /// Window open?
     pub open: bool,
     /// Selected tab.
-    pub tab: usize,
+    pub page: crate::ui::settings::Page,
+    /// Search text in the settings sidebar.
+    pub search: String,
     /// Section of the Streaming tab to scroll to (set by a click elsewhere).
     pub focus: Option<&'static str>,
     /// Pending audio settings (applied with a button).
@@ -1991,13 +1993,14 @@ impl CrateDeckApp {
                 });
             }
         }
-        // CRATEDECK_SHOT_SETTINGS=<tab> opens the settings window (UI checks).
+        // CRATEDECK_SHOT_SETTINGS=<page index> opens the settings window (UI checks).
         if let Some(tab) = std::env::var("CRATEDECK_SHOT_SETTINGS")
             .ok()
-            .and_then(|t| t.parse().ok())
+            .and_then(|t| t.parse::<usize>().ok())
         {
             self.settings.open = true;
-            self.settings.tab = tab;
+            self.settings.page =
+                crate::ui::settings::Page::ALL[tab % crate::ui::settings::Page::ALL.len()];
         }
         let sr = self.engine.sample_rate();
         // A believable collection to show in the browser.

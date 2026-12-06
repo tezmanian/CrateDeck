@@ -171,7 +171,7 @@ pub fn timecode_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
             .color(theme::TEXT_DIM),
         );
         if ui.button(tr("Zu Audio → Eingänge")).clicked() {
-            app.settings.tab = 0;
+            app.settings.page = super::settings::Page::Inputs;
         }
     });
     absolute_panel(app, ui);
