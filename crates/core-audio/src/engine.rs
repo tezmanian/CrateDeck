@@ -639,6 +639,7 @@ impl EngineCore {
                 s.beat = d.beat_index();
                 s.bpm = 60.0 * f64::from(self.sr) * d.tempo.abs() / len;
                 s.playing = s.bpm > 0.0;
+                s.deck = l as u8 + 1;
             }
         }
         self.home.clock.write(&s);

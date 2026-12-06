@@ -217,6 +217,7 @@ mod tests {
             bpm: 120.0,
             playing: true,
             frames: 256,
+            deck: 1,
         });
         let events = p.events_until(start_ns + secs * 1.0e9);
         let mut errs: Vec<f64> = Vec::new();

@@ -42,6 +42,7 @@ mod library_ops;
 mod library_windows;
 mod mcp;
 mod mcp_tools;
+mod link;
 mod midi_clock;
 mod midi_targets;
 mod migrate;

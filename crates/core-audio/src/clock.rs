@@ -32,6 +32,8 @@ pub struct ClockSnapshot {
     pub playing: bool,
     /// Frames in the buffer.
     pub frames: u32,
+    /// Deck the clock comes from, plus one (0 = none).
+    pub deck: u8,
 }
 
 /// Lock-free hand-over of the newest snapshot (seqlock: the version is odd
@@ -54,7 +56,7 @@ impl ClockShared {
         self.beat.store(s.beat.to_bits(), Ordering::Relaxed);
         self.bpm.store(s.bpm.to_bits(), Ordering::Relaxed);
         self.flags.store(
-            u64::from(s.playing) | (u64::from(s.frames) << 1),
+            u64::from(s.playing) | (u64::from(s.frames) << 1) | (u64::from(s.deck) << 40),
             Ordering::Relaxed,
         );
         self.version.store(v.wrapping_add(2), Ordering::Release);
@@ -73,7 +75,8 @@ impl ClockShared {
                 beat: f64::from_bits(self.beat.load(Ordering::Relaxed)),
                 bpm: f64::from_bits(self.bpm.load(Ordering::Relaxed)),
                 playing: self.flags.load(Ordering::Relaxed) & 1 == 1,
-                frames: (self.flags.load(Ordering::Relaxed) >> 1) as u32,
+                frames: ((self.flags.load(Ordering::Relaxed) >> 1) & 0xFFFF_FFFF) as u32,
+                deck: (self.flags.load(Ordering::Relaxed) >> 40) as u8,
             };
             if self.version.load(Ordering::Acquire) == v1 {
                 return Some((v1, s));
@@ -339,6 +342,7 @@ mod tests {
             bpm,
             playing: true,
             frames: 256,
+            deck: 1,
         }
     }
 

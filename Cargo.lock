@@ -954,6 +954,7 @@ version = "0.5.0"
 dependencies = [
  "airplay",
  "analysis",
+ "cc",
  "core-audio",
  "crossbeam-channel",
  "dirs",

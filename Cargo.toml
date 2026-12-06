@@ -159,3 +159,6 @@ codegen-units = 4
 # which Rust's self-contained MinGW toolchain does not ship (see README).
 [patch.crates-io]
 webbrowser = { path = "vendor/webbrowser" }
+
+[build-dependencies]
+cc = "1"
