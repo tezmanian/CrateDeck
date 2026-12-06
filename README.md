@@ -286,7 +286,10 @@ format), playlist folders with a smart playlist and the suggestions panel.*
 * **MIDI Clock out** (*Settings → Sync*, **CLK** in the top bar): tempo and bars of the sync master to drum
   machines and synthesizers on any MIDI outputs – 24 pulses per quarter note, Start on the next bar, Stop,
   optional Song Position Pointer, latency compensation. The clock follows the real master, also in the sandbox.
-  Ableton Link is prepared (logic and tests) but not built in yet. Details: [docs/sync.md](docs/sync.md).
+  **Ableton Link** (button **LINK · n**) shares tempo and phase in both directions: a deck without SYNC sets the
+  tempo of the session, a deck with SYNC follows it; joining never takes over a running session. Link is compiled
+  from the `third_party/link` submodule with the C++ compiler Rust already needs (no CMake, no libclang).
+  "Ableton Link" is a name of Ableton AG. Details: [docs/sync.md](docs/sync.md).
 
 ### AirPlay
 

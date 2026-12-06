@@ -418,6 +418,14 @@ pub struct SyncConfig {
     pub clock_latency_ms: f64,
     /// Send a Song Position Pointer before Start.
     pub clock_song_position: bool,
+    /// Ableton Link is on.
+    pub link_enabled: bool,
+    /// Beats of one phase (bar) in the session.
+    pub link_quantum: f64,
+    /// Share Start and Stop with the session.
+    pub link_start_stop: bool,
+    /// Link is the master: decks follow its tempo and phase.
+    pub link_as_master: bool,
 }
 
 impl Default for SyncConfig {
@@ -427,6 +435,10 @@ impl Default for SyncConfig {
             clock_ports: Vec::new(),
             clock_latency_ms: 0.0,
             clock_song_position: false,
+            link_enabled: false,
+            link_quantum: 4.0,
+            link_start_stop: false,
+            link_as_master: false,
         }
     }
 }

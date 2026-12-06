@@ -410,12 +410,33 @@ Siehe [sync.md](sync.md).
   Mittel 0,001 ms, schlimmster Wert 0,09 ms zwischen geplanter Zeit und Senden). Mit einem MIDI-Monitor/Interface mit
   Zeitstempel auf Ankunft prüfen.
 
-**Ableton Link** ist noch nicht eingebaut (siehe sync.md). Wenn es eingebaut ist, hier abhaken:
+**Ableton Link** (siehe sync.md). Mit Ableton Live oder der kostenlosen **LinkHut** bzw. einer Link-App auf dem Handy
+im selben WLAN. „App“ = CrateDeck; „Master“ = ein Deck mit Beatgrid spielt. Die Punkte entsprechen
+`third_party/link/TEST-PLAN.md`:
 
-- [ ] Beide Rollen mit Ableton Live oder einer Link-App eines anderen Herstellers im selben Netz, im Takt.
-- [ ] Beitreten ohne Tempo-Kapern.
-- [ ] Start/Stop teilen; WLAN kurz trennen.
-- [ ] Alle Punkte aus `TEST-PLAN.md` des Link-Repositorys.
+- [ ] **Beide Rollen im Takt:** Deck **ohne** SYNC spielt → die andere App läuft im Tempo und Takt von CrateDeck;
+  Deck **mit** SYNC (andere in der Sitzung) → CrateDeck läuft im Tempo und Takt der anderen App.
+- [ ] **TEMPO-1:** Tempo in der anderen App ändern → CrateDeck (Deck mit SYNC) folgt; Tempo am Pitch-Fader eines Decks
+  ohne SYNC ändern → die andere App folgt; beide bleiben im Takt. *Bekannte Lücke:* ohne spielendes Master-Deck gibt es
+  keinen Tempo-Regler in CrateDeck.
+- [ ] **TEMPO-2:** Link einschalten, wenn die andere App schon läuft (130 BPM) → CrateDeck übernimmt 130, die Sitzung
+  bleibt bei 130 („Beitreten kapert das Tempo nicht“).
+- [ ] **TEMPO-3:** Neuen Track laden, während verbunden → das Sitzungs-Tempo ändert sich nicht.
+- [ ] **TEMPO-4:** Tempo der anderen App auf 20 und auf 999 BPM → CrateDeck meldet, dass der Pitch-Bereich nicht reicht
+  (kein Wechsel auf ein Vielfaches). *Bekannte Lücke.*
+- [ ] **TEMPO-5:** Link ein-/ausschalten, ohne dass eine Sitzung da ist → das Tempo des Decks ändert sich nicht.
+- [ ] **BEATTIME-1:** Link ein-/ausschalten bei laufender Wiedergabe → kein Sprung, kein Knacken.
+- [ ] **BEATTIME-2:** Andere App tritt der Sitzung bei, während CrateDeck spielt → kein Sprung in CrateDeck.
+- [ ] **STARTSTOPSTATE-1:** „Start/Stop teilen“ an, andere App startet → das erste geladene Deck startet auf dem
+  nächsten Takt; Stopp → das Master-Deck hält an.
+- [ ] **STARTSTOPSTATE-2:** Andere App läuft, CrateDeck tritt bei → CrateDeck spielt nicht; Play am Master-Deck →
+  Sitzung läuft mit; Stopp in CrateDeck → beide stoppen.
+- [ ] **AUDIOENGINE-1:** Audioausgang auf den Eingang führen (oder Loopback), kurzes Klick-Sample auf den Beats in
+  CrateDeck und den Puls der anderen App aufnehmen → Abstand unter 3 ms; sonst „Latenz-Ausgleich“ (Sync-Tab)
+  einstellen.
+- [ ] **WLAN kurz trennen** (10 s) und wieder verbinden: die Teilnehmerzahl springt auf 0 und zurück, kein Absturz.
+- [ ] **Sandbox:** in der Sandbox ein anderes Deck spielen – Link sieht weiter den echten Master.
+- [ ] Unter Windows, macOS und Linux.
 
 ## 12. Sprachen
 

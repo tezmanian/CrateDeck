@@ -333,8 +333,7 @@ fn status(app: &CrateDeckApp) -> Value {
             "latency_ms": app.cfg.sync.clock_latency_ms,
             "bpm": app.engine.shared.clock.read().filter(|(_, s)| s.playing).map(|(_, s)| s.bpm),
         },
-        // Ableton Link is not built in yet (see docs/sync.md).
-        "link": { "enabled": false, "available": false, "peers": 0, "tempo": null, "role": null },
+        "link": ableton_link_json(app),
         "audio": {
             "device": out.map(|o| o.device.clone()),
             "sample_rate": app.engine.sample_rate(),
@@ -345,6 +344,33 @@ fn status(app: &CrateDeckApp) -> Value {
 }
 
 /// AirPlay output: mode, delay, speakers in use.
+/// Ableton Link: enabled, peers, tempo, role (null without Link).
+fn ableton_link_json(app: &CrateDeckApp) -> Value {
+    #[cfg(has_link)]
+    {
+        let s = app.link_status();
+        let role = s.as_ref().and_then(|s| s.role).map(|r| match r {
+            core_audio::clock::Role::Leading => "leading",
+            core_audio::clock::Role::Following => "following",
+        });
+        json!({
+            "available": true,
+            "enabled": app.cfg.sync.link_enabled,
+            "peers": s.as_ref().map(|s| s.peers).unwrap_or(0),
+            "tempo": s.as_ref().map(|s| s.tempo),
+            "role": role,
+            "quantum": app.cfg.sync.link_quantum,
+            "start_stop": app.cfg.sync.link_start_stop,
+            "link_as_master": app.cfg.sync.link_as_master,
+        })
+    }
+    #[cfg(not(has_link))]
+    {
+        let _ = app;
+        json!({ "available": false, "enabled": false, "peers": 0, "tempo": null, "role": null })
+    }
+}
+
 fn airplay_json(app: &CrateDeckApp) -> Value {
     let o = app.airplay.output.as_ref();
     let speakers: Vec<Value> = o

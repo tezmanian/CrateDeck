@@ -384,6 +384,9 @@ pub struct CrateDeckApp {
         crate::midi_clock::ClockSender,
         crate::midi_clock::ClockConfig,
     )>,
+    /// Ableton Link adapter (None if this build has no Link).
+    #[cfg(has_link)]
+    pub link: Option<crate::link::sync::LinkSync>,
     /// Live broadcast (ON AIR).
     pub broadcast: crate::broadcast_app::BroadcastState,
     /// Tracks whose vocal regions are being found.
@@ -541,6 +544,8 @@ impl CrateDeckApp {
             airplay: Default::default(),
             sandbox: Default::default(),
             clock: None,
+            #[cfg(has_link)]
+            link: None,
             broadcast: Default::default(),
             vocals_jobs: Default::default(),
             vocals_scanned: false,
@@ -2463,6 +2468,7 @@ impl eframe::App for CrateDeckApp {
         self.broadcast_tick();
         self.sandbox_tick();
         self.clock_tick();
+        self.link_tick();
         self.airplay_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.controller_tick(ctx);
@@ -2488,6 +2494,7 @@ impl eframe::App for CrateDeckApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.stop_clock();
+        self.stop_link();
         self.stop_script();
         self.midi_leds_off();
         // Last bytes of the stream.

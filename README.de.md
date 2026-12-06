@@ -290,8 +290,10 @@ Format), Playlist-Ordner mit einer Smart Playlist und die Vorschläge.*
 * **MIDI Clock senden** (*Einstellungen → Sync*, **CLK** in der Kopfleiste): Tempo und Takt des Sync-Masters an
   Drumcomputer und Synthesizer auf beliebigen MIDI-Ausgängen – 24 Impulse pro Viertel, Start auf dem nächsten Takt,
   Stopp, optional Song Position Pointer, Latenz-Ausgleich. Die Clock folgt dem echten Master, auch in der Sandbox.
-  Ableton Link ist vorbereitet (Rechenlogik und Tests), aber noch nicht eingebaut. Details (Englisch):
-  [docs/sync.md](docs/sync.md).
+  **Ableton Link** (Taste **LINK · n**) teilt Tempo und Takt in beide Richtungen: ein Deck ohne SYNC gibt das Tempo der
+  Sitzung vor, ein Deck mit SYNC folgt ihr; Beitreten kapert nie eine laufende Sitzung. Link wird aus dem Submodul
+  `third_party/link` mit dem C++-Compiler gebaut, den Rust ohnehin braucht (kein CMake, kein libclang). „Ableton Link“
+  ist eine Bezeichnung der Ableton AG. Details (Englisch): [docs/sync.md](docs/sync.md).
 
 ### AirPlay
 

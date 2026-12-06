@@ -8,6 +8,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Ableton Link:** tempo and phase shared with other Link apps in both directions (button
+  LINK · n, Settings → Sync: quantum, share start/stop, Link as master). A deck without SYNC
+  sets the session tempo and phase, a deck with SYNC follows it (phase-locked pitch fader);
+  joining never takes over a running session. Built from the submodule `third_party/link`
+  with `cc` – no CMake, no libclang; without the submodule the app builds without Link. The
+  CI checks out submodules. MCP `get_status.link` has real values. See `docs/sync.md`.
 - **MIDI Clock out:** tempo and bars of the sync master to any MIDI outputs (24 PPQN,
   Start on the next bar, Stop, optional Song Position Pointer, latency compensation, CLK button,
   Settings → Sync), planned by pure, tested logic from a snapshot the audio callback writes
