@@ -24,6 +24,7 @@ Stand: 5. Dezember 2026. Diese Recherche ist die Grundlage für die mitgeliefert
 **Stufe 2 – aus offizieller Liste, „ungeprüft“ markiert** (Gerät nicht vorhanden, Nummern vom Hersteller):
 
 2. **Pioneer DDJ-FLX4.** Das meistverkaufte Einstiegsgerät. Offizielle Liste: <https://downloads.support.alphatheta.com/software_info/dj-controllers/DDJ-FLX4/DDJ-FLX4_MIDI_message_List_E1.pdf>. Zum Abgleich: Mixxx `Pioneer-DDJ-FLX4.midi.xml`.
+   **Kanäle der Performance-Pads:** Deck 1 Kanal 8 (`0x97`), mit Shift Kanal 9 (`0x98`); Deck 2 Kanal 10 (`0x99`), mit Shift Kanal 11 (`0x9A`). Die LED-Ausgänge liegen auf den normalen Kanälen 8 und 10. Quellen: Mixxx-Mapping (Zeilen beschriftet, am Gerät getestet), ein Auszug der AlphaTheta-Liste und die Zeilenfolge im PDF (Deck-1-Block vor Deck-2-Block, Shift direkt nach dem normalen Kanal, wie bei den Modus-Tasten). Übrige Kanäle: Deck 1 und 2 = Kanal 1 und 2, Effekte 5/6, Mixer und Browser 7.
 3. **Pioneer DDJ-400.** Vorgänger, sehr verbreitet. Offizielle Liste auf pioneerdj.com suchen (Muster wie oben); Mixxx-Mapping zum Abgleich.
 
 **Stufe 3 – über die Mixxx-Schicht (4b)**, Nutzer melden Ergebnisse:

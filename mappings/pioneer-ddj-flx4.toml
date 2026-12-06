@@ -12,7 +12,7 @@
 # What is mapped: deck buttons (play, cue, sync, loops, jog, tempo), the
 # eight performance pads of the pad modes hot cue, pad FX 1, beat jump,
 # sampler, beat loop and key shift (the device has its own pad modes,
-# channels 8/9; with Shift 10/11), the mixer (trim, EQ, filter, channel
+# deck 1 channel 8, with Shift 9; deck 2 channel 10, with Shift 11), the mixer (trim, EQ, filter, channel
 # fader, crossfader, headphone cue), browse and load, and the LEDs.
 #
 # Not mapped yet (ungeprüft / unverified or no counterpart in CrateDeck):
@@ -354,7 +354,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 0
 
 [[bindings]]
@@ -372,7 +372,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 1
 
 [[bindings]]
@@ -390,7 +390,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 2
 
 [[bindings]]
@@ -408,7 +408,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 3
 
 [[bindings]]
@@ -426,7 +426,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 4
 
 [[bindings]]
@@ -444,7 +444,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 5
 
 [[bindings]]
@@ -462,7 +462,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 6
 
 [[bindings]]
@@ -480,7 +480,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 7
 
 [[bindings]]
@@ -498,7 +498,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 16
 
 [[bindings]]
@@ -516,7 +516,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 17
 
 [[bindings]]
@@ -534,7 +534,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 18
 
 [[bindings]]
@@ -552,7 +552,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 19
 
 [[bindings]]
@@ -570,7 +570,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 20
 
 [[bindings]]
@@ -588,7 +588,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 21
 
 [[bindings]]
@@ -606,7 +606,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 22
 
 [[bindings]]
@@ -624,7 +624,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 23
 
 [[bindings]]
@@ -642,7 +642,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 32
 
 [[bindings]]
@@ -660,7 +660,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 33
 
 [[bindings]]
@@ -678,7 +678,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 34
 
 [[bindings]]
@@ -696,7 +696,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 35
 
 [[bindings]]
@@ -714,7 +714,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 36
 
 [[bindings]]
@@ -732,7 +732,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 37
 
 [[bindings]]
@@ -750,7 +750,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 38
 
 [[bindings]]
@@ -768,7 +768,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 39
 
 [[bindings]]
@@ -786,7 +786,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 48
 
 [[bindings]]
@@ -804,7 +804,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 49
 
 [[bindings]]
@@ -822,7 +822,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 50
 
 [[bindings]]
@@ -840,7 +840,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 51
 
 [[bindings]]
@@ -858,7 +858,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 52
 
 [[bindings]]
@@ -876,7 +876,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 53
 
 [[bindings]]
@@ -894,7 +894,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 54
 
 [[bindings]]
@@ -912,7 +912,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 55
 
 [[bindings]]
@@ -930,7 +930,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 96
 
 [[bindings]]
@@ -948,7 +948,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 97
 
 [[bindings]]
@@ -966,7 +966,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 98
 
 [[bindings]]
@@ -984,7 +984,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 99
 
 [[bindings]]
@@ -1002,7 +1002,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 100
 
 [[bindings]]
@@ -1020,7 +1020,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 101
 
 [[bindings]]
@@ -1038,7 +1038,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 102
 
 [[bindings]]
@@ -1056,7 +1056,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 103
 
 [[bindings]]
@@ -1074,7 +1074,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 112
 
 [[bindings]]
@@ -1092,7 +1092,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 113
 
 [[bindings]]
@@ -1110,7 +1110,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 114
 
 [[bindings]]
@@ -1128,7 +1128,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 115
 
 [[bindings]]
@@ -1146,7 +1146,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 116
 
 [[bindings]]
@@ -1164,7 +1164,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 117
 
 [[bindings]]
@@ -1182,7 +1182,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 118
 
 [[bindings]]
@@ -1200,7 +1200,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 8
 number = 119
 
 [[bindings]]
@@ -1499,7 +1499,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 0
 
 [[bindings]]
@@ -1517,7 +1517,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 1
 
 [[bindings]]
@@ -1535,7 +1535,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 2
 
 [[bindings]]
@@ -1553,7 +1553,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 3
 
 [[bindings]]
@@ -1571,7 +1571,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 4
 
 [[bindings]]
@@ -1589,7 +1589,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 5
 
 [[bindings]]
@@ -1607,7 +1607,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 6
 
 [[bindings]]
@@ -1625,7 +1625,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 7
 
 [[bindings]]
@@ -1643,7 +1643,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 16
 
 [[bindings]]
@@ -1661,7 +1661,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 17
 
 [[bindings]]
@@ -1679,7 +1679,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 18
 
 [[bindings]]
@@ -1697,7 +1697,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 19
 
 [[bindings]]
@@ -1715,7 +1715,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 20
 
 [[bindings]]
@@ -1733,7 +1733,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 21
 
 [[bindings]]
@@ -1751,7 +1751,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 22
 
 [[bindings]]
@@ -1769,7 +1769,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 23
 
 [[bindings]]
@@ -1787,7 +1787,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 32
 
 [[bindings]]
@@ -1805,7 +1805,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 33
 
 [[bindings]]
@@ -1823,7 +1823,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 34
 
 [[bindings]]
@@ -1841,7 +1841,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 35
 
 [[bindings]]
@@ -1859,7 +1859,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 36
 
 [[bindings]]
@@ -1877,7 +1877,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 37
 
 [[bindings]]
@@ -1895,7 +1895,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 38
 
 [[bindings]]
@@ -1913,7 +1913,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 39
 
 [[bindings]]
@@ -1931,7 +1931,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 48
 
 [[bindings]]
@@ -1949,7 +1949,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 49
 
 [[bindings]]
@@ -1967,7 +1967,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 50
 
 [[bindings]]
@@ -1985,7 +1985,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 51
 
 [[bindings]]
@@ -2003,7 +2003,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 52
 
 [[bindings]]
@@ -2021,7 +2021,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 53
 
 [[bindings]]
@@ -2039,7 +2039,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 54
 
 [[bindings]]
@@ -2057,7 +2057,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 55
 
 [[bindings]]
@@ -2075,7 +2075,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 96
 
 [[bindings]]
@@ -2093,7 +2093,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 97
 
 [[bindings]]
@@ -2111,7 +2111,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 98
 
 [[bindings]]
@@ -2129,7 +2129,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 99
 
 [[bindings]]
@@ -2147,7 +2147,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 100
 
 [[bindings]]
@@ -2165,7 +2165,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 101
 
 [[bindings]]
@@ -2183,7 +2183,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 102
 
 [[bindings]]
@@ -2201,7 +2201,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 103
 
 [[bindings]]
@@ -2219,7 +2219,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 112
 
 [[bindings]]
@@ -2237,7 +2237,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 113
 
 [[bindings]]
@@ -2255,7 +2255,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 114
 
 [[bindings]]
@@ -2273,7 +2273,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 115
 
 [[bindings]]
@@ -2291,7 +2291,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 116
 
 [[bindings]]
@@ -2309,7 +2309,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 117
 
 [[bindings]]
@@ -2327,7 +2327,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 118
 
 [[bindings]]
@@ -2345,7 +2345,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 119
 
 [[bindings]]
@@ -2960,335 +2960,335 @@ number = 111
 state = "side2.hotcue_1"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 0
 
 [[outputs]]
 state = "side2.hotcue_2"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 1
 
 [[outputs]]
 state = "side2.hotcue_3"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 2
 
 [[outputs]]
 state = "side2.hotcue_4"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 3
 
 [[outputs]]
 state = "side2.hotcue_5"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 4
 
 [[outputs]]
 state = "side2.hotcue_6"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 5
 
 [[outputs]]
 state = "side2.hotcue_7"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 6
 
 [[outputs]]
 state = "side2.hotcue_8"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 7
 
 [[outputs]]
 state = "side2.pad_fx_1"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 16
 
 [[outputs]]
 state = "side2.pad_fx_2"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 17
 
 [[outputs]]
 state = "side2.pad_fx_3"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 18
 
 [[outputs]]
 state = "side2.pad_fx_4"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 19
 
 [[outputs]]
 state = "side2.pad_fx_5"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 20
 
 [[outputs]]
 state = "side2.pad_fx_6"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 21
 
 [[outputs]]
 state = "side2.pad_fx_7"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 22
 
 [[outputs]]
 state = "side2.pad_fx_8"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 23
 
 [[outputs]]
 state = "side2.pad_jump_1"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 32
 
 [[outputs]]
 state = "side2.pad_jump_2"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 33
 
 [[outputs]]
 state = "side2.pad_jump_3"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 34
 
 [[outputs]]
 state = "side2.pad_jump_4"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 35
 
 [[outputs]]
 state = "side2.pad_jump_5"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 36
 
 [[outputs]]
 state = "side2.pad_jump_6"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 37
 
 [[outputs]]
 state = "side2.pad_jump_7"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 38
 
 [[outputs]]
 state = "side2.pad_jump_8"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 39
 
 [[outputs]]
 state = "side2.pad_sampler_1"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 48
 
 [[outputs]]
 state = "side2.pad_sampler_2"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 49
 
 [[outputs]]
 state = "side2.pad_sampler_3"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 50
 
 [[outputs]]
 state = "side2.pad_sampler_4"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 51
 
 [[outputs]]
 state = "side2.pad_sampler_5"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 52
 
 [[outputs]]
 state = "side2.pad_sampler_6"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 53
 
 [[outputs]]
 state = "side2.pad_sampler_7"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 54
 
 [[outputs]]
 state = "side2.pad_sampler_8"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 55
 
 [[outputs]]
 state = "side2.pad_loop_1"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 96
 
 [[outputs]]
 state = "side2.pad_loop_2"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 97
 
 [[outputs]]
 state = "side2.pad_loop_3"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 98
 
 [[outputs]]
 state = "side2.pad_loop_4"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 99
 
 [[outputs]]
 state = "side2.pad_loop_5"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 100
 
 [[outputs]]
 state = "side2.pad_loop_6"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 101
 
 [[outputs]]
 state = "side2.pad_loop_7"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 102
 
 [[outputs]]
 state = "side2.pad_loop_8"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 103
 
 [[outputs]]
 state = "side2.pad_key_1"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 112
 
 [[outputs]]
 state = "side2.pad_key_2"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 113
 
 [[outputs]]
 state = "side2.pad_key_3"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 114
 
 [[outputs]]
 state = "side2.pad_key_4"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 115
 
 [[outputs]]
 state = "side2.pad_key_5"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 116
 
 [[outputs]]
 state = "side2.pad_key_6"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 117
 
 [[outputs]]
 state = "side2.pad_key_7"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 118
 
 [[outputs]]
 state = "side2.pad_key_8"
 [outputs.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 119
 

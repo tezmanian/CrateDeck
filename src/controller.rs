@@ -1175,6 +1175,60 @@ mod tests {
         assert!(m.binding_for("mixer.master").unwrap().ignore);
     }
 
+    /// Channels (0-based, sorted) the pad bindings of a side use.
+    fn pad_channels(m: &Mapping, side: &str) -> Vec<u8> {
+        let mut v: Vec<u8> = m
+            .bindings
+            .iter()
+            .filter(|b| b.target.starts_with(&format!("{side}.pad_")) && b.pad_mode.is_some())
+            .map(|b| b.key.channel)
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    /// Structure of the pad channels, independent of any table: every deck
+    /// has its own channels, no channel serves both decks, and with Shift the
+    /// device uses the channel right after the normal one (FLX4).
+    #[test]
+    fn pad_channels_belong_to_one_deck_each() {
+        let flx4 = Mapping::parse(include_str!("../mappings/pioneer-ddj-flx4.toml")).unwrap();
+        let (a, b) = (pad_channels(&flx4, "side1"), pad_channels(&flx4, "side2"));
+        // Deck 1: channel 8 and Shift 9; deck 2: channel 10 and Shift 11
+        // (0-based 7/8 and 9/10).
+        assert_eq!(a.len(), 2, "deck 1 pads on exactly two channels: {a:?}");
+        assert_eq!(b.len(), 2, "deck 2 pads on exactly two channels: {b:?}");
+        assert_eq!(a[1], a[0] + 1, "Shift directly after the normal channel");
+        assert_eq!(b[1], b[0] + 1, "Shift directly after the normal channel");
+        assert!(
+            a.iter().all(|c| !b.contains(c)),
+            "no channel for both decks"
+        );
+        assert_eq!((a[0], b[0]), (7, 9));
+        // LEDs of the pads sit on the normal channels of their deck.
+        for o in &flx4.outputs {
+            let pad = o.state.contains(".pad_") && !o.state.contains("pad_mode");
+            let cue = o.state.contains(".hotcue_");
+            if pad || cue {
+                let want = if o.state.starts_with("side1") {
+                    a[0]
+                } else {
+                    b[0]
+                };
+                assert_eq!(o.key.channel, want + 1, "LED {}", o.state);
+            }
+        }
+        // Starlight: channel 7 only for deck A, channel 8 only for deck B
+        // (0-based 6 and 7); Shift is a different note, not another channel.
+        let star = Mapping::parse(include_str!(
+            "../mappings/hercules-djcontrol-starlight.toml"
+        ))
+        .unwrap();
+        assert_eq!(pad_channels(&star, "side1"), vec![6]);
+        assert_eq!(pad_channels(&star, "side2"), vec![7]);
+    }
+
     /// The messages of the Starlight reference (`tests/midi/starlight-reference.rec`)
     /// reach the expected targets, the pad modes of the device switch the
     /// pad display, and Shift on the device gives the Shift variants.

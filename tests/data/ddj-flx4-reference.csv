@@ -50,148 +50,148 @@ KEY SHIFT MODE (+SHIFT) deck 1,in,1,Note,111,side1.pad_mode.key
 KEY SHIFT MODE (+SHIFT) deck 1 LED,out,1,Note,111,side1.pad_mode.key
 LOAD deck 1,in,7,Note,70,side1.load
 PAD 1 HOT CUE deck 1,in,8,Note,0,side1.pad_1
-PAD 1 HOT CUE +SHIFT deck 1,in,10,Note,0,side1.pad_1
+PAD 1 HOT CUE +SHIFT deck 1,in,9,Note,0,side1.pad_1
 PAD 1 HOT CUE deck 1 LED,out,8,Note,0,side1.hotcue_1
 PAD 2 HOT CUE deck 1,in,8,Note,1,side1.pad_2
-PAD 2 HOT CUE +SHIFT deck 1,in,10,Note,1,side1.pad_2
+PAD 2 HOT CUE +SHIFT deck 1,in,9,Note,1,side1.pad_2
 PAD 2 HOT CUE deck 1 LED,out,8,Note,1,side1.hotcue_2
 PAD 3 HOT CUE deck 1,in,8,Note,2,side1.pad_3
-PAD 3 HOT CUE +SHIFT deck 1,in,10,Note,2,side1.pad_3
+PAD 3 HOT CUE +SHIFT deck 1,in,9,Note,2,side1.pad_3
 PAD 3 HOT CUE deck 1 LED,out,8,Note,2,side1.hotcue_3
 PAD 4 HOT CUE deck 1,in,8,Note,3,side1.pad_4
-PAD 4 HOT CUE +SHIFT deck 1,in,10,Note,3,side1.pad_4
+PAD 4 HOT CUE +SHIFT deck 1,in,9,Note,3,side1.pad_4
 PAD 4 HOT CUE deck 1 LED,out,8,Note,3,side1.hotcue_4
 PAD 5 HOT CUE deck 1,in,8,Note,4,side1.pad_5
-PAD 5 HOT CUE +SHIFT deck 1,in,10,Note,4,side1.pad_5
+PAD 5 HOT CUE +SHIFT deck 1,in,9,Note,4,side1.pad_5
 PAD 5 HOT CUE deck 1 LED,out,8,Note,4,side1.hotcue_5
 PAD 6 HOT CUE deck 1,in,8,Note,5,side1.pad_6
-PAD 6 HOT CUE +SHIFT deck 1,in,10,Note,5,side1.pad_6
+PAD 6 HOT CUE +SHIFT deck 1,in,9,Note,5,side1.pad_6
 PAD 6 HOT CUE deck 1 LED,out,8,Note,5,side1.hotcue_6
 PAD 7 HOT CUE deck 1,in,8,Note,6,side1.pad_7
-PAD 7 HOT CUE +SHIFT deck 1,in,10,Note,6,side1.pad_7
+PAD 7 HOT CUE +SHIFT deck 1,in,9,Note,6,side1.pad_7
 PAD 7 HOT CUE deck 1 LED,out,8,Note,6,side1.hotcue_7
 PAD 8 HOT CUE deck 1,in,8,Note,7,side1.pad_8
-PAD 8 HOT CUE +SHIFT deck 1,in,10,Note,7,side1.pad_8
+PAD 8 HOT CUE +SHIFT deck 1,in,9,Note,7,side1.pad_8
 PAD 8 HOT CUE deck 1 LED,out,8,Note,7,side1.hotcue_8
 PAD 1 PAD FX 1 deck 1,in,8,Note,16,side1.pad_1
-PAD 1 PAD FX 1 +SHIFT deck 1,in,10,Note,16,side1.pad_1
+PAD 1 PAD FX 1 +SHIFT deck 1,in,9,Note,16,side1.pad_1
 PAD 1 PAD FX 1 deck 1 LED,out,8,Note,16,side1.pad_fx_1
 PAD 2 PAD FX 1 deck 1,in,8,Note,17,side1.pad_2
-PAD 2 PAD FX 1 +SHIFT deck 1,in,10,Note,17,side1.pad_2
+PAD 2 PAD FX 1 +SHIFT deck 1,in,9,Note,17,side1.pad_2
 PAD 2 PAD FX 1 deck 1 LED,out,8,Note,17,side1.pad_fx_2
 PAD 3 PAD FX 1 deck 1,in,8,Note,18,side1.pad_3
-PAD 3 PAD FX 1 +SHIFT deck 1,in,10,Note,18,side1.pad_3
+PAD 3 PAD FX 1 +SHIFT deck 1,in,9,Note,18,side1.pad_3
 PAD 3 PAD FX 1 deck 1 LED,out,8,Note,18,side1.pad_fx_3
 PAD 4 PAD FX 1 deck 1,in,8,Note,19,side1.pad_4
-PAD 4 PAD FX 1 +SHIFT deck 1,in,10,Note,19,side1.pad_4
+PAD 4 PAD FX 1 +SHIFT deck 1,in,9,Note,19,side1.pad_4
 PAD 4 PAD FX 1 deck 1 LED,out,8,Note,19,side1.pad_fx_4
 PAD 5 PAD FX 1 deck 1,in,8,Note,20,side1.pad_5
-PAD 5 PAD FX 1 +SHIFT deck 1,in,10,Note,20,side1.pad_5
+PAD 5 PAD FX 1 +SHIFT deck 1,in,9,Note,20,side1.pad_5
 PAD 5 PAD FX 1 deck 1 LED,out,8,Note,20,side1.pad_fx_5
 PAD 6 PAD FX 1 deck 1,in,8,Note,21,side1.pad_6
-PAD 6 PAD FX 1 +SHIFT deck 1,in,10,Note,21,side1.pad_6
+PAD 6 PAD FX 1 +SHIFT deck 1,in,9,Note,21,side1.pad_6
 PAD 6 PAD FX 1 deck 1 LED,out,8,Note,21,side1.pad_fx_6
 PAD 7 PAD FX 1 deck 1,in,8,Note,22,side1.pad_7
-PAD 7 PAD FX 1 +SHIFT deck 1,in,10,Note,22,side1.pad_7
+PAD 7 PAD FX 1 +SHIFT deck 1,in,9,Note,22,side1.pad_7
 PAD 7 PAD FX 1 deck 1 LED,out,8,Note,22,side1.pad_fx_7
 PAD 8 PAD FX 1 deck 1,in,8,Note,23,side1.pad_8
-PAD 8 PAD FX 1 +SHIFT deck 1,in,10,Note,23,side1.pad_8
+PAD 8 PAD FX 1 +SHIFT deck 1,in,9,Note,23,side1.pad_8
 PAD 8 PAD FX 1 deck 1 LED,out,8,Note,23,side1.pad_fx_8
 PAD 1 BEAT JUMP deck 1,in,8,Note,32,side1.pad_1
-PAD 1 BEAT JUMP +SHIFT deck 1,in,10,Note,32,side1.pad_1
+PAD 1 BEAT JUMP +SHIFT deck 1,in,9,Note,32,side1.pad_1
 PAD 1 BEAT JUMP deck 1 LED,out,8,Note,32,side1.pad_jump_1
 PAD 2 BEAT JUMP deck 1,in,8,Note,33,side1.pad_2
-PAD 2 BEAT JUMP +SHIFT deck 1,in,10,Note,33,side1.pad_2
+PAD 2 BEAT JUMP +SHIFT deck 1,in,9,Note,33,side1.pad_2
 PAD 2 BEAT JUMP deck 1 LED,out,8,Note,33,side1.pad_jump_2
 PAD 3 BEAT JUMP deck 1,in,8,Note,34,side1.pad_3
-PAD 3 BEAT JUMP +SHIFT deck 1,in,10,Note,34,side1.pad_3
+PAD 3 BEAT JUMP +SHIFT deck 1,in,9,Note,34,side1.pad_3
 PAD 3 BEAT JUMP deck 1 LED,out,8,Note,34,side1.pad_jump_3
 PAD 4 BEAT JUMP deck 1,in,8,Note,35,side1.pad_4
-PAD 4 BEAT JUMP +SHIFT deck 1,in,10,Note,35,side1.pad_4
+PAD 4 BEAT JUMP +SHIFT deck 1,in,9,Note,35,side1.pad_4
 PAD 4 BEAT JUMP deck 1 LED,out,8,Note,35,side1.pad_jump_4
 PAD 5 BEAT JUMP deck 1,in,8,Note,36,side1.pad_5
-PAD 5 BEAT JUMP +SHIFT deck 1,in,10,Note,36,side1.pad_5
+PAD 5 BEAT JUMP +SHIFT deck 1,in,9,Note,36,side1.pad_5
 PAD 5 BEAT JUMP deck 1 LED,out,8,Note,36,side1.pad_jump_5
 PAD 6 BEAT JUMP deck 1,in,8,Note,37,side1.pad_6
-PAD 6 BEAT JUMP +SHIFT deck 1,in,10,Note,37,side1.pad_6
+PAD 6 BEAT JUMP +SHIFT deck 1,in,9,Note,37,side1.pad_6
 PAD 6 BEAT JUMP deck 1 LED,out,8,Note,37,side1.pad_jump_6
 PAD 7 BEAT JUMP deck 1,in,8,Note,38,side1.pad_7
-PAD 7 BEAT JUMP +SHIFT deck 1,in,10,Note,38,side1.pad_7
+PAD 7 BEAT JUMP +SHIFT deck 1,in,9,Note,38,side1.pad_7
 PAD 7 BEAT JUMP deck 1 LED,out,8,Note,38,side1.pad_jump_7
 PAD 8 BEAT JUMP deck 1,in,8,Note,39,side1.pad_8
-PAD 8 BEAT JUMP +SHIFT deck 1,in,10,Note,39,side1.pad_8
+PAD 8 BEAT JUMP +SHIFT deck 1,in,9,Note,39,side1.pad_8
 PAD 8 BEAT JUMP deck 1 LED,out,8,Note,39,side1.pad_jump_8
 PAD 1 SAMPLER deck 1,in,8,Note,48,side1.pad_1
-PAD 1 SAMPLER +SHIFT deck 1,in,10,Note,48,side1.pad_1
+PAD 1 SAMPLER +SHIFT deck 1,in,9,Note,48,side1.pad_1
 PAD 1 SAMPLER deck 1 LED,out,8,Note,48,side1.pad_sampler_1
 PAD 2 SAMPLER deck 1,in,8,Note,49,side1.pad_2
-PAD 2 SAMPLER +SHIFT deck 1,in,10,Note,49,side1.pad_2
+PAD 2 SAMPLER +SHIFT deck 1,in,9,Note,49,side1.pad_2
 PAD 2 SAMPLER deck 1 LED,out,8,Note,49,side1.pad_sampler_2
 PAD 3 SAMPLER deck 1,in,8,Note,50,side1.pad_3
-PAD 3 SAMPLER +SHIFT deck 1,in,10,Note,50,side1.pad_3
+PAD 3 SAMPLER +SHIFT deck 1,in,9,Note,50,side1.pad_3
 PAD 3 SAMPLER deck 1 LED,out,8,Note,50,side1.pad_sampler_3
 PAD 4 SAMPLER deck 1,in,8,Note,51,side1.pad_4
-PAD 4 SAMPLER +SHIFT deck 1,in,10,Note,51,side1.pad_4
+PAD 4 SAMPLER +SHIFT deck 1,in,9,Note,51,side1.pad_4
 PAD 4 SAMPLER deck 1 LED,out,8,Note,51,side1.pad_sampler_4
 PAD 5 SAMPLER deck 1,in,8,Note,52,side1.pad_5
-PAD 5 SAMPLER +SHIFT deck 1,in,10,Note,52,side1.pad_5
+PAD 5 SAMPLER +SHIFT deck 1,in,9,Note,52,side1.pad_5
 PAD 5 SAMPLER deck 1 LED,out,8,Note,52,side1.pad_sampler_5
 PAD 6 SAMPLER deck 1,in,8,Note,53,side1.pad_6
-PAD 6 SAMPLER +SHIFT deck 1,in,10,Note,53,side1.pad_6
+PAD 6 SAMPLER +SHIFT deck 1,in,9,Note,53,side1.pad_6
 PAD 6 SAMPLER deck 1 LED,out,8,Note,53,side1.pad_sampler_6
 PAD 7 SAMPLER deck 1,in,8,Note,54,side1.pad_7
-PAD 7 SAMPLER +SHIFT deck 1,in,10,Note,54,side1.pad_7
+PAD 7 SAMPLER +SHIFT deck 1,in,9,Note,54,side1.pad_7
 PAD 7 SAMPLER deck 1 LED,out,8,Note,54,side1.pad_sampler_7
 PAD 8 SAMPLER deck 1,in,8,Note,55,side1.pad_8
-PAD 8 SAMPLER +SHIFT deck 1,in,10,Note,55,side1.pad_8
+PAD 8 SAMPLER +SHIFT deck 1,in,9,Note,55,side1.pad_8
 PAD 8 SAMPLER deck 1 LED,out,8,Note,55,side1.pad_sampler_8
 PAD 1 BEAT LOOP deck 1,in,8,Note,96,side1.pad_1
-PAD 1 BEAT LOOP +SHIFT deck 1,in,10,Note,96,side1.pad_1
+PAD 1 BEAT LOOP +SHIFT deck 1,in,9,Note,96,side1.pad_1
 PAD 1 BEAT LOOP deck 1 LED,out,8,Note,96,side1.pad_loop_1
 PAD 2 BEAT LOOP deck 1,in,8,Note,97,side1.pad_2
-PAD 2 BEAT LOOP +SHIFT deck 1,in,10,Note,97,side1.pad_2
+PAD 2 BEAT LOOP +SHIFT deck 1,in,9,Note,97,side1.pad_2
 PAD 2 BEAT LOOP deck 1 LED,out,8,Note,97,side1.pad_loop_2
 PAD 3 BEAT LOOP deck 1,in,8,Note,98,side1.pad_3
-PAD 3 BEAT LOOP +SHIFT deck 1,in,10,Note,98,side1.pad_3
+PAD 3 BEAT LOOP +SHIFT deck 1,in,9,Note,98,side1.pad_3
 PAD 3 BEAT LOOP deck 1 LED,out,8,Note,98,side1.pad_loop_3
 PAD 4 BEAT LOOP deck 1,in,8,Note,99,side1.pad_4
-PAD 4 BEAT LOOP +SHIFT deck 1,in,10,Note,99,side1.pad_4
+PAD 4 BEAT LOOP +SHIFT deck 1,in,9,Note,99,side1.pad_4
 PAD 4 BEAT LOOP deck 1 LED,out,8,Note,99,side1.pad_loop_4
 PAD 5 BEAT LOOP deck 1,in,8,Note,100,side1.pad_5
-PAD 5 BEAT LOOP +SHIFT deck 1,in,10,Note,100,side1.pad_5
+PAD 5 BEAT LOOP +SHIFT deck 1,in,9,Note,100,side1.pad_5
 PAD 5 BEAT LOOP deck 1 LED,out,8,Note,100,side1.pad_loop_5
 PAD 6 BEAT LOOP deck 1,in,8,Note,101,side1.pad_6
-PAD 6 BEAT LOOP +SHIFT deck 1,in,10,Note,101,side1.pad_6
+PAD 6 BEAT LOOP +SHIFT deck 1,in,9,Note,101,side1.pad_6
 PAD 6 BEAT LOOP deck 1 LED,out,8,Note,101,side1.pad_loop_6
 PAD 7 BEAT LOOP deck 1,in,8,Note,102,side1.pad_7
-PAD 7 BEAT LOOP +SHIFT deck 1,in,10,Note,102,side1.pad_7
+PAD 7 BEAT LOOP +SHIFT deck 1,in,9,Note,102,side1.pad_7
 PAD 7 BEAT LOOP deck 1 LED,out,8,Note,102,side1.pad_loop_7
 PAD 8 BEAT LOOP deck 1,in,8,Note,103,side1.pad_8
-PAD 8 BEAT LOOP +SHIFT deck 1,in,10,Note,103,side1.pad_8
+PAD 8 BEAT LOOP +SHIFT deck 1,in,9,Note,103,side1.pad_8
 PAD 8 BEAT LOOP deck 1 LED,out,8,Note,103,side1.pad_loop_8
 PAD 1 KEY SHIFT deck 1,in,8,Note,112,side1.pad_1
-PAD 1 KEY SHIFT +SHIFT deck 1,in,10,Note,112,side1.pad_1
+PAD 1 KEY SHIFT +SHIFT deck 1,in,9,Note,112,side1.pad_1
 PAD 1 KEY SHIFT deck 1 LED,out,8,Note,112,side1.pad_key_1
 PAD 2 KEY SHIFT deck 1,in,8,Note,113,side1.pad_2
-PAD 2 KEY SHIFT +SHIFT deck 1,in,10,Note,113,side1.pad_2
+PAD 2 KEY SHIFT +SHIFT deck 1,in,9,Note,113,side1.pad_2
 PAD 2 KEY SHIFT deck 1 LED,out,8,Note,113,side1.pad_key_2
 PAD 3 KEY SHIFT deck 1,in,8,Note,114,side1.pad_3
-PAD 3 KEY SHIFT +SHIFT deck 1,in,10,Note,114,side1.pad_3
+PAD 3 KEY SHIFT +SHIFT deck 1,in,9,Note,114,side1.pad_3
 PAD 3 KEY SHIFT deck 1 LED,out,8,Note,114,side1.pad_key_3
 PAD 4 KEY SHIFT deck 1,in,8,Note,115,side1.pad_4
-PAD 4 KEY SHIFT +SHIFT deck 1,in,10,Note,115,side1.pad_4
+PAD 4 KEY SHIFT +SHIFT deck 1,in,9,Note,115,side1.pad_4
 PAD 4 KEY SHIFT deck 1 LED,out,8,Note,115,side1.pad_key_4
 PAD 5 KEY SHIFT deck 1,in,8,Note,116,side1.pad_5
-PAD 5 KEY SHIFT +SHIFT deck 1,in,10,Note,116,side1.pad_5
+PAD 5 KEY SHIFT +SHIFT deck 1,in,9,Note,116,side1.pad_5
 PAD 5 KEY SHIFT deck 1 LED,out,8,Note,116,side1.pad_key_5
 PAD 6 KEY SHIFT deck 1,in,8,Note,117,side1.pad_6
-PAD 6 KEY SHIFT +SHIFT deck 1,in,10,Note,117,side1.pad_6
+PAD 6 KEY SHIFT +SHIFT deck 1,in,9,Note,117,side1.pad_6
 PAD 6 KEY SHIFT deck 1 LED,out,8,Note,117,side1.pad_key_6
 PAD 7 KEY SHIFT deck 1,in,8,Note,118,side1.pad_7
-PAD 7 KEY SHIFT +SHIFT deck 1,in,10,Note,118,side1.pad_7
+PAD 7 KEY SHIFT +SHIFT deck 1,in,9,Note,118,side1.pad_7
 PAD 7 KEY SHIFT deck 1 LED,out,8,Note,118,side1.pad_key_7
 PAD 8 KEY SHIFT deck 1,in,8,Note,119,side1.pad_8
-PAD 8 KEY SHIFT +SHIFT deck 1,in,10,Note,119,side1.pad_8
+PAD 8 KEY SHIFT +SHIFT deck 1,in,9,Note,119,side1.pad_8
 PAD 8 KEY SHIFT deck 1 LED,out,8,Note,119,side1.pad_key_8
 PLAY/PAUSE deck 2,in,2,Note,11,side2.play
 PLAY/PAUSE deck 2 LED,out,2,Note,11,side2.play
@@ -241,150 +241,150 @@ BEAT LOOP MODE (+SHIFT) deck 2 LED,out,2,Note,109,side2.pad_mode.loop
 KEY SHIFT MODE (+SHIFT) deck 2,in,2,Note,111,side2.pad_mode.key
 KEY SHIFT MODE (+SHIFT) deck 2 LED,out,2,Note,111,side2.pad_mode.key
 LOAD deck 2,in,7,Note,71,side2.load
-PAD 1 HOT CUE deck 2,in,9,Note,0,side2.pad_1
+PAD 1 HOT CUE deck 2,in,10,Note,0,side2.pad_1
 PAD 1 HOT CUE +SHIFT deck 2,in,11,Note,0,side2.pad_1
-PAD 1 HOT CUE deck 2 LED,out,9,Note,0,side2.hotcue_1
-PAD 2 HOT CUE deck 2,in,9,Note,1,side2.pad_2
+PAD 1 HOT CUE deck 2 LED,out,10,Note,0,side2.hotcue_1
+PAD 2 HOT CUE deck 2,in,10,Note,1,side2.pad_2
 PAD 2 HOT CUE +SHIFT deck 2,in,11,Note,1,side2.pad_2
-PAD 2 HOT CUE deck 2 LED,out,9,Note,1,side2.hotcue_2
-PAD 3 HOT CUE deck 2,in,9,Note,2,side2.pad_3
+PAD 2 HOT CUE deck 2 LED,out,10,Note,1,side2.hotcue_2
+PAD 3 HOT CUE deck 2,in,10,Note,2,side2.pad_3
 PAD 3 HOT CUE +SHIFT deck 2,in,11,Note,2,side2.pad_3
-PAD 3 HOT CUE deck 2 LED,out,9,Note,2,side2.hotcue_3
-PAD 4 HOT CUE deck 2,in,9,Note,3,side2.pad_4
+PAD 3 HOT CUE deck 2 LED,out,10,Note,2,side2.hotcue_3
+PAD 4 HOT CUE deck 2,in,10,Note,3,side2.pad_4
 PAD 4 HOT CUE +SHIFT deck 2,in,11,Note,3,side2.pad_4
-PAD 4 HOT CUE deck 2 LED,out,9,Note,3,side2.hotcue_4
-PAD 5 HOT CUE deck 2,in,9,Note,4,side2.pad_5
+PAD 4 HOT CUE deck 2 LED,out,10,Note,3,side2.hotcue_4
+PAD 5 HOT CUE deck 2,in,10,Note,4,side2.pad_5
 PAD 5 HOT CUE +SHIFT deck 2,in,11,Note,4,side2.pad_5
-PAD 5 HOT CUE deck 2 LED,out,9,Note,4,side2.hotcue_5
-PAD 6 HOT CUE deck 2,in,9,Note,5,side2.pad_6
+PAD 5 HOT CUE deck 2 LED,out,10,Note,4,side2.hotcue_5
+PAD 6 HOT CUE deck 2,in,10,Note,5,side2.pad_6
 PAD 6 HOT CUE +SHIFT deck 2,in,11,Note,5,side2.pad_6
-PAD 6 HOT CUE deck 2 LED,out,9,Note,5,side2.hotcue_6
-PAD 7 HOT CUE deck 2,in,9,Note,6,side2.pad_7
+PAD 6 HOT CUE deck 2 LED,out,10,Note,5,side2.hotcue_6
+PAD 7 HOT CUE deck 2,in,10,Note,6,side2.pad_7
 PAD 7 HOT CUE +SHIFT deck 2,in,11,Note,6,side2.pad_7
-PAD 7 HOT CUE deck 2 LED,out,9,Note,6,side2.hotcue_7
-PAD 8 HOT CUE deck 2,in,9,Note,7,side2.pad_8
+PAD 7 HOT CUE deck 2 LED,out,10,Note,6,side2.hotcue_7
+PAD 8 HOT CUE deck 2,in,10,Note,7,side2.pad_8
 PAD 8 HOT CUE +SHIFT deck 2,in,11,Note,7,side2.pad_8
-PAD 8 HOT CUE deck 2 LED,out,9,Note,7,side2.hotcue_8
-PAD 1 PAD FX 1 deck 2,in,9,Note,16,side2.pad_1
+PAD 8 HOT CUE deck 2 LED,out,10,Note,7,side2.hotcue_8
+PAD 1 PAD FX 1 deck 2,in,10,Note,16,side2.pad_1
 PAD 1 PAD FX 1 +SHIFT deck 2,in,11,Note,16,side2.pad_1
-PAD 1 PAD FX 1 deck 2 LED,out,9,Note,16,side2.pad_fx_1
-PAD 2 PAD FX 1 deck 2,in,9,Note,17,side2.pad_2
+PAD 1 PAD FX 1 deck 2 LED,out,10,Note,16,side2.pad_fx_1
+PAD 2 PAD FX 1 deck 2,in,10,Note,17,side2.pad_2
 PAD 2 PAD FX 1 +SHIFT deck 2,in,11,Note,17,side2.pad_2
-PAD 2 PAD FX 1 deck 2 LED,out,9,Note,17,side2.pad_fx_2
-PAD 3 PAD FX 1 deck 2,in,9,Note,18,side2.pad_3
+PAD 2 PAD FX 1 deck 2 LED,out,10,Note,17,side2.pad_fx_2
+PAD 3 PAD FX 1 deck 2,in,10,Note,18,side2.pad_3
 PAD 3 PAD FX 1 +SHIFT deck 2,in,11,Note,18,side2.pad_3
-PAD 3 PAD FX 1 deck 2 LED,out,9,Note,18,side2.pad_fx_3
-PAD 4 PAD FX 1 deck 2,in,9,Note,19,side2.pad_4
+PAD 3 PAD FX 1 deck 2 LED,out,10,Note,18,side2.pad_fx_3
+PAD 4 PAD FX 1 deck 2,in,10,Note,19,side2.pad_4
 PAD 4 PAD FX 1 +SHIFT deck 2,in,11,Note,19,side2.pad_4
-PAD 4 PAD FX 1 deck 2 LED,out,9,Note,19,side2.pad_fx_4
-PAD 5 PAD FX 1 deck 2,in,9,Note,20,side2.pad_5
+PAD 4 PAD FX 1 deck 2 LED,out,10,Note,19,side2.pad_fx_4
+PAD 5 PAD FX 1 deck 2,in,10,Note,20,side2.pad_5
 PAD 5 PAD FX 1 +SHIFT deck 2,in,11,Note,20,side2.pad_5
-PAD 5 PAD FX 1 deck 2 LED,out,9,Note,20,side2.pad_fx_5
-PAD 6 PAD FX 1 deck 2,in,9,Note,21,side2.pad_6
+PAD 5 PAD FX 1 deck 2 LED,out,10,Note,20,side2.pad_fx_5
+PAD 6 PAD FX 1 deck 2,in,10,Note,21,side2.pad_6
 PAD 6 PAD FX 1 +SHIFT deck 2,in,11,Note,21,side2.pad_6
-PAD 6 PAD FX 1 deck 2 LED,out,9,Note,21,side2.pad_fx_6
-PAD 7 PAD FX 1 deck 2,in,9,Note,22,side2.pad_7
+PAD 6 PAD FX 1 deck 2 LED,out,10,Note,21,side2.pad_fx_6
+PAD 7 PAD FX 1 deck 2,in,10,Note,22,side2.pad_7
 PAD 7 PAD FX 1 +SHIFT deck 2,in,11,Note,22,side2.pad_7
-PAD 7 PAD FX 1 deck 2 LED,out,9,Note,22,side2.pad_fx_7
-PAD 8 PAD FX 1 deck 2,in,9,Note,23,side2.pad_8
+PAD 7 PAD FX 1 deck 2 LED,out,10,Note,22,side2.pad_fx_7
+PAD 8 PAD FX 1 deck 2,in,10,Note,23,side2.pad_8
 PAD 8 PAD FX 1 +SHIFT deck 2,in,11,Note,23,side2.pad_8
-PAD 8 PAD FX 1 deck 2 LED,out,9,Note,23,side2.pad_fx_8
-PAD 1 BEAT JUMP deck 2,in,9,Note,32,side2.pad_1
+PAD 8 PAD FX 1 deck 2 LED,out,10,Note,23,side2.pad_fx_8
+PAD 1 BEAT JUMP deck 2,in,10,Note,32,side2.pad_1
 PAD 1 BEAT JUMP +SHIFT deck 2,in,11,Note,32,side2.pad_1
-PAD 1 BEAT JUMP deck 2 LED,out,9,Note,32,side2.pad_jump_1
-PAD 2 BEAT JUMP deck 2,in,9,Note,33,side2.pad_2
+PAD 1 BEAT JUMP deck 2 LED,out,10,Note,32,side2.pad_jump_1
+PAD 2 BEAT JUMP deck 2,in,10,Note,33,side2.pad_2
 PAD 2 BEAT JUMP +SHIFT deck 2,in,11,Note,33,side2.pad_2
-PAD 2 BEAT JUMP deck 2 LED,out,9,Note,33,side2.pad_jump_2
-PAD 3 BEAT JUMP deck 2,in,9,Note,34,side2.pad_3
+PAD 2 BEAT JUMP deck 2 LED,out,10,Note,33,side2.pad_jump_2
+PAD 3 BEAT JUMP deck 2,in,10,Note,34,side2.pad_3
 PAD 3 BEAT JUMP +SHIFT deck 2,in,11,Note,34,side2.pad_3
-PAD 3 BEAT JUMP deck 2 LED,out,9,Note,34,side2.pad_jump_3
-PAD 4 BEAT JUMP deck 2,in,9,Note,35,side2.pad_4
+PAD 3 BEAT JUMP deck 2 LED,out,10,Note,34,side2.pad_jump_3
+PAD 4 BEAT JUMP deck 2,in,10,Note,35,side2.pad_4
 PAD 4 BEAT JUMP +SHIFT deck 2,in,11,Note,35,side2.pad_4
-PAD 4 BEAT JUMP deck 2 LED,out,9,Note,35,side2.pad_jump_4
-PAD 5 BEAT JUMP deck 2,in,9,Note,36,side2.pad_5
+PAD 4 BEAT JUMP deck 2 LED,out,10,Note,35,side2.pad_jump_4
+PAD 5 BEAT JUMP deck 2,in,10,Note,36,side2.pad_5
 PAD 5 BEAT JUMP +SHIFT deck 2,in,11,Note,36,side2.pad_5
-PAD 5 BEAT JUMP deck 2 LED,out,9,Note,36,side2.pad_jump_5
-PAD 6 BEAT JUMP deck 2,in,9,Note,37,side2.pad_6
+PAD 5 BEAT JUMP deck 2 LED,out,10,Note,36,side2.pad_jump_5
+PAD 6 BEAT JUMP deck 2,in,10,Note,37,side2.pad_6
 PAD 6 BEAT JUMP +SHIFT deck 2,in,11,Note,37,side2.pad_6
-PAD 6 BEAT JUMP deck 2 LED,out,9,Note,37,side2.pad_jump_6
-PAD 7 BEAT JUMP deck 2,in,9,Note,38,side2.pad_7
+PAD 6 BEAT JUMP deck 2 LED,out,10,Note,37,side2.pad_jump_6
+PAD 7 BEAT JUMP deck 2,in,10,Note,38,side2.pad_7
 PAD 7 BEAT JUMP +SHIFT deck 2,in,11,Note,38,side2.pad_7
-PAD 7 BEAT JUMP deck 2 LED,out,9,Note,38,side2.pad_jump_7
-PAD 8 BEAT JUMP deck 2,in,9,Note,39,side2.pad_8
+PAD 7 BEAT JUMP deck 2 LED,out,10,Note,38,side2.pad_jump_7
+PAD 8 BEAT JUMP deck 2,in,10,Note,39,side2.pad_8
 PAD 8 BEAT JUMP +SHIFT deck 2,in,11,Note,39,side2.pad_8
-PAD 8 BEAT JUMP deck 2 LED,out,9,Note,39,side2.pad_jump_8
-PAD 1 SAMPLER deck 2,in,9,Note,48,side2.pad_1
+PAD 8 BEAT JUMP deck 2 LED,out,10,Note,39,side2.pad_jump_8
+PAD 1 SAMPLER deck 2,in,10,Note,48,side2.pad_1
 PAD 1 SAMPLER +SHIFT deck 2,in,11,Note,48,side2.pad_1
-PAD 1 SAMPLER deck 2 LED,out,9,Note,48,side2.pad_sampler_1
-PAD 2 SAMPLER deck 2,in,9,Note,49,side2.pad_2
+PAD 1 SAMPLER deck 2 LED,out,10,Note,48,side2.pad_sampler_1
+PAD 2 SAMPLER deck 2,in,10,Note,49,side2.pad_2
 PAD 2 SAMPLER +SHIFT deck 2,in,11,Note,49,side2.pad_2
-PAD 2 SAMPLER deck 2 LED,out,9,Note,49,side2.pad_sampler_2
-PAD 3 SAMPLER deck 2,in,9,Note,50,side2.pad_3
+PAD 2 SAMPLER deck 2 LED,out,10,Note,49,side2.pad_sampler_2
+PAD 3 SAMPLER deck 2,in,10,Note,50,side2.pad_3
 PAD 3 SAMPLER +SHIFT deck 2,in,11,Note,50,side2.pad_3
-PAD 3 SAMPLER deck 2 LED,out,9,Note,50,side2.pad_sampler_3
-PAD 4 SAMPLER deck 2,in,9,Note,51,side2.pad_4
+PAD 3 SAMPLER deck 2 LED,out,10,Note,50,side2.pad_sampler_3
+PAD 4 SAMPLER deck 2,in,10,Note,51,side2.pad_4
 PAD 4 SAMPLER +SHIFT deck 2,in,11,Note,51,side2.pad_4
-PAD 4 SAMPLER deck 2 LED,out,9,Note,51,side2.pad_sampler_4
-PAD 5 SAMPLER deck 2,in,9,Note,52,side2.pad_5
+PAD 4 SAMPLER deck 2 LED,out,10,Note,51,side2.pad_sampler_4
+PAD 5 SAMPLER deck 2,in,10,Note,52,side2.pad_5
 PAD 5 SAMPLER +SHIFT deck 2,in,11,Note,52,side2.pad_5
-PAD 5 SAMPLER deck 2 LED,out,9,Note,52,side2.pad_sampler_5
-PAD 6 SAMPLER deck 2,in,9,Note,53,side2.pad_6
+PAD 5 SAMPLER deck 2 LED,out,10,Note,52,side2.pad_sampler_5
+PAD 6 SAMPLER deck 2,in,10,Note,53,side2.pad_6
 PAD 6 SAMPLER +SHIFT deck 2,in,11,Note,53,side2.pad_6
-PAD 6 SAMPLER deck 2 LED,out,9,Note,53,side2.pad_sampler_6
-PAD 7 SAMPLER deck 2,in,9,Note,54,side2.pad_7
+PAD 6 SAMPLER deck 2 LED,out,10,Note,53,side2.pad_sampler_6
+PAD 7 SAMPLER deck 2,in,10,Note,54,side2.pad_7
 PAD 7 SAMPLER +SHIFT deck 2,in,11,Note,54,side2.pad_7
-PAD 7 SAMPLER deck 2 LED,out,9,Note,54,side2.pad_sampler_7
-PAD 8 SAMPLER deck 2,in,9,Note,55,side2.pad_8
+PAD 7 SAMPLER deck 2 LED,out,10,Note,54,side2.pad_sampler_7
+PAD 8 SAMPLER deck 2,in,10,Note,55,side2.pad_8
 PAD 8 SAMPLER +SHIFT deck 2,in,11,Note,55,side2.pad_8
-PAD 8 SAMPLER deck 2 LED,out,9,Note,55,side2.pad_sampler_8
-PAD 1 BEAT LOOP deck 2,in,9,Note,96,side2.pad_1
+PAD 8 SAMPLER deck 2 LED,out,10,Note,55,side2.pad_sampler_8
+PAD 1 BEAT LOOP deck 2,in,10,Note,96,side2.pad_1
 PAD 1 BEAT LOOP +SHIFT deck 2,in,11,Note,96,side2.pad_1
-PAD 1 BEAT LOOP deck 2 LED,out,9,Note,96,side2.pad_loop_1
-PAD 2 BEAT LOOP deck 2,in,9,Note,97,side2.pad_2
+PAD 1 BEAT LOOP deck 2 LED,out,10,Note,96,side2.pad_loop_1
+PAD 2 BEAT LOOP deck 2,in,10,Note,97,side2.pad_2
 PAD 2 BEAT LOOP +SHIFT deck 2,in,11,Note,97,side2.pad_2
-PAD 2 BEAT LOOP deck 2 LED,out,9,Note,97,side2.pad_loop_2
-PAD 3 BEAT LOOP deck 2,in,9,Note,98,side2.pad_3
+PAD 2 BEAT LOOP deck 2 LED,out,10,Note,97,side2.pad_loop_2
+PAD 3 BEAT LOOP deck 2,in,10,Note,98,side2.pad_3
 PAD 3 BEAT LOOP +SHIFT deck 2,in,11,Note,98,side2.pad_3
-PAD 3 BEAT LOOP deck 2 LED,out,9,Note,98,side2.pad_loop_3
-PAD 4 BEAT LOOP deck 2,in,9,Note,99,side2.pad_4
+PAD 3 BEAT LOOP deck 2 LED,out,10,Note,98,side2.pad_loop_3
+PAD 4 BEAT LOOP deck 2,in,10,Note,99,side2.pad_4
 PAD 4 BEAT LOOP +SHIFT deck 2,in,11,Note,99,side2.pad_4
-PAD 4 BEAT LOOP deck 2 LED,out,9,Note,99,side2.pad_loop_4
-PAD 5 BEAT LOOP deck 2,in,9,Note,100,side2.pad_5
+PAD 4 BEAT LOOP deck 2 LED,out,10,Note,99,side2.pad_loop_4
+PAD 5 BEAT LOOP deck 2,in,10,Note,100,side2.pad_5
 PAD 5 BEAT LOOP +SHIFT deck 2,in,11,Note,100,side2.pad_5
-PAD 5 BEAT LOOP deck 2 LED,out,9,Note,100,side2.pad_loop_5
-PAD 6 BEAT LOOP deck 2,in,9,Note,101,side2.pad_6
+PAD 5 BEAT LOOP deck 2 LED,out,10,Note,100,side2.pad_loop_5
+PAD 6 BEAT LOOP deck 2,in,10,Note,101,side2.pad_6
 PAD 6 BEAT LOOP +SHIFT deck 2,in,11,Note,101,side2.pad_6
-PAD 6 BEAT LOOP deck 2 LED,out,9,Note,101,side2.pad_loop_6
-PAD 7 BEAT LOOP deck 2,in,9,Note,102,side2.pad_7
+PAD 6 BEAT LOOP deck 2 LED,out,10,Note,101,side2.pad_loop_6
+PAD 7 BEAT LOOP deck 2,in,10,Note,102,side2.pad_7
 PAD 7 BEAT LOOP +SHIFT deck 2,in,11,Note,102,side2.pad_7
-PAD 7 BEAT LOOP deck 2 LED,out,9,Note,102,side2.pad_loop_7
-PAD 8 BEAT LOOP deck 2,in,9,Note,103,side2.pad_8
+PAD 7 BEAT LOOP deck 2 LED,out,10,Note,102,side2.pad_loop_7
+PAD 8 BEAT LOOP deck 2,in,10,Note,103,side2.pad_8
 PAD 8 BEAT LOOP +SHIFT deck 2,in,11,Note,103,side2.pad_8
-PAD 8 BEAT LOOP deck 2 LED,out,9,Note,103,side2.pad_loop_8
-PAD 1 KEY SHIFT deck 2,in,9,Note,112,side2.pad_1
+PAD 8 BEAT LOOP deck 2 LED,out,10,Note,103,side2.pad_loop_8
+PAD 1 KEY SHIFT deck 2,in,10,Note,112,side2.pad_1
 PAD 1 KEY SHIFT +SHIFT deck 2,in,11,Note,112,side2.pad_1
-PAD 1 KEY SHIFT deck 2 LED,out,9,Note,112,side2.pad_key_1
-PAD 2 KEY SHIFT deck 2,in,9,Note,113,side2.pad_2
+PAD 1 KEY SHIFT deck 2 LED,out,10,Note,112,side2.pad_key_1
+PAD 2 KEY SHIFT deck 2,in,10,Note,113,side2.pad_2
 PAD 2 KEY SHIFT +SHIFT deck 2,in,11,Note,113,side2.pad_2
-PAD 2 KEY SHIFT deck 2 LED,out,9,Note,113,side2.pad_key_2
-PAD 3 KEY SHIFT deck 2,in,9,Note,114,side2.pad_3
+PAD 2 KEY SHIFT deck 2 LED,out,10,Note,113,side2.pad_key_2
+PAD 3 KEY SHIFT deck 2,in,10,Note,114,side2.pad_3
 PAD 3 KEY SHIFT +SHIFT deck 2,in,11,Note,114,side2.pad_3
-PAD 3 KEY SHIFT deck 2 LED,out,9,Note,114,side2.pad_key_3
-PAD 4 KEY SHIFT deck 2,in,9,Note,115,side2.pad_4
+PAD 3 KEY SHIFT deck 2 LED,out,10,Note,114,side2.pad_key_3
+PAD 4 KEY SHIFT deck 2,in,10,Note,115,side2.pad_4
 PAD 4 KEY SHIFT +SHIFT deck 2,in,11,Note,115,side2.pad_4
-PAD 4 KEY SHIFT deck 2 LED,out,9,Note,115,side2.pad_key_4
-PAD 5 KEY SHIFT deck 2,in,9,Note,116,side2.pad_5
+PAD 4 KEY SHIFT deck 2 LED,out,10,Note,115,side2.pad_key_4
+PAD 5 KEY SHIFT deck 2,in,10,Note,116,side2.pad_5
 PAD 5 KEY SHIFT +SHIFT deck 2,in,11,Note,116,side2.pad_5
-PAD 5 KEY SHIFT deck 2 LED,out,9,Note,116,side2.pad_key_5
-PAD 6 KEY SHIFT deck 2,in,9,Note,117,side2.pad_6
+PAD 5 KEY SHIFT deck 2 LED,out,10,Note,116,side2.pad_key_5
+PAD 6 KEY SHIFT deck 2,in,10,Note,117,side2.pad_6
 PAD 6 KEY SHIFT +SHIFT deck 2,in,11,Note,117,side2.pad_6
-PAD 6 KEY SHIFT deck 2 LED,out,9,Note,117,side2.pad_key_6
-PAD 7 KEY SHIFT deck 2,in,9,Note,118,side2.pad_7
+PAD 6 KEY SHIFT deck 2 LED,out,10,Note,117,side2.pad_key_6
+PAD 7 KEY SHIFT deck 2,in,10,Note,118,side2.pad_7
 PAD 7 KEY SHIFT +SHIFT deck 2,in,11,Note,118,side2.pad_7
-PAD 7 KEY SHIFT deck 2 LED,out,9,Note,118,side2.pad_key_7
-PAD 8 KEY SHIFT deck 2,in,9,Note,119,side2.pad_8
+PAD 7 KEY SHIFT deck 2 LED,out,10,Note,118,side2.pad_key_7
+PAD 8 KEY SHIFT deck 2,in,10,Note,119,side2.pad_8
 PAD 8 KEY SHIFT +SHIFT deck 2,in,11,Note,119,side2.pad_8
-PAD 8 KEY SHIFT deck 2 LED,out,9,Note,119,side2.pad_key_8
+PAD 8 KEY SHIFT deck 2 LED,out,10,Note,119,side2.pad_key_8
 CFX CH1,in,7,Cc,23,side1.filter
 CFX CH2,in,7,Cc,24,side2.filter
 CROSSFADER,in,7,Cc,31,mixer.crossfader
