@@ -51,6 +51,7 @@ mod migrate;
 mod mix_link;
 mod mixxx_host;
 mod mixxx_update;
+mod netspeakers;
 mod pads;
 mod playhead;
 mod preview_player;
@@ -65,6 +66,7 @@ mod shortcuts;
 mod stems_cache;
 mod tag_editor;
 mod ui;
+mod upnp_app;
 mod workers;
 
 use std::path::PathBuf;

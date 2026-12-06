@@ -302,12 +302,16 @@ format), playlist folders with a smart playlist and the suggestions panel.*
   from the `third_party/link` submodule with the C++ compiler Rust already needs (no CMake, no libclang).
   "Ableton Link" is a name of Ableton AG. Details: [docs/sync.md](docs/sync.md).
 
-### AirPlay
+### Network speakers (AirPlay, Sonos, DLNA)
 
-* **AirPlay output** (*Settings → Audio → AirPlay*): CrateDeck sends the master
-  itself to AirPlay 1 speakers (several in sync, volume each), made for Automix
-  and parties. AirPlay delays by about 2 s; the headphones stay undelayed and
-  the top bar shows the delay. AirPlay-2-only devices are marked. Details:
+* **Network speakers** (*Settings → Audio → Network speakers*): one list for AirPlay and Sonos/DLNA speakers, each
+  device once with the route that works. CrateDeck sends the master itself to AirPlay 1 speakers (several in sync,
+  volume each) and plays it on **Sonos** (also groups, rooms with their own volume, title in the Sonos app) and
+  other **DLNA/UPnP-AV** renderers by serving the master as an HTTP stream and telling the speaker over UPnP to
+  play it. Made for Automix and parties: AirPlay delays by about 2 s, Sonos/DLNA by several seconds; the headphones
+  stay undelayed and the top bar shows the delay. Windows asks once for the firewall (the speakers fetch the sound
+  from this computer). A "network monitor" shows what the devices announce. **Tested against a pretend Sonos only –
+  no real speaker was available.** Details: [docs/network-speakers.md](docs/network-speakers.md),
   [docs/airplay.md](docs/airplay.md).
 
 ### Live broadcast and sandbox

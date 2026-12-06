@@ -307,13 +307,18 @@ Format), Playlist-Ordner mit einer Smart Playlist und die Vorschläge.*
   `third_party/link` mit dem C++-Compiler gebaut, den Rust ohnehin braucht (kein CMake, kein libclang). „Ableton Link“
   ist eine Bezeichnung der Ableton AG. Details (Englisch): [docs/sync.md](docs/sync.md).
 
-### AirPlay
+### Netzwerk-Lautsprecher (AirPlay, Sonos, DLNA)
 
-* **AirPlay-Ausgabe** (*Einstellungen → Audio → AirPlay*): CrateDeck sendet den
-  Master selbst an AirPlay-1-Lautsprecher (mehrere im Gleichlauf, je eine
-  Lautstärke), gedacht für Automix und Partys. AirPlay verzögert um etwa 2 s;
-  der Kopfhörer bleibt unverzögert, die Kopfleiste zeigt die Verzögerung.
-  Nur-AirPlay-2-Geräte werden markiert. Details (Englisch): [docs/airplay.md](docs/airplay.md).
+* **Netzwerk-Lautsprecher** (*Einstellungen → Audio → Netzwerk-Lautsprecher*): eine Liste für AirPlay- und
+  Sonos-/DLNA-Lautsprecher, jedes Gerät einmal mit dem Weg, der funktioniert. CrateDeck sendet den Master selbst an
+  AirPlay-1-Lautsprecher (mehrere im Gleichlauf, je eine Lautstärke) und spielt ihn auf **Sonos** (auch Gruppen, Räume
+  mit eigener Lautstärke, Titel in der Sonos-App) und anderen **DLNA-/UPnP-AV-Geräten**: Der Master wird als
+  HTTP-Stream bereitgestellt, der Lautsprecher bekommt per UPnP den Auftrag, ihn abzuspielen. Gedacht für Automix und
+  Partys: AirPlay verzögert um etwa 2 s, Sonos/DLNA um einige Sekunden; der Kopfhörer bleibt unverzögert, die
+  Kopfleiste zeigt die Verzögerung. Windows fragt einmal nach der Firewall (die Lautsprecher holen den Ton von diesem
+  Rechner). Ein „Netzwerk-Monitor“ zeigt, was die Geräte melden. **Nur gegen eine nachgebaute Sonos getestet – kein
+  echter Lautsprecher.** Details (Englisch): [docs/network-speakers.md](docs/network-speakers.md),
+  [docs/airplay.md](docs/airplay.md).
 
 ### Live senden und Sandbox
 

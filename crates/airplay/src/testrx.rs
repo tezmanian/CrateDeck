@@ -456,6 +456,7 @@ impl TestReceiver {
             password: self.cfg.password.is_some(),
             sample_rate: 44_100,
             channels: 2,
+            raw_txt: Vec::new(),
         }
     }
 

@@ -1,5 +1,8 @@
 # AirPlay output
 
+> AirPlay is one of two routes of the common list **Network speakers** (the other one is Sonos/DLNA over UPnP, see
+> [network-speakers.md](network-speakers.md)). Sonos is always played over UPnP.
+
 CrateDeck can send the master to AirPlay speakers on its own (`crates/airplay`,
 an AirPlay 1 / RAOP sender). It does not depend on the operating system's
 AirPlay, so it works the same on Windows, macOS and Linux.

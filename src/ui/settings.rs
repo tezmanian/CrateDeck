@@ -367,7 +367,7 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     )
     .on_hover_text(tr("Die Engine läuft auf einem Zeitgeber – nützlich auf einem Rechner ohne passenden Ausgang. Wird mit „Übernehmen“ aktiv."));
     ui.add_space(6.0);
-    super::airplay_ui::section(app, ui);
+    super::netspk_ui::section(app, ui);
     super::live_ui::inputs_section(app, ui);
     app.settings.audio = Some(pending);
 }

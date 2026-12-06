@@ -38,6 +38,8 @@ pub struct AirplayConfig {
     pub mode: Mode,
     /// Target latency in seconds.
     pub latency_secs: f64,
+    /// Speakers (ids) to try AirPlay 1 on although they say "AirPlay 2 only".
+    pub force_airplay1: Vec<String>,
 }
 
 impl Default for AirplayConfig {
@@ -48,6 +50,7 @@ impl Default for AirplayConfig {
             volumes: HashMap::new(),
             mode: Mode::Extra,
             latency_secs: 2.0,
+            force_airplay1: Vec::new(),
         }
     }
 }
@@ -115,15 +118,6 @@ fn error_text(e: &airplay::Error) -> String {
     }
 }
 
-/// How a speaker shows in the list.
-pub fn support_text(s: Support) -> Option<&'static str> {
-    match s {
-        Support::Yes => None,
-        Support::AirPlay2Only => Some(tr("nicht unterstützt (nur AirPlay 2)")),
-        Support::NoCodec => Some(tr("nicht unterstützt (Format)")),
-    }
-}
-
 impl CrateDeckApp {
     /// Settings changed: apply at the next opportunity.
     pub fn airplay_refresh(&mut self) {
@@ -168,7 +162,11 @@ impl CrateDeckApp {
         self.airplay
             .devices
             .iter()
-            .filter(|d| self.cfg.airplay.selected.contains(&d.id) && d.support() == Support::Yes)
+            .filter(|d| {
+                self.cfg.airplay.selected.contains(&d.id)
+                    && (d.support() == Support::Yes
+                        || self.cfg.airplay.force_airplay1.contains(&d.id))
+            })
             .map(|d| DeviceSpec {
                 info: d.clone(),
                 password: d.password.then(|| self.airplay_password(&d.id)).flatten(),
@@ -312,25 +310,6 @@ impl CrateDeckApp {
                 self.airplay.sent_title = key;
             }
         }
-    }
-
-    /// "AirPlay: 2 Lautsprecher · ca. 1,8 s Verzögerung" for the top bar.
-    pub fn airplay_summary(&self) -> Option<String> {
-        let o = self.airplay.output.as_ref()?;
-        let playing = o
-            .status()
-            .iter()
-            .filter(|s| s.state == DeviceState::Playing)
-            .count();
-        let delay = o.delay_secs();
-        Some(if playing == 0 {
-            tr("AirPlay: verbindet …").to_string()
-        } else {
-            tf!(
-                "AirPlay: {playing} Lautsprecher · ca. {delay:.1} s Verzögerung",
-                "AirPlay: {playing} speaker(s) · about {delay:.1} s delay"
-            )
-        })
     }
 
     /// Speakers for MCP: found ones with their state.

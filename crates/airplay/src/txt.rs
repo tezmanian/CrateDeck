@@ -48,6 +48,9 @@ pub struct DeviceInfo {
     pub sample_rate: u32,
     /// Channels (`ch`).
     pub channels: u8,
+    /// Every TXT entry the device announced, as sent (for the network
+    /// monitor and bug reports).
+    pub raw_txt: Vec<(String, String)>,
 }
 
 fn list(v: Option<&String>) -> Vec<u8> {
@@ -88,6 +91,12 @@ impl DeviceInfo {
             password: flag(txt.get("pw")),
             sample_rate: txt.get("sr").and_then(|s| s.parse().ok()).unwrap_or(44_100),
             channels: txt.get("ch").and_then(|s| s.parse().ok()).unwrap_or(2),
+            raw_txt: {
+                let mut v: Vec<(String, String)> =
+                    txt.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+                v.sort();
+                v
+            },
         }
     }
 

@@ -43,8 +43,16 @@ impl Discovery {
                                     .map(|v| (k.to_string(), v.to_string()))
                             })
                             .collect();
-                        let d =
+                        let mut d =
                             DeviceInfo::from_txt(info.get_fullname(), addr, info.get_port(), &txt);
+                        // Everything the device announced, for the network monitor.
+                        let mut all: Vec<(String, String)> = info
+                            .get_properties()
+                            .iter()
+                            .map(|p| (p.key().to_string(), p.val_str().to_string()))
+                            .collect();
+                        all.sort();
+                        d.raw_txt = all;
                         if let Ok(mut l) = list.lock() {
                             l.retain(|x| x.id != d.id);
                             l.push(d);

@@ -377,6 +377,8 @@ pub struct CrateDeckApp {
     pub preview: crate::preview_player::PreviewPlayer,
     /// AirPlay speakers.
     pub airplay: crate::airplay_app::AirplayState,
+    /// UPnP / DLNA / Sonos speakers.
+    pub upnp: crate::upnp_app::UpnpState,
     /// Sandbox (headphones only).
     pub sandbox: crate::sandbox_app::SandboxState,
     /// MIDI Clock out: the running sender and the settings it runs with.
@@ -552,6 +554,7 @@ impl CrateDeckApp {
             files: crate::file_state::FileState::new(cc.egui_ctx.clone()),
             preview: Default::default(),
             airplay: Default::default(),
+            upnp: Default::default(),
             sandbox: Default::default(),
             clock: None,
             #[cfg(has_link)]
@@ -2539,6 +2542,7 @@ impl eframe::App for CrateDeckApp {
         self.clock_tick();
         self.link_tick();
         self.airplay_tick();
+        self.upnp_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.controller_tick(ctx);
         self.update_display_positions(dt);

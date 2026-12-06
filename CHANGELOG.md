@@ -8,6 +8,17 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Network speakers: Sonos and DLNA next to AirPlay.** New crate `crates/upnp-out` (SSDP search on all interfaces,
+  device description, SOAP `AVTransport`/`RenderingControl`, Sonos zone groups with the coordinator, DIDL-Lite, an
+  HTTP stream server with a random token and ICY titles, a pretend Sonos for tests). The master is encoded once to MP3
+  320 kbit/s and served to all speakers; the Sonos is told to play `x-rincon-mp3radio://…`, other renderers get
+  `http://…`; a speaker that stops by itself is started again. *Settings → Audio → Network speakers* replaces the
+  AirPlay section: one list (name/room, route, status, volume, delay), Sonos groups with their rooms, each device once
+  with the route that works, a shared "also / only" mode, "network: n speakers · about s delay" in the top bar
+  (headphones stay undelayed), a "Try AirPlay 1 anyway" switch for devices that say "AirPlay 2 only" and a network
+  monitor with the announced TXT entries and UPnP descriptions. MCP: `list_network_speakers`,
+  `set_network_speakers`, `get_status.network_speakers`. The whole path is tested against the pretend Sonos in CI;
+  **no real speaker was available** (`docs/QA.md` 11c, `docs/network-speakers.md`).
 - **HID controllers:** new crate `crates/hid-ctl` (device search every 2 s by vendor/product/usage page/usage/
   interface, one reader/writer thread per device with a time-limited read and a write queue, unplug and replug without
   a restart, recordings of input reports, udev rules `packaging/linux/70-cratedeck-hid.rules` in the tarball and

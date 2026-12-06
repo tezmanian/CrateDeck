@@ -461,6 +461,32 @@ oder `shairport-sync -a Test` auf einem Linux-Rechner im selben Netz.
 - [ ] **Automix 1 Stunde** auf AirPlay: keine Aussetzer, Verzögerung bleibt stabil.
 - [ ] Das Ganze unter **Windows** (Firewall-Abfrage), **macOS** und **Linux**.
 
+### 11c-2. Sonos und DLNA (Netzwerk-Lautsprecher)
+
+Siehe [network-speakers.md](network-speakers.md). Nötig: eine echte Sonos (René), möglichst zwei Räume; wenn vorhanden
+ein DLNA-Gerät (AV-Receiver, Smart-TV). Bisher nur gegen die nachgebaute Sonos getestet.
+
+- [ ] **Ein Raum:** *Einstellungen → Audio → Netzwerk-Lautsprecher*: die Sonos erscheint **einmal** mit „Sonos“ (auch wenn sie
+  sich als AirPlay-Gerät meldet). Häkchen: Ton nach einigen Sekunden, Kopfleiste „Netzwerk: 1 Lautsprecher · ca. 6 s
+  Verzögerung“, Kopfhörer ohne Verzögerung.
+- [ ] **Windows-Firewall:** beim ersten Start fragt Windows; nach „Erlauben“ spielt es. Ohne Erlauben: Meldung „Stream nicht
+  gefunden (Firewall?)“ (UPnP-Fehler 716) statt Stille ohne Hinweis.
+- [ ] **Eine Gruppe** (zwei Räume in der Sonos-App gruppieren): eine Zeile mit den Räumen darunter, Ton in beiden Räumen im
+  Gleichlauf, Lautstärke je Raum einzeln regelbar. Gruppe auflösen: die Liste folgt nach ~10 s.
+- [ ] **Lautstärke** aus CrateDeck ändert die Lautstärke der Sonos (auch in der Sonos-App sichtbar).
+- [ ] **Titel in der Sonos-App:** zeigt den Titel des hörbar führenden Tracks (ICY), wechselt mit Automix.
+- [ ] **Eine Stunde Automix:** keine Aussetzer, Verzögerung bleibt stabil.
+- [ ] **WLAN kurz trennen** (Sonos oder Rechner, 10–20 s): Statuszeile „gestoppt“/Fehler, danach spielt es von selbst wieder.
+- [ ] **Nur Netzwerk:** Soundkarte schweigt, Kopfhörer läuft; Häkchen weg: Soundkarte spielt wieder.
+- [ ] **Sandbox an:** der Master (und damit Sonos) läuft unverändert weiter.
+- [ ] **Netzwerk-Monitor:** zeigt die TXT-Einträge der Sonos als AirPlay-Gerät (falls sie sich so meldet) und ihre
+  UPnP-Beschreibung; „Kopieren“ funktioniert. Das Ergebnis (insbesondere `et`, `cn`, `sf`/`flags`, `am`) an den
+  Fehlerbericht hängen: Daraus lässt sich ablesen, warum CrateDeck sie als „nur AirPlay 2“ einstuft.
+- [ ] **„AirPlay 1 trotzdem versuchen“** bei einem Gerät, das „nur AirPlay 2“ meldet (HomePod, neuere Sonos): Das Ergebnis
+  (spielt / Aussetzer / abgelehnt) notieren.
+- [ ] **DLNA-Gerät** (falls vorhanden): erscheint als „DLNA“, spielt den Stream (Plain-`http://`), Lautstärke und Stopp gehen.
+- [ ] Unter **macOS** und **Linux** (Firewall des Systems; mehrere Netzwerkkarten: die richtige wird benutzt).
+
 ## 11d. Sync: MIDI Clock und Ableton Link
 
 Siehe [sync.md](sync.md).
@@ -555,6 +581,7 @@ genannten Abschnitten dieser Datei.
 | MIDI Clock | Zeittests der Planung, Jitter gemessen | Drumcomputer/Synthesizer mit MIDI-Eingang | 11d |
 | Ableton Link | gebaut aus dem Link-Quelltext, Adaptertests | eine zweite Link-App (Ableton Live, Traktor, …) im selben Netz, je System | 11d |
 | AirPlay | Protokolltests, Gegenstelle simuliert | echte AirPlay-1-Lautsprecher (mehrere, mit und ohne Passwort) | 11c |
+| Sonos, DLNA (UPnP) | nachgebaute Sonos (Suche, SOAP, Stream, Titel, Neustart), Merge der Liste | eine echte Sonos (ein Raum, eine Gruppe), Windows-Firewall, möglichst ein DLNA-Gerät | 11c-2 |
 | Icecast/Shoutcast | Server simuliert | ein Icecast-Server (und möglichst Shoutcast) | 11a |
 | KI-Stems (HTDemucs) und DSP-Rückfall | Modell-Download-Logik, Rückfall | Download des Modells, Laufzeit auf schwächerem Rechner | 4 |
 | Pakete: Windows-Installer, macOS-App, Linux-Tarball und AppImage | CI baut sie | Start auf je einem sauberen Rechner; macOS: Signierung/Notarisierung, „Eingabeüberwachung“; Linux: AppImage auf mindestens zwei Distributionen, udev-Regel | – (README, Release-Seite) |

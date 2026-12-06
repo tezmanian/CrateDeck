@@ -33,6 +33,8 @@ pub struct AppConfig {
     pub sync: SyncConfig,
     /// HID controllers.
     pub hid: HidConfig,
+    /// UPnP / DLNA / Sonos speakers.
+    pub upnp: UpnpConfig,
     /// Lighting a controller has on its own (base of the Starlight): its
     /// own show, the level of the deck, or dark.
     #[serde(default)]
@@ -193,6 +195,7 @@ impl Default for AppConfig {
             midi_base_light: Default::default(),
             sync: Default::default(),
             hid: Default::default(),
+            upnp: Default::default(),
             record_format: RecordFormat::Wav,
             record_dir: None,
             ui_zoom: 1.0,
@@ -426,6 +429,32 @@ mod deck_count_tests {
         assert_eq!(c.decks(), 2);
         let four: AppConfig = toml::from_str("deck_count = 4\n").unwrap();
         assert_eq!(four.decks(), 4);
+    }
+}
+
+/// Settings of the UPnP / DLNA / Sonos speakers (the common list shows them
+/// next to AirPlay).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpnpConfig {
+    /// Chosen speakers (UPnP ids; a Sonos group by its coordinator).
+    pub selected: Vec<String>,
+    /// Names of chosen speakers (shown while they are not found).
+    pub names: std::collections::BTreeMap<String, String>,
+    /// Volume per speaker or room 0..1.
+    pub volumes: std::collections::BTreeMap<String, f32>,
+    /// The delay shown for these speakers in seconds (display only).
+    pub display_delay_secs: f32,
+}
+
+impl Default for UpnpConfig {
+    fn default() -> Self {
+        Self {
+            selected: Vec::new(),
+            names: Default::default(),
+            volumes: Default::default(),
+            display_delay_secs: 6.0,
+        }
     }
 }
 
