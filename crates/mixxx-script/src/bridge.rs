@@ -52,6 +52,12 @@ pub trait Backend {
     fn soft_takeover_ignore_next(&mut self, group: &str, key: &str);
     /// Raw MIDI bytes to the controller (LEDs, SysEx).
     fn send_midi(&mut self, bytes: &[u8]);
+    /// A HID report to the controller (`kind`, report id, data without id).
+    fn send_hid(&mut self, _kind: crate::HidReport, _id: u8, _data: &[u8]) {}
+    /// A HID report read on request (empty = none).
+    fn get_hid(&mut self, _kind: crate::HidReport, _id: u8) -> Vec<u8> {
+        Vec::new()
+    }
     /// A line for the log.
     fn log(&mut self, text: &str);
 }
@@ -92,15 +98,62 @@ pub struct BridgeHost<B: Backend> {
     /// Values scripts wrote to controls CrateDeck does not have (read back).
     shadow: BTreeMap<(String, String), f64>,
     read_file: FileReader,
+    scratch: [ScratchState; 4],
+}
+
+/// Velocity scratching as the HID scripts do it (`scratch2_enable`,
+/// `scratch2`, `jog`): the velocity is turned into whole ticks of the jog
+/// path, once per millisecond, so a flood of small reports gives an even
+/// movement (ticks are bundled per tick of the script thread).
+#[derive(Default, Clone, Copy)]
+struct ScratchState {
+    on: bool,
+    /// Audio seconds per second (1.0 = normal speed).
+    vel: f64,
+    /// Ticks not yet sent.
+    frac: f64,
+    at: Option<Instant>,
+}
+
+/// Audio seconds one tick stands for (600 ticks per turn at 33⅓ rpm).
+const SECS_PER_TICK: f64 = 60.0 / (100.0 / 3.0) / 600.0;
+
+fn deck_group(g: &str) -> Option<usize> {
+    let n: usize = g
+        .strip_prefix("[Channel")?
+        .strip_suffix(']')?
+        .parse()
+        .ok()?;
+    (1..=4).contains(&n).then_some(n - 1)
 }
 
 impl<B: Backend> BridgeHost<B> {
+    /// Turn the wheel velocities into ticks (call about every millisecond).
+    pub fn tick_scratch(&mut self, now: Instant) {
+        for d in 0..4 {
+            let s = &mut self.scratch[d];
+            let dt =
+                s.at.map(|t| now.duration_since(t).as_secs_f64())
+                    .unwrap_or(0.0);
+            s.at = Some(now);
+            if s.on {
+                s.frac += s.vel * dt / SECS_PER_TICK;
+            }
+            let n = s.frac.trunc();
+            if n != 0.0 {
+                s.frac -= n;
+                self.backend.scratch_tick(d as u32 + 1, n);
+            }
+        }
+    }
+
     /// A host over `backend`; `read_file` serves `engine.include`.
     pub fn new(backend: B, read_file: impl Fn(&str) -> Option<String> + 'static) -> Self {
         Self {
             backend,
             unmapped: Unmapped::default(),
             shadow: BTreeMap::new(),
+            scratch: [ScratchState::default(); 4],
             read_file: Box::new(read_file),
         }
     }
@@ -119,6 +172,34 @@ impl<B: Backend> Host for BridgeHost<B> {
     }
 
     fn set_value(&mut self, g: &str, k: &str, v: f64) {
+        if let Some(d) = deck_group(g) {
+            let handled = match k {
+                "scratch2_enable" => {
+                    let on = v > 0.5;
+                    if on && !self.scratch[d].on {
+                        self.scratch[d] = ScratchState {
+                            on: true,
+                            ..Default::default()
+                        };
+                        self.backend
+                            .scratch_enable(d as u32 + 1, 600.0, 100.0 / 3.0, 0.0, 0.0);
+                    } else if !on && self.scratch[d].on {
+                        self.scratch[d] = ScratchState::default();
+                        self.backend.scratch_disable(d as u32 + 1);
+                    }
+                    true
+                }
+                "scratch2" => {
+                    self.scratch[d].vel = v;
+                    true
+                }
+                _ => false,
+            };
+            if handled {
+                self.shadow.insert((g.to_string(), k.to_string()), v);
+                return;
+            }
+        }
         let Some(t) = table::control(g, k) else {
             self.unmapped.writes.insert(format!("{g} {k}"));
             self.shadow.insert((g.to_string(), k.to_string()), v);
@@ -164,6 +245,12 @@ impl<B: Backend> Host for BridgeHost<B> {
     }
     fn log(&mut self, text: &str) {
         self.backend.log(text);
+    }
+    fn send_hid(&mut self, kind: crate::HidReport, id: u8, data: &[u8]) {
+        self.backend.send_hid(kind, id, data);
+    }
+    fn get_hid(&mut self, kind: crate::HidReport, id: u8) -> Vec<u8> {
+        self.backend.get_hid(kind, id)
     }
     fn soft_takeover(&mut self, g: &str, k: &str, on: bool) {
         self.backend.soft_takeover(g, k, on);
@@ -249,16 +336,36 @@ impl<B: Backend + 'static> Runner<B> {
         let r2 = read.clone();
         let host = Rc::new(RefCell::new(BridgeHost::new(backend, move |n| r2(n))));
         let script = Script::new(host.clone(), Limits::default()).map_err(|e| e.to_string())?;
+        let sources: Vec<String> = preset
+            .scripts
+            .iter()
+            .filter_map(|f| {
+                library(&f.filename)
+                    .map(str::to_string)
+                    .or_else(|| read(&f.filename))
+            })
+            .collect();
         if !preset
             .scripts
             .iter()
             .any(|f| f.filename.ends_with("common-controller-scripts.js"))
         {
+            let clash = crate::clashing_names(&sources);
+            let src = if clash.is_empty() {
+                crate::COMMON_SCRIPTS.to_string()
+            } else {
+                crate::common_without(&clash)
+            };
             script
-                .eval(crate::COMMON_SCRIPTS)
+                .eval(&src)
                 .map_err(|e| format!("common-controller-scripts.js: {e}"))?;
         }
-        for f in &preset.scripts {
+        script.set_settings(preset.settings.clone());
+        for f in preset
+            .scripts
+            .iter()
+            .filter(|f| !f.filename.ends_with(".qml"))
+        {
             let src = library(&f.filename)
                 .map(str::to_string)
                 .or_else(|| read(&f.filename))
@@ -378,11 +485,37 @@ impl<B: Backend + 'static> Runner<B> {
         true
     }
 
+    /// A HID input report from the controller: handed to
+    /// `Prefix.incomingData(data, length)`. Returns whether the script has
+    /// such a function.
+    pub fn hid(&mut self, data: &[u8]) -> bool {
+        let path = if self.prefix.is_empty() {
+            "incomingData".to_string()
+        } else {
+            format!("{}.incomingData", self.prefix)
+        };
+        let path = if self.script.has_function(&path) {
+            path
+        } else {
+            "incomingData".to_string()
+        };
+        if !self.script.has_function(&path) {
+            return false;
+        }
+        if self.stopped.is_some() {
+            return true;
+        }
+        let r = self.script.call_incoming(&path, data);
+        self.note(r);
+        true
+    }
+
     /// Timers, connections and LEDs; call about every millisecond.
     pub fn tick(&mut self, now: Instant) {
         if self.stopped.is_some() {
             return;
         }
+        self.host.borrow_mut().tick_scratch(now);
         let r = self.script.tick(now);
         self.note(r);
         if now.duration_since(self.last_poll) >= Duration::from_millis(10) {
@@ -452,6 +585,8 @@ impl<B: Backend + 'static> Runner<B> {
 pub enum Msg {
     /// A raw MIDI message from the controller.
     Midi(Vec<u8>),
+    /// A HID input report (with the report id as first byte).
+    Hid(Vec<u8>),
     /// Stop: `shutdown()` is called, the thread ends.
     Stop,
 }
@@ -483,6 +618,11 @@ impl Handle {
     /// The thread's state.
     pub fn status(&self) -> Status {
         self.status.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    /// Pass a HID input report on (never blocks).
+    pub fn send_hid(&self, bytes: &[u8]) {
+        let _ = self.tx.try_send(Msg::Hid(bytes.to_vec()));
     }
 
     /// Stop the thread (calls `shutdown()`) and wait for it.
@@ -528,6 +668,9 @@ pub fn spawn<B: Backend + 'static>(
                 match rx.recv_timeout(Duration::from_millis(1)) {
                     Ok(Msg::Midi(b)) => {
                         runner.message(&b);
+                    }
+                    Ok(Msg::Hid(b)) => {
+                        runner.hid(&b);
                     }
                     Ok(Msg::Stop) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
                         runner.shutdown();
@@ -1028,6 +1171,189 @@ mod tests {
             ex.losses.iter().any(|l| l.contains("pad")),
             "{:?}",
             ex.losses
+        );
+    }
+}
+
+/// HID: synthetic reports through a real Mixxx HID script.
+#[cfg(test)]
+mod hid_tests {
+    use super::*;
+
+    const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/data/mixxx/");
+
+    /// Records the wheel ticks with their time (ms).
+    #[derive(Clone, Default)]
+    struct Ticks(Rc<RefCell<TickLog>>);
+
+    #[derive(Default)]
+    struct TickLog {
+        now_ms: u64,
+        ticks: Vec<(u64, f64)>,
+        on: Vec<u64>,
+        off: Vec<u64>,
+        hid_out: usize,
+    }
+
+    impl Backend for Ticks {
+        fn button(&mut self, _t: &str, _p: bool) {}
+        fn absolute(&mut self, _t: &str, _v: f64) {}
+        fn relative(&mut self, _t: &str, _s: i32) {}
+        fn get(&mut self, _g: &str, _k: &str) -> Option<f64> {
+            None
+        }
+        fn scratch_enable(&mut self, _d: u32, _i: f64, _r: f64, _a: f64, _b: f64) {
+            let mut l = self.0.borrow_mut();
+            let t = l.now_ms;
+            l.on.push(t);
+        }
+        fn scratch_tick(&mut self, _d: u32, t: f64) {
+            let mut l = self.0.borrow_mut();
+            let now = l.now_ms;
+            l.ticks.push((now, t));
+        }
+        fn scratch_disable(&mut self, _d: u32) {
+            let mut l = self.0.borrow_mut();
+            let t = l.now_ms;
+            l.off.push(t);
+        }
+        fn is_scratching(&mut self, _d: u32) -> bool {
+            false
+        }
+        fn brake(&mut self, _d: u32, _o: bool) {}
+        fn spinback(&mut self, _d: u32, _o: bool) {}
+        fn soft_start(&mut self, _d: u32, _o: bool) {}
+        fn soft_takeover(&mut self, _g: &str, _k: &str, _o: bool) {}
+        fn soft_takeover_ignore_next(&mut self, _g: &str, _k: &str) {}
+        fn send_midi(&mut self, _b: &[u8]) {}
+        fn send_hid(&mut self, _k: crate::HidReport, _id: u8, _d: &[u8]) {
+            self.0.borrow_mut().hid_out += 1;
+        }
+        fn get_hid(&mut self, _k: crate::HidReport, _id: u8) -> Vec<u8> {
+            vec![0; 64]
+        }
+        fn log(&mut self, _t: &str) {}
+    }
+
+    /// An S2 MK3 input report (id 1): wheel of deck A at offset 0x0C as
+    /// `time(22 bit) << 10 | position(10 bit)`, touch bit at 0x08.
+    fn report(touch: bool, time: u32, pos: u32) -> Vec<u8> {
+        let mut r = vec![0u8; 64];
+        r[0] = 1;
+        if touch {
+            r[8] |= 0x40;
+        }
+        let v = ((time & 0x3F_FFFF) << 10) | (pos & 0x3FF);
+        r[0x0C..0x10].copy_from_slice(&v.to_le_bytes());
+        r
+    }
+
+    /// Plays `secs` of wheel movement (`ticks_per_report` per 10 ms report,
+    /// time counter in 10 µs units, counters overflowing) and returns the
+    /// log. The script thread ticks every millisecond.
+    fn spin(secs: u64, ticks_per_report: i32, start_time: u32, start_pos: u32) -> TickLog {
+        let xml = std::fs::read_to_string(format!("{DIR}Traktor Kontrol S2 MK3.hid.xml")).unwrap();
+        let log = Ticks::default();
+        let mut run = Runner::start(
+            &xml,
+            |n| std::fs::read_to_string(format!("{DIR}{n}")).ok(),
+            log.clone(),
+        )
+        .expect("the S2 MK3 script starts");
+        let t0 = Instant::now();
+        let (mut time, mut pos) = (start_time, start_pos as i32);
+        // Hand on, wheel still.
+        run.hid(&report(true, time, pos as u32));
+        for ms in 1..=secs * 1000 {
+            log.0.borrow_mut().now_ms = ms;
+            if ms % 10 == 0 {
+                time = time.wrapping_add(1000) & 0x3F_FFFF;
+                pos = (pos + ticks_per_report).rem_euclid(1024);
+                run.hid(&report(true, time, pos as u32));
+            }
+            run.tick(t0 + Duration::from_millis(ms));
+        }
+        // Hand off: the wheel is released and the script lets go.
+        log.0.borrow_mut().now_ms = secs * 1000 + 1;
+        run.hid(&report(false, time, pos as u32));
+        for ms in secs * 1000 + 1..=secs * 1000 + 400 {
+            log.0.borrow_mut().now_ms = ms;
+            run.tick(t0 + Duration::from_millis(ms));
+        }
+        let l = log.0.borrow();
+        TickLog {
+            now_ms: l.now_ms,
+            ticks: l.ticks.clone(),
+            on: l.on.clone(),
+            off: l.off.clone(),
+            hid_out: l.hid_out,
+        }
+    }
+
+    /// Ticks per 20 ms window between `from` and `to` ms.
+    fn windows(l: &TickLog, from: u64, to: u64) -> Vec<f64> {
+        (from..to)
+            .step_by(20)
+            .map(|w| {
+                l.ticks
+                    .iter()
+                    .filter(|(t, _)| *t > w && *t <= w + 20)
+                    .map(|(_, n)| n)
+                    .sum()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_wheel_with_overflowing_counters_scratches_evenly() {
+        // 8 wheel steps per 10 ms = 800 steps/s = 2.4x playing speed; the
+        // 22-bit time counter wraps after 0.5 s, the 10-bit position often.
+        let l = spin(2, 8, 0x40_0000 - 50_000, 1000);
+        assert_eq!(l.on.len(), 1, "scratch switched on once");
+        assert_eq!(l.off.len(), 1, "and off after the release");
+        let w = windows(&l, 100, 1900);
+        let mean = w.iter().sum::<f64>() / w.len() as f64;
+        // 2.4 audio seconds per second at 3 ms per tick = 800 ticks/s = 16 per 20 ms.
+        assert!((mean - 16.0).abs() < 1.0, "mean {mean}");
+        let (lo, hi) = w
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(*x), b.max(*x)));
+        assert!(
+            lo > mean * 0.7 && hi < mean * 1.3,
+            "uneven: {lo} … {hi} around {mean}"
+        );
+    }
+
+    #[test]
+    fn a_backwards_wheel_scratches_backwards_evenly() {
+        let l = spin(1, -8, 100, 5);
+        let w = windows(&l, 100, 900);
+        let mean = w.iter().sum::<f64>() / w.len() as f64;
+        assert!((mean + 16.0).abs() < 1.0, "mean {mean}");
+    }
+
+    #[test]
+    fn a_very_fast_wheel_does_not_stutter() {
+        // 100 steps per 10 ms: counter deltas near the wrap limit.
+        let l = spin(1, 100, 1234, 0);
+        let w = windows(&l, 100, 900);
+        let mean = w.iter().sum::<f64>() / w.len() as f64;
+        assert!(mean > 100.0, "mean {mean}");
+        assert!(w.iter().all(|x| *x > mean * 0.7), "{w:?}");
+    }
+
+    #[test]
+    fn many_tiny_ticks_are_bundled_per_millisecond() {
+        let l = spin(1, 1, 0, 0);
+        // 1 step per 10 ms = 100 steps/s: fewer than one tick per ms is
+        // sent as single ticks, never more than one call per millisecond.
+        let mut per_ms = std::collections::HashMap::new();
+        for (t, _) in &l.ticks {
+            *per_ms.entry(*t).or_insert(0) += 1;
+        }
+        assert!(
+            per_ms.values().all(|n| *n <= 1),
+            "more than one call in a millisecond"
         );
     }
 }

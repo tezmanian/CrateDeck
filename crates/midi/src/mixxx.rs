@@ -83,6 +83,36 @@ pub struct Preset {
     pub controls: Vec<Control>,
     /// Outputs.
     pub outputs: Vec<Output>,
+    /// Defaults of the mapping's settings (`<settings><option …>`).
+    pub settings: Vec<(String, Setting)>,
+    /// HID devices the mapping is for (`<product protocol="hid" …/>`).
+    pub hid: Vec<HidMatch>,
+}
+
+/// The value of a setting as a script gets it from `engine.getSetting`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Setting {
+    /// `type="boolean"`.
+    Bool(bool),
+    /// `type="integer"` / `"real"`.
+    Num(f64),
+    /// `type="enum"` (the value text) and anything else.
+    Text(String),
+}
+
+/// How a HID device is recognised (`None` = any).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HidMatch {
+    /// Vendor id.
+    pub vendor_id: u16,
+    /// Product id.
+    pub product_id: u16,
+    /// Usage page.
+    pub usage_page: Option<u16>,
+    /// Usage.
+    pub usage: Option<u16>,
+    /// Interface number.
+    pub interface_number: Option<i32>,
 }
 
 /// Errors reading a mapping.
@@ -110,6 +140,27 @@ fn byte(s: &str) -> Option<u8> {
     (0.0..=255.0).contains(&v).then_some(v as u8)
 }
 
+/// Record the default of a finished `<option>`.
+fn push_setting(
+    p: &mut Preset,
+    s: (String, String, String, Option<String>),
+    first: Option<String>,
+) {
+    let (var, ty, default, enum_default) = s;
+    if var.is_empty() {
+        return;
+    }
+    let v = match ty.as_str() {
+        "boolean" => Setting::Bool(default == "true"),
+        "integer" | "real" => Setting::Num(parse_number(&default).unwrap_or(0.0)),
+        _ => match enum_default.or(first) {
+            Some(t) => Setting::Text(t),
+            None => Setting::Text(default),
+        },
+    };
+    p.settings.push((var, v));
+}
+
 /// Read a `*.midi.xml` (root `MixxxControllerPreset` or the older
 /// `MixxxMIDIPreset`).
 pub fn parse_xml(text: &str) -> Result<Preset, MixxxError> {
@@ -121,6 +172,10 @@ pub fn parse_xml(text: &str) -> Result<Preset, MixxxError> {
     let mut cur_control: Option<Control> = None;
     let mut cur_output: Option<Output> = None;
     let mut options = false;
+    // Settings: (variable, type, default attribute, enum default so far).
+    let mut cur_setting: Option<(String, String, String, Option<String>)> = None;
+    let mut value_default = false;
+    let mut first_value: Option<String> = None;
     loop {
         let ev = reader
             .read_event()
@@ -142,6 +197,32 @@ pub fn parse_xml(text: &str) -> Result<Preset, MixxxError> {
                         .map(|a| a.value.to_string())
                         .unwrap_or_default()
                 };
+                if name == "product" || name == "controller" {
+                    let num = |k: &str| parse_number(&attr(k));
+                    let vendor = num("vendor_id").or_else(|| num("vendor"));
+                    let product = num("product_id").or_else(|| num("product"));
+                    if let (Some(v), Some(pr)) = (vendor, product) {
+                        p.hid.push(HidMatch {
+                            vendor_id: v as u16,
+                            product_id: pr as u16,
+                            usage_page: num("usage_page").map(|x| x as u16),
+                            usage: num("usage").map(|x| x as u16),
+                            interface_number: num("interface_number").map(|x| x as i32),
+                        });
+                    }
+                }
+                if name == "option" && path.iter().any(|x| x == "settings") {
+                    cur_setting = Some((attr("variable"), attr("type"), attr("default"), None));
+                    first_value = None;
+                    if empty {
+                        if let Some(s) = cur_setting.take() {
+                            push_setting(&mut p, s, None);
+                        }
+                    }
+                }
+                if name == "value" && cur_setting.is_some() {
+                    value_default = attr("default") == "true";
+                }
                 match name.as_str() {
                     "controller" => p.controller_id = attr("id"),
                     "file" => p.scripts.push(ScriptFile {
@@ -193,6 +274,12 @@ pub fn parse_xml(text: &str) -> Result<Preset, MixxxError> {
                     }
                 }
                 Some("options") => options = false,
+                Some("option") => {
+                    if let Some(s) = cur_setting.take() {
+                        let first = first_value.take();
+                        push_setting(&mut p, s, first);
+                    }
+                }
                 _ => {}
             },
             Event::Text(ref t) => {
@@ -204,6 +291,17 @@ pub fn parse_xml(text: &str) -> Result<Preset, MixxxError> {
                     continue;
                 };
                 let parent = path.len().checked_sub(2).map(|i| path[i].as_str());
+                if leaf == "value" && parent == Some("option") {
+                    if let Some(s) = cur_setting.as_mut() {
+                        if first_value.is_none() {
+                            first_value = Some(text.clone());
+                        }
+                        if value_default {
+                            s.3 = Some(text.clone());
+                        }
+                    }
+                    value_default = false;
+                }
                 match (parent, leaf.as_str()) {
                     (Some("info"), "name") => p.name = text,
                     (Some("info"), "author") => p.author = text,
@@ -671,6 +769,44 @@ pub fn export_xml(m: &Mapping) -> String {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn a_hid_mapping_names_its_device_and_settings() {
+        let p = parse_xml(include_str!(
+            "../../../tests/data/mixxx/Traktor Kontrol S2 MK3.hid.xml"
+        ))
+        .unwrap();
+        assert_eq!(p.name, "Traktor Kontrol S2 MK3");
+        assert_eq!(
+            p.hid,
+            vec![HidMatch {
+                vendor_id: 0x17cc,
+                product_id: 0x1710,
+                usage_page: Some(0xff01),
+                usage: Some(1),
+                interface_number: Some(3),
+            }]
+        );
+        assert_eq!(p.scripts.len(), 2);
+        assert_eq!(p.scripts[1].prefix, "TraktorS2MK3");
+        assert!(p.controls.is_empty());
+    }
+
+    #[test]
+    fn setting_defaults_are_read() {
+        let xml = r#"<MixxxControllerPreset><info><name>S</name></info><settings>
+<option variable="flag" type="boolean" default="true" label="x"/>
+<option variable="n" type="integer" default="7" min="0" max="9" label="n"/>
+<option variable="mode" type="enum" label="m"><value label="A">A</value><value label="B" default="true">B</value></option>
+<option variable="first" type="enum" label="f"><value label="A">AA</value><value label="B">BB</value></option>
+</settings><controller id="C"/></MixxxControllerPreset>"#;
+        let p = parse_xml(xml).unwrap();
+        let get = |k: &str| p.settings.iter().find(|s| s.0 == k).map(|s| s.1.clone());
+        assert_eq!(get("flag"), Some(Setting::Bool(true)));
+        assert_eq!(get("n"), Some(Setting::Num(7.0)));
+        assert_eq!(get("mode"), Some(Setting::Text("B".into())));
+        assert_eq!(get("first"), Some(Setting::Text("AA".into())));
+    }
     const STARLIGHT: &str =
         include_str!("../../../tests/data/mixxx/Hercules DJControl Starlight.midi.xml");
     const FLX4: &str = include_str!("../../../tests/data/mixxx/Pioneer-DDJ-FLX4.midi.xml");

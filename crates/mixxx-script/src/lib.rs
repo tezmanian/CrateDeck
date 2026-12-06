@@ -36,6 +36,9 @@ pub const COMMON_SCRIPTS: &str =
 /// Components JS.
 pub const MIDI_COMPONENTS: &str =
     include_str!("../../../mappings/mixxx/lib/midi-components-0.0.js");
+/// HID packet parser (HIDController, HIDPacket) as Mixxx ships it.
+pub const HID_PACKET_PARSER: &str =
+    include_str!("../../../mappings/mixxx/lib/common-hid-packet-parser.js");
 /// lodash as Mixxx ships it.
 pub const LODASH: &str = include_str!("../../../mappings/mixxx/lib/lodash.mixxx.js");
 
@@ -46,8 +49,20 @@ pub fn library(name: &str) -> Option<&'static str> {
         "common-controller-scripts.js" => Some(COMMON_SCRIPTS),
         "midi-components-0.0.js" => Some(MIDI_COMPONENTS),
         "lodash.mixxx.js" => Some(LODASH),
+        "common-hid-packet-parser.js" => Some(HID_PACKET_PARSER),
         _ => None,
     }
+}
+
+/// Kind of a HID report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HidReport {
+    /// Output report (`hid_write`).
+    Output,
+    /// Feature report.
+    Feature,
+    /// Input report read on request.
+    Input,
 }
 
 /// What a script can reach of the program. Methods with a default do
@@ -95,6 +110,14 @@ pub trait Host {
     fn spinback(&mut self, _deck: u32, _on: bool) {}
     /// `engine.softStart(deck, activate, factor)`.
     fn soft_start(&mut self, _deck: u32, _on: bool) {}
+    /// `controller.send` / `sendOutputReport` / `sendFeatureReport`: a report
+    /// for a HID device (`report_id` 0 = unnumbered; `data` without the id).
+    fn send_hid(&mut self, _kind: HidReport, _report_id: u8, _data: &[u8]) {}
+    /// `controller.getInputReport` / `getFeatureReport`: read a report
+    /// (without the id byte); empty when the device has none.
+    fn get_hid(&mut self, _kind: HidReport, _report_id: u8) -> Vec<u8> {
+        Vec::new()
+    }
     /// A file of the mapping for `engine.include`.
     fn include_source(&mut self, _name: &str) -> Option<String> {
         None
@@ -157,6 +180,10 @@ struct Shared {
     conns: Vec<Conn>,
     next_conn: u32,
     unsupported: Vec<String>,
+    settings: Vec<(String, midi::mixxx::Setting)>,
+    /// The time of the latest `tick` (new timers count from it, so a test
+    /// that feeds its own clock gets consistent timers).
+    now: Option<Instant>,
 }
 
 /// Shortest time between two callbacks of one connection (about 60 Hz).
@@ -278,7 +305,20 @@ impl Script {
                 let d = hh.borrow_mut().default_value(&g, &k);
                 hh.borrow_mut().set_value(&g, &k, d)
             });
-            reg!(engine, "getSetting", |_n: String| -> Option<String> { None });
+            let s7 = sh.clone();
+            // Settings come as JSON text; engine.getSetting parses it (see below).
+            g.set(
+                "__setting",
+                Function::new(ctx.clone(), move |n: String| -> Option<String> {
+                    use midi::mixxx::Setting;
+                    let found = s7.borrow().settings.iter().find(|(k, _)| *k == n).map(|x| x.1.clone());
+                    found.map(|v| match v {
+                        Setting::Bool(b) => b.to_string(),
+                        Setting::Num(x) => format!("{x}"),
+                        Setting::Text(t) => format!("{t:?}"),
+                    })
+                })?,
+            )?;
             let hh = h.clone();
             let log = Function::new(ctx.clone(), move |t: rquickjs::function::Rest<Coerced<String>>| {
                 hh.borrow_mut().log(&t.0.iter().map(|c| c.0.as_str()).collect::<Vec<_>>().join(" "))
@@ -341,6 +381,22 @@ impl Script {
             reg!(midi, "sendSysexMsg", move |data: Vec<u8>, _len: Opt<Coerced<f64>>| {
                 hh.borrow_mut().send_sysex(&data)
             });
+            let hh = h.clone();
+            g.set(
+                "__hid_send",
+                Function::new(ctx.clone(), move |kind: u8, id: u8, data: Vec<u8>| {
+                    let k = if kind == 1 { HidReport::Feature } else { HidReport::Output };
+                    hh.borrow_mut().send_hid(k, id, &data)
+                })?,
+            )?;
+            let hh = h.clone();
+            g.set(
+                "__hid_get",
+                Function::new(ctx.clone(), move |kind: u8, id: u8| -> Vec<u8> {
+                    let k = if kind == 1 { HidReport::Feature } else { HidReport::Input };
+                    hh.borrow_mut().get_hid(k, id)
+                })?,
+            )?;
             // Connections: Rust primitives, the Mixxx-shaped functions are
             // defined in JavaScript on top of them (see below).
             let (s1, hh) = (sh.clone(), h.clone());
@@ -428,10 +484,11 @@ impl Script {
                     s.next_timer += 1;
                     let id = s.next_timer;
                     let every = Duration::from_millis(if ms.0.is_finite() { ms.0.max(1.0) as u64 } else { 1 });
+                    let base = s.now.unwrap_or_else(Instant::now);
                     s.timers.push(Timer {
                         id,
                         every,
-                        next: Instant::now() + every,
+                        next: base + every,
                         once: once.0.is_some_and(|c| c.0),
                         callback: Persistent::save(&ctx, f),
                     });
@@ -511,6 +568,31 @@ impl Script {
                      const n = this.getNearestColor(c); return (this.palette || {})[n]; }; \
                    })();",
             )?;
+            // HID: `controller.*` as Mixxx offers it. Data may be an array,
+            // a typed array or an ArrayBuffer; reports come back as
+            // ArrayBuffers, incoming data is a Uint8Array.
+            ctx.eval::<(), _>(
+                "(function () { \
+                   const bytes = function (d) { \
+                     if (d instanceof ArrayBuffer) d = new Uint8Array(d); \
+                     else if (ArrayBuffer.isView(d) && !(d instanceof Uint8Array)) d = new Uint8Array(d.buffer, d.byteOffset, d.byteLength); \
+                     const out = []; for (let i = 0; i < d.length; i++) out.push((d[i] | 0) & 255); return out; }; \
+                   const c = {}; \
+                   c.send = function (data, length, reportID) { \
+                     let b = bytes(data); if (typeof length === 'number' && length >= 0 && length < b.length) b = b.slice(0, length); \
+                     __hid_send(0, (reportID || 0) & 255, b); }; \
+                   c.sendOutputReport = function (reportID, data) { __hid_send(0, (reportID || 0) & 255, bytes(data)); }; \
+                   c.sendFeatureReport = function (reportID, data) { __hid_send(1, (reportID || 0) & 255, bytes(data)); }; \
+                   c.getInputReport = function (reportID) { return new Uint8Array(__hid_get(0, (reportID || 0) & 255)).buffer; }; \
+                   c.getFeatureReport = function (reportID) { return new Uint8Array(__hid_get(1, (reportID || 0) & 255)).buffer; }; \
+                   globalThis.controller = c; \
+                   let shared = {}; \
+                   engine.getSharedData = function () { return shared; }; \
+                   engine.setSharedData = function (o) { shared = o; }; \
+                   engine.getSetting = function (n) { const s = __setting(String(n)); return (s === undefined || s === null) ? undefined : JSON.parse(s); }; \
+                   globalThis.__u8 = function (a) { return new Uint8Array(a); }; \
+                 })();",
+            )?;
             ctx.eval::<(), _>(
                 "globalThis.engine = new Proxy(globalThis.engine, { get(t, k) { \
                    if (k in t) return t[k]; \
@@ -548,6 +630,11 @@ impl Script {
                 }
             })
         })
+    }
+
+    /// The defaults of the mapping's settings for `engine.getSetting`.
+    pub fn set_settings(&self, settings: Vec<(String, midi::mixxx::Setting)>) {
+        self.shared.borrow_mut().settings = settings;
     }
 
     /// Run script source (a mapping's file); may take the longer load time.
@@ -617,9 +704,27 @@ impl Script {
         })
     }
 
+    /// Hand a HID input report to `path` (`Prefix.incomingData(data, length)`)
+    /// as a `Uint8Array` (with the report id as first byte, like Mixxx).
+    pub fn call_incoming(&self, path: &str, data: &[u8]) -> Result<(), ScriptError> {
+        let (path, data) = (path.to_string(), data.to_vec());
+        self.guarded(self.limits.call_time, move |ctx| {
+            let (this, f) = resolve(&ctx, &path)?;
+            let mk: Function = ctx.globals().get("__u8")?;
+            let len = data.len();
+            let arr: rquickjs::Value = mk.call((data,))?;
+            let mut a = rquickjs::function::Args::new(ctx.clone(), 2);
+            a.this(this)?;
+            a.push_arg(arr)?;
+            a.push_arg(len as f64)?;
+            f.call_arg::<()>(a)
+        })
+    }
+
     /// Fire the timers that are due at `now` (call regularly, about every
     /// millisecond). A failing timer is stopped and its error returned.
     pub fn tick(&self, now: Instant) -> Result<(), ScriptError> {
+        self.shared.borrow_mut().now = Some(now);
         let due: Vec<(u32, Persistent<Function<'static>>)> = {
             let mut s = self.shared.borrow_mut();
             let mut v = Vec::new();
@@ -709,7 +814,7 @@ mod tests {
     use std::collections::HashMap;
 
     #[derive(Default)]
-    struct Mock {
+    pub(crate) struct Mock {
         values: HashMap<(String, String), f64>,
         short: Vec<(u8, u8, u8)>,
         sysex: Vec<Vec<u8>>,
@@ -878,5 +983,95 @@ mod tests {
                  || typeof fetch !== 'undefined' || typeof process !== 'undefined') throw new Error('leak');",
         )
         .unwrap();
+    }
+}
+
+/// Names a mapping declares itself (`class`/`const`/`let` at the start of a
+/// line) that the common Mixxx functions also declare (`var`/`function`).
+/// Loading both into one global scope would be a "redeclaration" error – the
+/// newer HID mappings bring their own `Deck`.
+pub fn clashing_names(sources: &[String]) -> Vec<String> {
+    fn top(line: &str, kws: &[&str]) -> Option<String> {
+        for kw in kws {
+            if let Some(rest) = line.strip_prefix(kw) {
+                let name: String = rest
+                    .trim_start()
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+                    .collect();
+                if !name.is_empty() {
+                    return Some(name);
+                }
+            }
+        }
+        None
+    }
+    let common: std::collections::HashSet<String> = COMMON_SCRIPTS
+        .lines()
+        .filter_map(|l| top(l, &["var ", "function "]))
+        .collect();
+    let mut out: Vec<String> = sources
+        .iter()
+        .flat_map(|s| {
+            s.lines()
+                .filter_map(|l| top(l, &["class ", "const ", "let "]))
+        })
+        .filter(|n| common.contains(n))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The common Mixxx functions for a mapping that clashes with them: run in
+/// a function scope, every top-level name is handed on to the global scope
+/// except the clashing ones (the mapping's own declarations win).
+pub fn common_without(clashing: &[String]) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for l in COMMON_SCRIPTS.lines() {
+        for kw in ["var ", "function "] {
+            if let Some(rest) = l.strip_prefix(kw) {
+                let n: String = rest
+                    .trim_start()
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+                    .collect();
+                if !n.is_empty() && !clashing.contains(&n) && !names.contains(&n) {
+                    names.push(n);
+                }
+            }
+        }
+    }
+    let exports: String = names
+        .iter()
+        .map(|n| format!("globalThis.{n} = {n};\n"))
+        .collect();
+    format!("(function () {{\n{COMMON_SCRIPTS}\n{exports}}})();")
+}
+
+#[cfg(test)]
+mod clash_tests {
+    use super::*;
+
+    #[test]
+    fn a_class_deck_clashes_with_the_common_functions() {
+        assert_eq!(
+            clashing_names(&["class Deck extends X {}".to_string()]),
+            vec!["Deck".to_string()]
+        );
+        assert!(clashing_names(&["var MyDeck = {};".to_string()]).is_empty());
+        assert!(clashing_names(&["const Colors = {};".to_string()]).is_empty());
+    }
+
+    #[test]
+    fn the_rest_of_the_common_functions_stay_available() {
+        let host = Rc::new(RefCell::new(super::tests::Mock::default()));
+        let s = Script::new(host, Limits::default()).unwrap();
+        s.eval(&common_without(&["Deck".to_string()])).unwrap();
+        s.eval("class Deck { constructor() { this.x = 1; } }")
+            .unwrap();
+        s.eval("globalThis.ok = (typeof script === 'object') && new Deck().x === 1;")
+            .unwrap();
+        assert!(s.has_function("script.absoluteLin"));
     }
 }

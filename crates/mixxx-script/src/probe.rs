@@ -10,9 +10,10 @@ use std::time::Instant;
 
 use midi::mixxx::{self, MixxxError};
 
-use crate::{library, Host, Limits, Script};
+use crate::{library, HidReport, Host, Limits, Script};
 
 type Reader = Box<dyn Fn(&str) -> Option<String>>;
+type SharedReader = Rc<dyn Fn(&str) -> Option<String>>;
 
 /// A silent output that remembers what the scripts did.
 #[derive(Default)]
@@ -21,6 +22,8 @@ struct ProbeHost {
     used: BTreeSet<(String, String)>,
     short: usize,
     sysex: usize,
+    hid: usize,
+    hid_display: usize,
     read: Option<Reader>,
 }
 
@@ -40,6 +43,22 @@ impl Host for ProbeHost {
         self.sysex += 1;
     }
     fn log(&mut self, _t: &str) {}
+    fn send_hid(&mut self, _kind: HidReport, _id: u8, data: &[u8]) {
+        // Screens (jog displays) take whole pictures: such big reports are
+        // counted as display data, which is not supported.
+        if data.len() >= 256 {
+            self.hid_display += 1;
+        } else {
+            self.hid += 1;
+        }
+    }
+    fn get_hid(&mut self, _kind: HidReport, _id: u8) -> Vec<u8> {
+        if matches!(_kind, HidReport::Feature) {
+            vec![0; 32]
+        } else {
+            vec![0; 256]
+        }
+    }
     fn include_source(&mut self, name: &str) -> Option<String> {
         self.read.as_ref().and_then(|r| r(name))
     }
@@ -64,6 +83,12 @@ pub struct ProbeResult {
     pub missing_controls: Vec<String>,
     /// Messages the scripts sent during the run: (short, sysex).
     pub sent: (usize, usize),
+    /// HID reports the scripts sent (without display data).
+    pub hid_sent: usize,
+    /// Big reports (display pictures) that were dropped – not supported.
+    pub hid_display: usize,
+    /// HID input reports fed to `incomingData` without an error.
+    pub hid_in_ok: usize,
 }
 
 impl ProbeResult {
@@ -79,12 +104,15 @@ pub fn probe(
     xml: &str,
     read: impl Fn(&str) -> Option<String> + 'static,
 ) -> Result<ProbeResult, MixxxError> {
+    probe_with(xml, Rc::new(read), true)
+}
+
+fn probe_with(xml: &str, read: SharedReader, auto_common: bool) -> Result<ProbeResult, MixxxError> {
     let preset = mixxx::parse_xml(xml)?;
     let mut r = ProbeResult {
         name: preset.name.clone(),
         ..Default::default()
     };
-    let read = Rc::new(read);
     let host = Rc::new(RefCell::new(ProbeHost::default()));
     let r2 = read.clone();
     host.borrow_mut().read = Some(Box::new(move |n| r2(n)));
@@ -95,18 +123,44 @@ pub fn probe(
             return Ok(r);
         }
     };
+    script.set_settings(preset.settings.clone());
     // Mixxx always loads the common script functions first.
-    if !preset
-        .scripts
-        .iter()
-        .any(|f| f.filename.ends_with("common-controller-scripts.js"))
+    if auto_common
+        && !preset
+            .scripts
+            .iter()
+            .any(|f| f.filename.ends_with("common-controller-scripts.js"))
     {
-        if let Err(e) = script.eval(crate::COMMON_SCRIPTS) {
+        let sources: Vec<String> = preset
+            .scripts
+            .iter()
+            .filter_map(|f| {
+                library(&f.filename)
+                    .map(str::to_string)
+                    .or_else(|| read(&f.filename))
+            })
+            .collect();
+        let clash = crate::clashing_names(&sources);
+        let common = if clash.is_empty() {
+            crate::COMMON_SCRIPTS.to_string()
+        } else {
+            crate::common_without(&clash)
+        };
+        if let Err(e) = script.eval(&common) {
             r.init_error = Some(format!("common-controller-scripts.js: {e}"));
             return Ok(r);
         }
     }
-    for f in &preset.scripts {
+    r.hid_display += preset
+        .scripts
+        .iter()
+        .filter(|f| f.filename.ends_with(".qml"))
+        .count();
+    for f in preset
+        .scripts
+        .iter()
+        .filter(|f| !f.filename.ends_with(".qml"))
+    {
         let src = library(&f.filename)
             .map(str::to_string)
             .or_else(|| read(&f.filename));
@@ -165,6 +219,32 @@ pub fn probe(
             Err(e) => r.handlers_failed.push((c.key.clone(), e.to_string())),
         }
     }
+    // HID mappings: typical input reports through incomingData().
+    let is_hid = !preset.hid.is_empty()
+        || (preset.controls.is_empty()
+            && script.has_function(&with_prefix("incomingData", prefix)));
+    if is_hid && r.files > 0 {
+        let path = if script.has_function(&with_prefix("incomingData", prefix)) {
+            with_prefix("incomingData", prefix)
+        } else {
+            "incomingData".to_string()
+        };
+        if script.has_function(&path) {
+            let mut with_id = vec![0u8; 64];
+            with_id[0] = 1;
+            for report in [vec![0u8; 64], with_id, vec![0u8; 128]] {
+                match script.call_incoming(&path, &report) {
+                    Ok(()) => r.hid_in_ok += 1,
+                    Err(e) => r
+                        .handlers_failed
+                        .push(("incomingData".into(), e.to_string())),
+                }
+            }
+        } else {
+            r.handlers_failed
+                .push(("incomingData".into(), "Funktion fehlt im Skript".into()));
+        }
+    }
     let _ = script.poll(Instant::now());
     let _ = script.tick(Instant::now() + std::time::Duration::from_secs(10));
     let sd = with_prefix("shutdown", prefix);
@@ -176,6 +256,8 @@ pub fn probe(
     r.unsupported = script.unsupported();
     let h = host.borrow();
     r.sent = (h.short, h.sysex);
+    r.hid_sent = h.hid;
+    r.hid_display += h.hid_display;
     r.missing_controls = h
         .used
         .iter()
@@ -232,6 +314,57 @@ mod tests {
         assert!(!r.passed());
         assert_eq!(r.handlers_ok, 1, "the next handler still ran: {r:?}");
         assert_eq!(r.handlers_failed.len(), 1);
+    }
+
+    /// Trial run over the Mixxx HID mappings (`*.hid.xml` and their scripts in
+    /// one folder): `CRATEDECK_MIXXX_HID_DIR=… cargo test -p mixxx-script
+    /// survey_hid -- --ignored --nocapture` prints one table row per mapping.
+    #[test]
+    #[ignore]
+    fn survey_hid() {
+        let Ok(dir) = std::env::var("CRATEDECK_MIXXX_HID_DIR") else {
+            return;
+        };
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".hid.xml"))
+            .collect();
+        names.sort_by_key(|e| e.file_name());
+        println!("| Mapping | Dateien | init + Reports | Handler-Fehler | Reports gesendet | Display verworfen | fehlende engine-Funktionen |");
+        let (mut ok, total) = (0, names.len());
+        for e in names {
+            let text = std::fs::read_to_string(e.path()).unwrap();
+            let d = dir.clone();
+            let r = probe(&text, move |n| {
+                std::fs::read_to_string(format!("{d}/{n}")).ok()
+            })
+            .unwrap();
+            if r.passed() {
+                ok += 1;
+            }
+            let why = r
+                .init_error
+                .clone()
+                .or_else(|| {
+                    r.handlers_failed
+                        .first()
+                        .map(|h| format!("{}: {}", h.0, h.1))
+                })
+                .unwrap_or_else(|| "ok".into());
+            println!(
+                "| {} | {} | {} ({} Reports) | {} | {} | {} | {} |",
+                r.name,
+                r.files,
+                if r.passed() { "bestanden" } else { "FEHLER" },
+                r.hid_in_ok,
+                why.chars().take(110).collect::<String>().replace('|', "/"),
+                r.hid_sent,
+                r.hid_display,
+                r.unsupported.join(", ")
+            );
+        }
+        println!("BESTANDEN {ok}/{total}");
     }
 
     /// Survey over all Mixxx mappings (set both folders):
