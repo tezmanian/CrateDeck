@@ -10,4 +10,6 @@ repository.workspace = true
 [dependencies]
 rquickjs = { version = "0.15", default-features = false }
 thiserror.workspace = true
+crossbeam-channel.workspace = true
+tracing.workspace = true
 midi = { path = "../midi" }

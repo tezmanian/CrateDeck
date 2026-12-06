@@ -124,7 +124,67 @@ pub const CHANNEL_CONTROLS: &[(&str, &str, Kind)] = &[
     ("pregain", "gain", Kind::Absolute),
     ("rate", "pitch", Kind::Absolute),
     ("jog", "jog_bend", Kind::Relative),
+    ("reloop_exit", "reloop", Kind::Button),
+    ("beatsync", "sync", Kind::Button),
 ];
+
+/// Mixxx values a script may only *read* (CrateDeck has the state, but no
+/// control to set it): group `[ChannelN]` unless noted.
+pub const CHANNEL_READS: &[&str] = &[
+    "play",
+    "play_indicator",
+    "cue_indicator",
+    "duration",
+    "rate",
+    "rateRange",
+    "vu_meter",
+    "VuMeter",
+    "VuMeterL",
+    "VuMeterR",
+    "quantize",
+    "loop_enabled",
+    "loop_start_position",
+    "loop_end_position",
+    "track_loaded",
+    "bpm",
+    "file_bpm",
+    "pfl",
+    "keylock",
+    "slip_enabled",
+    "sync_enabled",
+    "sync_leader",
+    "volume",
+    "pregain",
+    "playposition",
+];
+
+/// Is `group key` something CrateDeck can tell a script (value reads)?
+pub fn readable(group: &str, key: &str) -> bool {
+    if channel_no(group).is_some() {
+        if CHANNEL_READS.contains(&key) {
+            return true;
+        }
+        return key
+            .strip_prefix("hotcue_")
+            .and_then(|r| r.split('_').next())
+            .and_then(|k| k.parse::<usize>().ok())
+            .is_some_and(|k| (1..=8).contains(&k))
+            && (key.ends_with("_enabled")
+                || key.ends_with("_status")
+                || key.ends_with("_position"));
+    }
+    matches!(
+        (group, key),
+        ("[App]", "num_samplers")
+            | ("[Master]", "crossfader")
+            | ("[Master]", "headMix")
+            | ("[Master]", "headGain")
+            | ("[Master]", "gain")
+            | ("[Master]", "VuMeterL")
+            | ("[Master]", "VuMeterR")
+            | ("[Master]", "samplerate")
+    )
+}
 
 /// LED states of `[ChannelN]` (decks 1 and 2): Mixxx name, state, level.
 pub const CHANNEL_OUTPUTS: &[(&str, &str, bool)] = &[
@@ -179,7 +239,7 @@ pub fn control(group: &str, key: &str) -> Option<Tr> {
     }
     if let Some(n) = unit_no(group) {
         return match key {
-            "mix" => tr(format!("fx{n}.wet"), Kind::Absolute),
+            "mix" | "super1" => tr(format!("fx{n}.wet"), Kind::Absolute),
             "enabled" => tr(format!("fx{n}.on"), Kind::Button),
             _ => None,
         };
@@ -195,7 +255,9 @@ pub fn control(group: &str, key: &str) -> Option<Tr> {
         ("[Master]", "headMix") => tr("mixer.cue_mix".into(), Kind::Absolute),
         ("[Master]", "headGain") => tr("mixer.cue_volume".into(), Kind::Absolute),
         ("[Master]", "gain") => tr("mixer.master".into(), Kind::Absolute),
-        ("[Library]", "MoveVertical") => tr("library.browse".into(), Kind::Relative),
+        ("[Library]", "MoveVertical") | ("[Playlist]", "SelectTrackKnob") => {
+            tr("library.browse".into(), Kind::Relative)
+        }
         ("[Library]", "MoveUp") => tr("library.up".into(), Kind::Button),
         ("[Library]", "MoveDown") => tr("library.down".into(), Kind::Button),
         _ => None,

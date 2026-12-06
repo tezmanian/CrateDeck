@@ -27,6 +27,7 @@ use rquickjs::convert::Coerced;
 use rquickjs::function::Opt;
 use rquickjs::{Context, Ctx, Function, Object, Persistent, Runtime, Value};
 
+pub mod bridge;
 pub mod probe;
 
 /// Shared Mixxx libraries (unchanged, with their licence headers).
