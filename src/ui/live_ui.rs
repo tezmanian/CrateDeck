@@ -243,7 +243,7 @@ pub fn mic_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         if widgets::dj_button(
             ui,
             "MIC",
-            vec2(40.0, 20.0),
+            vec2(34.0, 20.0),
             ButtonStyle {
                 color: theme::PLAY,
                 active: on,
@@ -266,7 +266,7 @@ pub fn mic_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         if widgets::dj_button(
             ui,
             "TALK",
-            vec2(40.0, 20.0),
+            vec2(34.0, 20.0),
             ButtonStyle {
                 color: theme::CUE,
                 active: talk,
@@ -280,7 +280,7 @@ pub fn mic_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
         {
             m.talk_on.set(!talk);
         }
-        let (r, _) = ui.allocate_exact_size(vec2(36.0, 10.0), Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(24.0, 10.0), Sense::hover());
         ui.painter().rect_filled(r, 2.0, theme::METER_BG);
         let lvl = m.level.get().clamp(0.0, 1.0);
         ui.painter().rect_filled(

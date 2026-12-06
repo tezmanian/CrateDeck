@@ -271,7 +271,7 @@ fn channel_fx_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
         let n = ChannelFx::ALL.len() as f32;
-        let bw = (((w - 130.0) - 3.0 * (n - 1.0)) / n).max(24.0);
+        let bw = (((w - 108.0) - 3.0 * (n - 1.0)) / n).max(24.0);
         for k in ChannelFx::ALL {
             let label = k.name().to_uppercase();
             if widgets::dj_button(
@@ -285,7 +285,7 @@ fn channel_fx_bar(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                         theme::LOOP
                     },
                     active: k == cur,
-                    text_size: 9.0,
+                    text_size: 7.5,
                 },
             )
             .on_hover_text(format!(
