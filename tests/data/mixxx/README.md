@@ -9,3 +9,5 @@ Mixxx is **GPL-2.0-or-later**; authors are named in each file:
   – DJ Phatso for Hercules Technical Support, contributions by Kerrick Staley
 * `Pioneer-DDJ-FLX4.midi.xml`, `Pioneer-DDJ-FLX4-script.js` – Robert904 and contributors
 * `Numark Mixtrack Pro FX.midi.xml` – see the file
+* `Traktor Kontrol S2 MK3.hid.xml`, `Traktor-Kontrol-S2-MK3-hid-scripts.js` – Michael Schmidt and
+  contributors (HID mapping; used by the jog tests of `crates/mixxx-script` and the tests of `src/hid_app.rs`)

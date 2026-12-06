@@ -282,6 +282,16 @@ format), playlist folders with a smart playlist and the suggestions panel.*
   `vocals:intro` (intro without vocals), `vocals:none` (instrumental) or
   `vocals:yes`; tracks without stems never match.
 
+### HID controllers
+
+* Controllers that speak **HID** instead of MIDI (Native Instruments Traktor Kontrol S2/S3/S4, Z1, F1, MX2,
+  EKS Otus, Pioneer CDJs in HID mode, …) run the **Mixxx HID mappings** through the Mixxx script layer – recognised by
+  vendor/product/usage/interface, searched every 2 s, unplug/replug without a restart, one thread per device
+  (*Settings → MIDI → HID controllers*). Linux needs the udev rules (`packaging/linux/70-cratedeck-hid.rules`, in
+  the tarball and AppImage); macOS may ask for "Input Monitoring". The trial run over the 18 Mixxx HID mappings
+  passes for 16 (two Mixxx scripts fail on their own). Screens of the devices are not supported. **Only tested with
+  synthetic reports – no real device.** All HID mappings are "community, untested". See `docs/hid.md`.
+
 ### Sync: MIDI Clock
 
 * **MIDI Clock out** (*Settings → Sync*, **CLK** in the top bar): tempo and bars of the sync master to drum

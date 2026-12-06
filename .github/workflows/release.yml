@@ -133,7 +133,7 @@ jobs:
           name="CrateDeck-${{ needs.meta.outputs.version }}-linux-x64"
           mkdir -p "$name/icons" dist
           cp target/release/cratedeck "$name/"
-          cp packaging/linux/cratedeck.desktop packaging/linux/install.sh "$name/"
+          cp packaging/linux/cratedeck.desktop packaging/linux/install.sh packaging/linux/70-cratedeck-hid.rules "$name/"
           chmod +x "$name/install.sh" "$name/cratedeck"
           cp assets/branding/png/cratedeck-icon-*.png assets/branding/cratedeck-icon.svg "$name/icons/"
           cp README.md README.de.md LICENSE CHANGELOG.md THIRD_PARTY.md "$name/"
@@ -146,6 +146,9 @@ jobs:
           wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           chmod +x linuxdeploy-x86_64.AppImage
           cp assets/branding/png/cratedeck-icon-256.png cratedeck.png
+          # udev rules for HID controllers (see docs/hid.md): inside the AppImage under usr/share/cratedeck/
+          mkdir -p AppDir/usr/share/cratedeck
+          cp packaging/linux/70-cratedeck-hid.rules AppDir/usr/share/cratedeck/
           ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run \
             --appdir AppDir \
             --executable target/release/cratedeck \

@@ -65,6 +65,61 @@ Nachgerüstet wurden zuletzt `hotcue_X_clear`, `beatloop_N_toggle/activate/enabl
 Vorher:  27 von 116; die früheren Lücken (Effekt-Racks, `beatloop_N_enabled`, `beat_active`, `SelectPrevPlaylist`) sind geschlossen, es blieben die Steuerungen oben.
 Als nicht nachgebaute `engine.*`-Funktion ist im ganzen Satz keine aufgefallen.
 
+## HID-Mappings (Phase 4c, Teil 3)
+
+Geräte, die kein MIDI sprechen (Traktor Kontrol, EKS Otus, CDJs im HID-Modus …), laufen über dieselbe Skriptschicht.
+Dazu kamen: `*.hid.xml` lesen (`info/devices/product` mit `vendor_id`, `product_id`, `usage_page`, `usage`,
+`interface_number`; auch die Form mit Attributen am `controller`), `engine.getSetting` mit den Vorgaben aus
+`<settings>`, `engine.getSharedData/setSharedData`, und die HID-Schnittstelle: `incomingData(data, length)` mit einem
+`Uint8Array` (die Report-ID als erstes Byte, wie bei Mixxx), `controller.send(data, length, reportID)`,
+`sendOutputReport`, `sendFeatureReport`, `getInputReport`, `getFeatureReport` (Daten als Array, typisiertes Array oder
+`ArrayBuffer`; gelesene Reports kommen als `ArrayBuffer`). `common-hid-packet-parser.js` liegt unverändert in
+`mappings/mixxx/lib/`. Mappings, die eigene `class Deck` o. Ä. mitbringen (Traktor S4 MK3), bekommen die
+gemeinsamen Mixxx-Funktionen ohne die kollidierenden Namen. **Displays** (QML-Bildschirme, Reports ab 256 Bytes) werden
+verworfen.
+
+**Probelauf über alle 18 HID-Mappings** (Mixxx `main`, Commit `b4c56cd0`, 2026-12-06; geladen, `init()`, drei
+Eingangs-Reports – leer, mit Report-ID, doppelt lang –, `shutdown()`; ohne Gerät, die Reports sind Nullen):
+**16 von 18 bestanden.** Nachlaufen: `CRATEDECK_MIXXX_HID_DIR=<Ordner mit *.hid.xml und Skripten> cargo test -p
+mixxx-script survey_hid -- --ignored --nocapture`.
+
+| Mapping | Skripte | Ergebnis | Reports gesendet | Display verworfen |
+|---|---|---|---|---|
+| Dummy Device (Screens) | 0 (nur QML) | bestanden | 0 | 1 |
+| EKS Otus HID | 2 | **Fehler:** `init` wirft `out of bound` | 0 | 0 |
+| Hercules DJ Console MK1 | 1 | bestanden | 16 | 0 |
+| Hercules DJ Console MK2 HID | 1 | bestanden | 16 | 0 |
+| Hercules DJ Console RMX HID | 1 | bestanden | 0 | 0 |
+| Hercules DJ Control MP3 HID | 1 | bestanden | 34 | 0 |
+| Nintendo Wii Remote | 2 | bestanden | 2 | 0 |
+| Pioneer CDJ HID | 2 | bestanden | 3 | 0 |
+| Sony SixxAxis | 2 | bestanden | 0 | 0 |
+| Traktor Kontrol F1 | 2 | **Fehler:** `shutdown` ruft `KontrolF1.shutdownHardware`, das es nirgends gibt | 5 | 0 |
+| Traktor Kontrol S2 MK3 | 2 | bestanden | 38 | 0 |
+| Traktor Kontrol S2 MK1 | 2 | bestanden | 20 | 0 |
+| Traktor Kontrol S2 MK2 | 2 | bestanden | 33 | 0 |
+| Traktor Kontrol S3 | 2 | bestanden | 98 | 1 |
+| Traktor Kontrol S4 MK2 | 2 | bestanden | 100 | 0 |
+| Traktor Kontrol S4 MK3 | 1 | bestanden | 281 | 0 |
+| Traktor Kontrol Z1 | 2 | bestanden | 13 | 0 |
+| Traktor MX2 | 2 | bestanden | 39 | 0 |
+
+Die beiden Fehler liegen in den Mixxx-Skripten selbst: Beim EKS Otus ist ein Ausgangs-Report (`set_trackpad_mode`) mit
+`addControl` statt `addOutput` angelegt, seine Länge reicht dann nicht für das Feld (`DataView.setUint8` außerhalb);
+beim F1 fehlt `shutdownHardware`. Ob Mixxx selbst dort ebenfalls stolpert, wurde nicht geprüft. Die Skripte wurden nicht
+verändert. Außerdem zeigt der Probelauf nur, dass Laden, `init()` und ein Eingangs-Report laufen. Ob ein Gerät richtig
+reagiert, zeigt erst ein echtes Gerät. Die Mappings der Mixxx-Version sind „Community, ungetestet“.
+
+Die vier Hercules-HID-Mappings enthalten in Mixxx keine Geräte-IDs; CrateDeck erkennt sie nicht selbst: Das Gerät
+erscheint in *Einstellungen → MIDI → HID-Controller* als „kein Mapping“, dort wird das Mapping von Hand gewählt.
+
+**Jog mit hohen Auflösungen:** Die S2-MK3-Skripte rechnen selbst (10-Bit-Position, 22-Bit-Zähler mit Überlauf) und
+setzen die Steuerungen `scratch2_enable`, `scratch2` (Geschwindigkeit) und `jog`; `scratch2_enable`/`scratch2` laufen
+jetzt über den Jog-Pfad (1 Schritt = 3 ms Audio; die Geschwindigkeit wird einmal je Millisekunde in ganze Schritte
+umgerechnet und gebündelt, höchstens ein Aufruf je Millisekunde). Getestet mit synthetischen Reports (Zähler mit
+Überlauf, vorwärts/rückwärts, 2,4-fache und sehr schnelle Drehung): gleichmäßig innerhalb ±30 % je 20 ms,
+Mittelwert ±1 Schritt (`bridge::hid_tests`). `jog` (Pitch-Bend) läuft wie bisher über die Zuordnungstabelle.
+
 ## Getestete Geräte
 
 | Gerät | Abdeckung | getestet von | Stand |

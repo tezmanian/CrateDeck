@@ -8,6 +8,17 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **HID controllers:** new crate `crates/hid-ctl` (device search every 2 s by vendor/product/usage page/usage/
+  interface, one reader/writer thread per device with a time-limited read and a write queue, unplug and replug without
+  a restart, recordings of input reports, udev rules `packaging/linux/70-cratedeck-hid.rules` in the tarball and
+  AppImage, hints for Linux and macOS permissions; `hidapi`). The Mixxx script layer got the HID interface
+  (`incomingData`, `controller.send/sendOutputReport/sendFeatureReport/getInputReport/getFeatureReport`),
+  `*.hid.xml` with device ids and settings defaults (`engine.getSetting`), `engine.getSharedData/setSharedData`
+  and velocity scratching (`scratch2_enable`/`scratch2`, bundled to one jog call per millisecond). The trial run
+  over the 18 Mixxx HID mappings passes for 16; two Mixxx scripts fail on their own (EKS Otus, Traktor F1) – see
+  `docs/controllers/mixxx-kompatibilitaet.md`. Screens are not supported. Jog tests with synthetic reports (counters
+  with overflow) are even. Settings → MIDI → HID controllers (state, manual mapping, recording). Only tested with
+  synthetic reports, no real device; see `docs/hid.md` and `docs/QA.md` 9c.
 - **Live input as a deck:** a turntable with a normal record, a CDJ or a synthesizer plays as
   a deck (button LIVE): channel strip with EQ, filter, effects and PFL, LIVE header with the
   tempo, beat dots and delay, rolling waveform, level meter with clip warning, input gain.

@@ -286,6 +286,17 @@ Format), Playlist-Ordner mit einer Smart Playlist und die Vorschläge.*
   `vocals:intro` (Intro ohne Gesang), `vocals:none` (instrumental) oder
   `vocals:yes`; Tracks ohne Stems passen nie.
 
+### HID-Controller
+
+* Controller, die **HID** statt MIDI sprechen (Native Instruments Traktor Kontrol S2/S3/S4, Z1, F1, MX2, EKS Otus,
+  Pioneer-CDJs im HID-Modus, …), laufen mit den **Mixxx-HID-Mappings** über die Mixxx-Skriptschicht – erkannt über
+  Vendor/Product/Usage/Interface, Suche alle 2 s, Abziehen und Wiedereinstecken ohne Neustart, ein Thread pro Gerät
+  (*Einstellungen → MIDI → HID-Controller*). Linux braucht die udev-Regeln
+  (`packaging/linux/70-cratedeck-hid.rules`, im Tarball und AppImage); macOS fragt eventuell nach
+  „Eingabeüberwachung“. Der Probelauf über die 18 Mixxx-HID-Mappings besteht bei 16 (zwei Mixxx-Skripte scheitern
+  von selbst). Bildschirme der Geräte werden nicht unterstützt. **Nur mit synthetischen Reports getestet – kein echtes
+  Gerät.** Alle HID-Mappings sind „Community, ungetestet“. Siehe `docs/hid.md`.
+
 ### Sync: MIDI Clock
 
 * **MIDI Clock senden** (*Einstellungen → Sync*, **CLK** in der Kopfleiste): Tempo und Takt des Sync-Masters an

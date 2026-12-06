@@ -324,6 +324,25 @@ Gerät hat: bitte durchgehen und die Aufnahme des MIDI-Monitors beisteuern.
   Keyboard- und Pad-FX-2-Modus, Mic, Smart CFX/Fader. Keep-Alive-SysEx: nur melden, falls
   das Gerät nach einiger Zeit nicht mehr antwortet.
 
+## 9c. HID-Controller (Traktor Kontrol S2/S4 MK3 und andere, ungeprüft)
+
+Voraussetzung: ein HID-Controller, die Mixxx-Mappings (*Einstellungen → MIDI → Mappings aus Mixxx laden …* oder die
+`*.hid.xml` samt Skripten in den Ordner `hid/` des Einstellungsordners). Siehe `docs/hid.md`.
+
+- [ ] **Einstecken:** Nach höchstens 2 s erscheint das Gerät unter *Einstellungen → MIDI → HID-Controller* mit dem
+  Mapping und „● läuft“; die Report-Zähler steigen beim Bewegen von Reglern.
+- [ ] **Rechte:** Linux: ohne Regeldatei „keine Berechtigung“ mit dem Befehl; nach `70-cratedeck-hid.rules` und
+  Aus-/Einstecken läuft das Gerät. macOS: falls das System nach „Eingabeüberwachung“ fragt, erlauben und neu einstecken.
+- [ ] **Abziehen und wieder einstecken** ohne Neustart: „getrennt“, dann wieder „läuft“.
+- [ ] **Jog (S2/S4 MK3):** Auflegen und Drehen scratcht gleichmäßig (kein Ruckeln, auch bei schnellem Drehen), Loslassen
+  setzt das Deck zurück; Drehen ohne Auflegen ist Pitch-Bend.
+- [ ] **Pads, Tasten, Regler:** Hot Cues, Loops, Sync, Cue/Play, Fader und Drehregler wirken wie im Mixxx-Handbuch des Geräts.
+- [ ] **LEDs:** Play-, Cue-, Sync- und Pad-LEDs folgen dem Zustand der Decks.
+- [ ] **Displays** (S4 MK3, Z1 …) bleiben dunkel – das ist so vorgesehen (nicht unterstützt).
+- [ ] **Aufnahme schicken:** „● Reports aufnehmen“, ein paar Sekunden Jog, Regler und Tasten bewegen, „■ Aufnahme
+  beenden“; die Datei unter `hid-recordings/` im Einstellungsordner per Issue schicken (Gerät, Betriebssystem,
+  was bedient wurde). Daraus wird ein Test.
+
 ## 10. DVS (Timecode)
 
 - [ ] **Einstellungen → Timecode, Eingang und Kanäle wählen, VINYL an:**
