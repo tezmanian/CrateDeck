@@ -23,7 +23,14 @@ Older mapping files load unchanged: every field below except `name`,
 
 ## File format
 
+`format = 2` (written by CrateDeck since 0.6): **all channels in the file
+count from 1 to 16**, inputs and LEDs, as in the makers' lists (status 0x91 =
+channel 2). Files without `format` (version 1) are still read: inputs counted
+from 0, LED outputs from 1. They are converted when loaded and written as
+format 2 the next time they are saved. Inside the program channels are 0..15.
+
 ```toml
+format = 2
 name = "Hercules DJControl Starlight"
 # Parts of the port name (case and punctuation do not matter). Windows,
 # macOS and Linux name ports differently, so several patterns are allowed.
@@ -59,7 +66,7 @@ ignore = true              # optional: the device handles it itself
 encoding = "Offset64"      # optional, encoders: TwosComplement | Offset64 | SignBit
 [bindings.key]
 kind = "Note"              # Note | Cc | PitchBend
-channel = 1                # 0..15 (MIDI channel 1 = 0)
+channel = 2                # 1..16 (format 2)
 number = 7
 
 [[outputs]]
@@ -73,7 +80,7 @@ blink = true               # blink while waiting (paused, …)
 layer = "Normal"           # a different meaning under Shift
 [outputs.key]
 kind = "Note"
-channel = 2                # outputs: 1..16
+channel = 2                # 1..16 as well
 number = 7
 
 # Optional: controls to learn one after the other with the real device

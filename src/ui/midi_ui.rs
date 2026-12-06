@@ -282,8 +282,7 @@ fn guide_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
             let led_test = g.ready && step.led.is_some();
             if led_test {
                 if let (Some(k), Some(out)) = (found.key, app.midi.out.as_mut()) {
-                    let mut key = k;
-                    key.channel += 1;
+                    let key = k;
                     let o = midi::OutputBinding::new("test", key, 127, 0);
                     out.send(&o.message(midi::leds::blink_on(
                         app.midi.started.elapsed().as_millis() as u64,
@@ -368,8 +367,7 @@ fn guide_window(app: &mut CrateDeckApp, ctx: &egui::Context) {
 
 fn led_off(app: &mut CrateDeckApp, g: &GuideUi) {
     if let (Some(k), Some(out)) = (g.guide.found.key, app.midi.out.as_mut()) {
-        let mut key = k;
-        key.channel += 1;
+        let key = k;
         out.send(&midi::OutputBinding::new("test", key, 127, 0).message(false));
     }
 }

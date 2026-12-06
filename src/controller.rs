@@ -968,7 +968,7 @@ mod tests {
                 o.state
             );
             assert!(
-                (1..=16).contains(&o.key.channel),
+                (0..16).contains(&o.key.channel),
                 "{file}: LED channel of {}",
                 o.state
             );
@@ -1148,7 +1148,7 @@ mod tests {
         for o in &m.outputs {
             let key = (
                 "out".to_string(),
-                o.key.channel,
+                o.key.channel + 1,
                 kind(o.key.kind),
                 o.key.number,
             );
@@ -1216,7 +1216,7 @@ mod tests {
                 } else {
                     b[0]
                 };
-                assert_eq!(o.key.channel, want + 1, "LED {}", o.state);
+                assert_eq!(o.key.channel, want, "LED {}", o.state);
             }
         }
         // Starlight: channel 7 only for deck A, channel 8 only for deck B

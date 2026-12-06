@@ -28,6 +28,7 @@
 # answering after a while, please report it so it can be added with a
 # checked message (`keep_alive` in the mapping).
 
+format = 2
 name = "Pioneer DDJ-FLX4"
 devices = ["DDJ-FLX4"]
 author = "CrateDeck"
@@ -54,7 +55,7 @@ target = "side1.play"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 11
 
 [[bindings]]
@@ -62,7 +63,7 @@ target = "side1.stutter"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 14
 
 [[bindings]]
@@ -70,7 +71,7 @@ target = "side1.cue"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 12
 
 [[bindings]]
@@ -78,7 +79,7 @@ target = "side1.to_start"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 72
 
 [[bindings]]
@@ -86,7 +87,7 @@ target = "shift.left"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 63
 
 [[bindings]]
@@ -94,7 +95,7 @@ target = "side1.sync"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 88
 
 [[bindings]]
@@ -102,7 +103,7 @@ target = "side1.sync"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 92
 
 [[bindings]]
@@ -110,7 +111,7 @@ target = "side1.sync_master"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 96
 
 [[bindings]]
@@ -118,7 +119,7 @@ target = "side1.jog_touch"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 54
 
 [[bindings]]
@@ -126,7 +127,7 @@ target = "side1.jog_touch"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 103
 
 [[bindings]]
@@ -135,7 +136,7 @@ mode = "Relative"
 encoding = "Offset64"
 [bindings.key]
 kind = "Cc"
-channel = 0
+channel = 1
 number = 34
 
 [[bindings]]
@@ -144,7 +145,7 @@ mode = "Relative"
 encoding = "Offset64"
 [bindings.key]
 kind = "Cc"
-channel = 0
+channel = 1
 number = 35
 
 [[bindings]]
@@ -153,7 +154,7 @@ mode = "Relative"
 encoding = "Offset64"
 [bindings.key]
 kind = "Cc"
-channel = 0
+channel = 1
 number = 41
 
 [[bindings]]
@@ -162,7 +163,7 @@ mode = "Relative"
 encoding = "Offset64"
 [bindings.key]
 kind = "Cc"
-channel = 0
+channel = 1
 number = 33
 
 [[bindings]]
@@ -170,7 +171,7 @@ target = "side1.loop_in"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 16
 
 [[bindings]]
@@ -178,7 +179,7 @@ target = "side1.loop_out"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 17
 
 [[bindings]]
@@ -186,7 +187,7 @@ target = "side1.autoloop"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 77
 
 [[bindings]]
@@ -194,7 +195,7 @@ target = "side1.jump_back"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 81
 
 [[bindings]]
@@ -202,7 +203,7 @@ target = "side1.jump_fwd"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 83
 
 [[bindings]]
@@ -210,7 +211,7 @@ target = "side1.loop_halve"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 62
 
 [[bindings]]
@@ -218,7 +219,7 @@ target = "side1.loop_double"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 61
 
 [[bindings]]
@@ -227,7 +228,7 @@ mode = "Absolute"
 cc_lsb = 32
 [bindings.key]
 kind = "Cc"
-channel = 0
+channel = 1
 number = 0
 
 [[bindings]]
@@ -236,7 +237,7 @@ mode = "Absolute"
 cc_lsb = 36
 [bindings.key]
 kind = "Cc"
-channel = 0
+channel = 1
 number = 4
 
 [[bindings]]
@@ -245,7 +246,7 @@ mode = "Absolute"
 cc_lsb = 39
 [bindings.key]
 kind = "Cc"
-channel = 0
+channel = 1
 number = 7
 
 [[bindings]]
@@ -254,7 +255,7 @@ mode = "Absolute"
 cc_lsb = 43
 [bindings.key]
 kind = "Cc"
-channel = 0
+channel = 1
 number = 11
 
 [[bindings]]
@@ -263,7 +264,7 @@ mode = "Absolute"
 cc_lsb = 47
 [bindings.key]
 kind = "Cc"
-channel = 0
+channel = 1
 number = 15
 
 [[bindings]]
@@ -272,7 +273,7 @@ mode = "Absolute"
 cc_lsb = 51
 [bindings.key]
 kind = "Cc"
-channel = 0
+channel = 1
 number = 19
 
 [[bindings]]
@@ -280,7 +281,7 @@ target = "side1.pfl"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 84
 
 [[bindings]]
@@ -288,7 +289,7 @@ target = "side1.pad_mode.hotcue"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 27
 
 [[bindings]]
@@ -296,7 +297,7 @@ target = "side1.pad_mode.fx"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 30
 
 [[bindings]]
@@ -304,7 +305,7 @@ target = "side1.pad_mode.jump"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 32
 
 [[bindings]]
@@ -312,7 +313,7 @@ target = "side1.pad_mode.sampler"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 34
 
 [[bindings]]
@@ -320,7 +321,7 @@ target = "side1.pad_mode.loop"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 109
 
 [[bindings]]
@@ -328,7 +329,7 @@ target = "side1.pad_mode.key"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 0
+channel = 1
 number = 111
 
 [[bindings]]
@@ -336,7 +337,7 @@ target = "side1.load"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 6
+channel = 7
 number = 70
 
 [[bindings]]
@@ -345,7 +346,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 0
 
 [[bindings]]
@@ -354,17 +355,8 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 0
-
-[[bindings]]
-target = "side1.pad_2"
-mode = "Button"
-pad_mode = "hotcue"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 1
 
 [[bindings]]
 target = "side1.pad_2"
@@ -376,12 +368,21 @@ channel = 8
 number = 1
 
 [[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 1
+
+[[bindings]]
 target = "side1.pad_3"
 mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 2
 
 [[bindings]]
@@ -390,7 +391,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 2
 
 [[bindings]]
@@ -399,7 +400,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 3
 
 [[bindings]]
@@ -408,17 +409,8 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 3
-
-[[bindings]]
-target = "side1.pad_5"
-mode = "Button"
-pad_mode = "hotcue"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 4
 
 [[bindings]]
 target = "side1.pad_5"
@@ -430,12 +422,21 @@ channel = 8
 number = 4
 
 [[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 4
+
+[[bindings]]
 target = "side1.pad_6"
 mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 5
 
 [[bindings]]
@@ -444,7 +445,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 5
 
 [[bindings]]
@@ -453,7 +454,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 6
 
 [[bindings]]
@@ -462,17 +463,8 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 6
-
-[[bindings]]
-target = "side1.pad_8"
-mode = "Button"
-pad_mode = "hotcue"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 7
 
 [[bindings]]
 target = "side1.pad_8"
@@ -484,12 +476,21 @@ channel = 8
 number = 7
 
 [[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 7
+
+[[bindings]]
 target = "side1.pad_1"
 mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 16
 
 [[bindings]]
@@ -498,7 +499,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 16
 
 [[bindings]]
@@ -507,7 +508,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 17
 
 [[bindings]]
@@ -516,17 +517,8 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 17
-
-[[bindings]]
-target = "side1.pad_3"
-mode = "Button"
-pad_mode = "fx"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 18
 
 [[bindings]]
 target = "side1.pad_3"
@@ -538,12 +530,21 @@ channel = 8
 number = 18
 
 [[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 18
+
+[[bindings]]
 target = "side1.pad_4"
 mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 19
 
 [[bindings]]
@@ -552,7 +553,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 19
 
 [[bindings]]
@@ -561,7 +562,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 20
 
 [[bindings]]
@@ -570,17 +571,8 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 20
-
-[[bindings]]
-target = "side1.pad_6"
-mode = "Button"
-pad_mode = "fx"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 21
 
 [[bindings]]
 target = "side1.pad_6"
@@ -592,12 +584,21 @@ channel = 8
 number = 21
 
 [[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 21
+
+[[bindings]]
 target = "side1.pad_7"
 mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 22
 
 [[bindings]]
@@ -606,7 +607,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 22
 
 [[bindings]]
@@ -615,7 +616,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 23
 
 [[bindings]]
@@ -624,7 +625,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 23
 
 [[bindings]]
@@ -633,7 +634,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 32
 
 [[bindings]]
@@ -642,17 +643,8 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 32
-
-[[bindings]]
-target = "side1.pad_2"
-mode = "Button"
-pad_mode = "jump"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 33
 
 [[bindings]]
 target = "side1.pad_2"
@@ -664,12 +656,21 @@ channel = 8
 number = 33
 
 [[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 33
+
+[[bindings]]
 target = "side1.pad_3"
 mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 34
 
 [[bindings]]
@@ -678,7 +679,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 34
 
 [[bindings]]
@@ -687,7 +688,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 35
 
 [[bindings]]
@@ -696,17 +697,8 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 35
-
-[[bindings]]
-target = "side1.pad_5"
-mode = "Button"
-pad_mode = "jump"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 36
 
 [[bindings]]
 target = "side1.pad_5"
@@ -718,12 +710,21 @@ channel = 8
 number = 36
 
 [[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 36
+
+[[bindings]]
 target = "side1.pad_6"
 mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 37
 
 [[bindings]]
@@ -732,7 +733,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 37
 
 [[bindings]]
@@ -741,7 +742,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 38
 
 [[bindings]]
@@ -750,17 +751,8 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 38
-
-[[bindings]]
-target = "side1.pad_8"
-mode = "Button"
-pad_mode = "jump"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 39
 
 [[bindings]]
 target = "side1.pad_8"
@@ -772,12 +764,21 @@ channel = 8
 number = 39
 
 [[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 39
+
+[[bindings]]
 target = "side1.pad_1"
 mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 48
 
 [[bindings]]
@@ -786,7 +787,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 48
 
 [[bindings]]
@@ -795,7 +796,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 49
 
 [[bindings]]
@@ -804,17 +805,8 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 49
-
-[[bindings]]
-target = "side1.pad_3"
-mode = "Button"
-pad_mode = "sampler"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 50
 
 [[bindings]]
 target = "side1.pad_3"
@@ -826,12 +818,21 @@ channel = 8
 number = 50
 
 [[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 50
+
+[[bindings]]
 target = "side1.pad_4"
 mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 51
 
 [[bindings]]
@@ -840,7 +841,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 51
 
 [[bindings]]
@@ -849,7 +850,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 52
 
 [[bindings]]
@@ -858,17 +859,8 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 52
-
-[[bindings]]
-target = "side1.pad_6"
-mode = "Button"
-pad_mode = "sampler"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 53
 
 [[bindings]]
 target = "side1.pad_6"
@@ -880,12 +872,21 @@ channel = 8
 number = 53
 
 [[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 53
+
+[[bindings]]
 target = "side1.pad_7"
 mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 54
 
 [[bindings]]
@@ -894,7 +895,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 54
 
 [[bindings]]
@@ -903,7 +904,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 55
 
 [[bindings]]
@@ -912,7 +913,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 55
 
 [[bindings]]
@@ -921,7 +922,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 96
 
 [[bindings]]
@@ -930,17 +931,8 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 96
-
-[[bindings]]
-target = "side1.pad_2"
-mode = "Button"
-pad_mode = "loop"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 97
 
 [[bindings]]
 target = "side1.pad_2"
@@ -952,12 +944,21 @@ channel = 8
 number = 97
 
 [[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 97
+
+[[bindings]]
 target = "side1.pad_3"
 mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 98
 
 [[bindings]]
@@ -966,7 +967,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 98
 
 [[bindings]]
@@ -975,7 +976,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 99
 
 [[bindings]]
@@ -984,17 +985,8 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 99
-
-[[bindings]]
-target = "side1.pad_5"
-mode = "Button"
-pad_mode = "loop"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 100
 
 [[bindings]]
 target = "side1.pad_5"
@@ -1006,12 +998,21 @@ channel = 8
 number = 100
 
 [[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 100
+
+[[bindings]]
 target = "side1.pad_6"
 mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 101
 
 [[bindings]]
@@ -1020,7 +1021,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 101
 
 [[bindings]]
@@ -1029,7 +1030,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 102
 
 [[bindings]]
@@ -1038,17 +1039,8 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 102
-
-[[bindings]]
-target = "side1.pad_8"
-mode = "Button"
-pad_mode = "loop"
-[bindings.key]
-kind = "Note"
-channel = 7
-number = 103
 
 [[bindings]]
 target = "side1.pad_8"
@@ -1060,13 +1052,13 @@ channel = 8
 number = 103
 
 [[bindings]]
-target = "side1.pad_1"
+target = "side1.pad_8"
 mode = "Button"
-pad_mode = "key"
+pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 7
-number = 112
+channel = 9
+number = 103
 
 [[bindings]]
 target = "side1.pad_1"
@@ -1078,12 +1070,21 @@ channel = 8
 number = 112
 
 [[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 112
+
+[[bindings]]
 target = "side1.pad_2"
 mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 113
 
 [[bindings]]
@@ -1092,7 +1093,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 113
 
 [[bindings]]
@@ -1101,7 +1102,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 114
 
 [[bindings]]
@@ -1110,7 +1111,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 114
 
 [[bindings]]
@@ -1119,7 +1120,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 115
 
 [[bindings]]
@@ -1128,7 +1129,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 115
 
 [[bindings]]
@@ -1137,7 +1138,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 116
 
 [[bindings]]
@@ -1146,7 +1147,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 116
 
 [[bindings]]
@@ -1155,7 +1156,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 117
 
 [[bindings]]
@@ -1164,7 +1165,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 117
 
 [[bindings]]
@@ -1173,7 +1174,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 118
 
 [[bindings]]
@@ -1182,7 +1183,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 118
 
 [[bindings]]
@@ -1191,7 +1192,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 7
+channel = 8
 number = 119
 
 [[bindings]]
@@ -1200,7 +1201,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 8
+channel = 9
 number = 119
 
 [[bindings]]
@@ -1208,7 +1209,7 @@ target = "side2.play"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 11
 
 [[bindings]]
@@ -1216,7 +1217,7 @@ target = "side2.stutter"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 14
 
 [[bindings]]
@@ -1224,7 +1225,7 @@ target = "side2.cue"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 12
 
 [[bindings]]
@@ -1232,7 +1233,7 @@ target = "side2.to_start"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 72
 
 [[bindings]]
@@ -1240,7 +1241,7 @@ target = "shift.right"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 63
 
 [[bindings]]
@@ -1248,7 +1249,7 @@ target = "side2.sync"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 88
 
 [[bindings]]
@@ -1256,7 +1257,7 @@ target = "side2.sync"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 92
 
 [[bindings]]
@@ -1264,7 +1265,7 @@ target = "side2.sync_master"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 96
 
 [[bindings]]
@@ -1272,7 +1273,7 @@ target = "side2.jog_touch"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 54
 
 [[bindings]]
@@ -1280,7 +1281,7 @@ target = "side2.jog_touch"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 103
 
 [[bindings]]
@@ -1289,7 +1290,7 @@ mode = "Relative"
 encoding = "Offset64"
 [bindings.key]
 kind = "Cc"
-channel = 1
+channel = 2
 number = 34
 
 [[bindings]]
@@ -1298,7 +1299,7 @@ mode = "Relative"
 encoding = "Offset64"
 [bindings.key]
 kind = "Cc"
-channel = 1
+channel = 2
 number = 35
 
 [[bindings]]
@@ -1307,7 +1308,7 @@ mode = "Relative"
 encoding = "Offset64"
 [bindings.key]
 kind = "Cc"
-channel = 1
+channel = 2
 number = 41
 
 [[bindings]]
@@ -1316,7 +1317,7 @@ mode = "Relative"
 encoding = "Offset64"
 [bindings.key]
 kind = "Cc"
-channel = 1
+channel = 2
 number = 33
 
 [[bindings]]
@@ -1324,7 +1325,7 @@ target = "side2.loop_in"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 16
 
 [[bindings]]
@@ -1332,7 +1333,7 @@ target = "side2.loop_out"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 17
 
 [[bindings]]
@@ -1340,7 +1341,7 @@ target = "side2.autoloop"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 77
 
 [[bindings]]
@@ -1348,7 +1349,7 @@ target = "side2.jump_back"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 81
 
 [[bindings]]
@@ -1356,7 +1357,7 @@ target = "side2.jump_fwd"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 83
 
 [[bindings]]
@@ -1364,7 +1365,7 @@ target = "side2.loop_halve"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 62
 
 [[bindings]]
@@ -1372,7 +1373,7 @@ target = "side2.loop_double"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 61
 
 [[bindings]]
@@ -1381,7 +1382,7 @@ mode = "Absolute"
 cc_lsb = 32
 [bindings.key]
 kind = "Cc"
-channel = 1
+channel = 2
 number = 0
 
 [[bindings]]
@@ -1390,7 +1391,7 @@ mode = "Absolute"
 cc_lsb = 36
 [bindings.key]
 kind = "Cc"
-channel = 1
+channel = 2
 number = 4
 
 [[bindings]]
@@ -1399,7 +1400,7 @@ mode = "Absolute"
 cc_lsb = 39
 [bindings.key]
 kind = "Cc"
-channel = 1
+channel = 2
 number = 7
 
 [[bindings]]
@@ -1408,7 +1409,7 @@ mode = "Absolute"
 cc_lsb = 43
 [bindings.key]
 kind = "Cc"
-channel = 1
+channel = 2
 number = 11
 
 [[bindings]]
@@ -1417,7 +1418,7 @@ mode = "Absolute"
 cc_lsb = 47
 [bindings.key]
 kind = "Cc"
-channel = 1
+channel = 2
 number = 15
 
 [[bindings]]
@@ -1426,7 +1427,7 @@ mode = "Absolute"
 cc_lsb = 51
 [bindings.key]
 kind = "Cc"
-channel = 1
+channel = 2
 number = 19
 
 [[bindings]]
@@ -1434,7 +1435,7 @@ target = "side2.pfl"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 84
 
 [[bindings]]
@@ -1442,7 +1443,7 @@ target = "side2.pad_mode.hotcue"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 27
 
 [[bindings]]
@@ -1450,7 +1451,7 @@ target = "side2.pad_mode.fx"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 30
 
 [[bindings]]
@@ -1458,7 +1459,7 @@ target = "side2.pad_mode.jump"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 32
 
 [[bindings]]
@@ -1466,7 +1467,7 @@ target = "side2.pad_mode.sampler"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 34
 
 [[bindings]]
@@ -1474,7 +1475,7 @@ target = "side2.pad_mode.loop"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 109
 
 [[bindings]]
@@ -1482,7 +1483,7 @@ target = "side2.pad_mode.key"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 1
+channel = 2
 number = 111
 
 [[bindings]]
@@ -1490,7 +1491,7 @@ target = "side2.load"
 mode = "Button"
 [bindings.key]
 kind = "Note"
-channel = 6
+channel = 7
 number = 71
 
 [[bindings]]
@@ -1499,7 +1500,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 0
 
 [[bindings]]
@@ -1508,17 +1509,8 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 0
-
-[[bindings]]
-target = "side2.pad_2"
-mode = "Button"
-pad_mode = "hotcue"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 1
 
 [[bindings]]
 target = "side2.pad_2"
@@ -1530,12 +1522,21 @@ channel = 10
 number = 1
 
 [[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 1
+
+[[bindings]]
 target = "side2.pad_3"
 mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 2
 
 [[bindings]]
@@ -1544,7 +1545,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 2
 
 [[bindings]]
@@ -1553,7 +1554,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 3
 
 [[bindings]]
@@ -1562,17 +1563,8 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 3
-
-[[bindings]]
-target = "side2.pad_5"
-mode = "Button"
-pad_mode = "hotcue"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 4
 
 [[bindings]]
 target = "side2.pad_5"
@@ -1584,12 +1576,21 @@ channel = 10
 number = 4
 
 [[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 4
+
+[[bindings]]
 target = "side2.pad_6"
 mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 5
 
 [[bindings]]
@@ -1598,7 +1599,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 5
 
 [[bindings]]
@@ -1607,7 +1608,7 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 6
 
 [[bindings]]
@@ -1616,17 +1617,8 @@ mode = "Button"
 pad_mode = "hotcue"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 6
-
-[[bindings]]
-target = "side2.pad_8"
-mode = "Button"
-pad_mode = "hotcue"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 7
 
 [[bindings]]
 target = "side2.pad_8"
@@ -1638,12 +1630,21 @@ channel = 10
 number = 7
 
 [[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 7
+
+[[bindings]]
 target = "side2.pad_1"
 mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 16
 
 [[bindings]]
@@ -1652,7 +1653,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 16
 
 [[bindings]]
@@ -1661,7 +1662,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 17
 
 [[bindings]]
@@ -1670,17 +1671,8 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 17
-
-[[bindings]]
-target = "side2.pad_3"
-mode = "Button"
-pad_mode = "fx"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 18
 
 [[bindings]]
 target = "side2.pad_3"
@@ -1692,12 +1684,21 @@ channel = 10
 number = 18
 
 [[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 18
+
+[[bindings]]
 target = "side2.pad_4"
 mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 19
 
 [[bindings]]
@@ -1706,7 +1707,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 19
 
 [[bindings]]
@@ -1715,7 +1716,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 20
 
 [[bindings]]
@@ -1724,17 +1725,8 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 20
-
-[[bindings]]
-target = "side2.pad_6"
-mode = "Button"
-pad_mode = "fx"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 21
 
 [[bindings]]
 target = "side2.pad_6"
@@ -1746,12 +1738,21 @@ channel = 10
 number = 21
 
 [[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 21
+
+[[bindings]]
 target = "side2.pad_7"
 mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 22
 
 [[bindings]]
@@ -1760,7 +1761,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 22
 
 [[bindings]]
@@ -1769,7 +1770,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 23
 
 [[bindings]]
@@ -1778,7 +1779,7 @@ mode = "Button"
 pad_mode = "fx"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 23
 
 [[bindings]]
@@ -1787,7 +1788,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 32
 
 [[bindings]]
@@ -1796,17 +1797,8 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 32
-
-[[bindings]]
-target = "side2.pad_2"
-mode = "Button"
-pad_mode = "jump"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 33
 
 [[bindings]]
 target = "side2.pad_2"
@@ -1818,12 +1810,21 @@ channel = 10
 number = 33
 
 [[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 33
+
+[[bindings]]
 target = "side2.pad_3"
 mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 34
 
 [[bindings]]
@@ -1832,7 +1833,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 34
 
 [[bindings]]
@@ -1841,7 +1842,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 35
 
 [[bindings]]
@@ -1850,17 +1851,8 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 35
-
-[[bindings]]
-target = "side2.pad_5"
-mode = "Button"
-pad_mode = "jump"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 36
 
 [[bindings]]
 target = "side2.pad_5"
@@ -1872,12 +1864,21 @@ channel = 10
 number = 36
 
 [[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 36
+
+[[bindings]]
 target = "side2.pad_6"
 mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 37
 
 [[bindings]]
@@ -1886,7 +1887,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 37
 
 [[bindings]]
@@ -1895,7 +1896,7 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 38
 
 [[bindings]]
@@ -1904,17 +1905,8 @@ mode = "Button"
 pad_mode = "jump"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 38
-
-[[bindings]]
-target = "side2.pad_8"
-mode = "Button"
-pad_mode = "jump"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 39
 
 [[bindings]]
 target = "side2.pad_8"
@@ -1926,12 +1918,21 @@ channel = 10
 number = 39
 
 [[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 39
+
+[[bindings]]
 target = "side2.pad_1"
 mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 48
 
 [[bindings]]
@@ -1940,7 +1941,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 48
 
 [[bindings]]
@@ -1949,7 +1950,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 49
 
 [[bindings]]
@@ -1958,17 +1959,8 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 49
-
-[[bindings]]
-target = "side2.pad_3"
-mode = "Button"
-pad_mode = "sampler"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 50
 
 [[bindings]]
 target = "side2.pad_3"
@@ -1980,12 +1972,21 @@ channel = 10
 number = 50
 
 [[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 50
+
+[[bindings]]
 target = "side2.pad_4"
 mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 51
 
 [[bindings]]
@@ -1994,7 +1995,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 51
 
 [[bindings]]
@@ -2003,7 +2004,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 52
 
 [[bindings]]
@@ -2012,17 +2013,8 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 52
-
-[[bindings]]
-target = "side2.pad_6"
-mode = "Button"
-pad_mode = "sampler"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 53
 
 [[bindings]]
 target = "side2.pad_6"
@@ -2034,12 +2026,21 @@ channel = 10
 number = 53
 
 [[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 53
+
+[[bindings]]
 target = "side2.pad_7"
 mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 54
 
 [[bindings]]
@@ -2048,7 +2049,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 54
 
 [[bindings]]
@@ -2057,7 +2058,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 55
 
 [[bindings]]
@@ -2066,7 +2067,7 @@ mode = "Button"
 pad_mode = "sampler"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 55
 
 [[bindings]]
@@ -2075,7 +2076,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 96
 
 [[bindings]]
@@ -2084,17 +2085,8 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 96
-
-[[bindings]]
-target = "side2.pad_2"
-mode = "Button"
-pad_mode = "loop"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 97
 
 [[bindings]]
 target = "side2.pad_2"
@@ -2106,12 +2098,21 @@ channel = 10
 number = 97
 
 [[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 97
+
+[[bindings]]
 target = "side2.pad_3"
 mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 98
 
 [[bindings]]
@@ -2120,7 +2121,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 98
 
 [[bindings]]
@@ -2129,7 +2130,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 99
 
 [[bindings]]
@@ -2138,17 +2139,8 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 99
-
-[[bindings]]
-target = "side2.pad_5"
-mode = "Button"
-pad_mode = "loop"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 100
 
 [[bindings]]
 target = "side2.pad_5"
@@ -2160,12 +2152,21 @@ channel = 10
 number = 100
 
 [[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 100
+
+[[bindings]]
 target = "side2.pad_6"
 mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 101
 
 [[bindings]]
@@ -2174,7 +2175,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 101
 
 [[bindings]]
@@ -2183,7 +2184,7 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 102
 
 [[bindings]]
@@ -2192,17 +2193,8 @@ mode = "Button"
 pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 102
-
-[[bindings]]
-target = "side2.pad_8"
-mode = "Button"
-pad_mode = "loop"
-[bindings.key]
-kind = "Note"
-channel = 9
-number = 103
 
 [[bindings]]
 target = "side2.pad_8"
@@ -2214,13 +2206,13 @@ channel = 10
 number = 103
 
 [[bindings]]
-target = "side2.pad_1"
+target = "side2.pad_8"
 mode = "Button"
-pad_mode = "key"
+pad_mode = "loop"
 [bindings.key]
 kind = "Note"
-channel = 9
-number = 112
+channel = 11
+number = 103
 
 [[bindings]]
 target = "side2.pad_1"
@@ -2232,12 +2224,21 @@ channel = 10
 number = 112
 
 [[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 11
+number = 112
+
+[[bindings]]
 target = "side2.pad_2"
 mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 113
 
 [[bindings]]
@@ -2246,7 +2247,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 113
 
 [[bindings]]
@@ -2255,7 +2256,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 114
 
 [[bindings]]
@@ -2264,7 +2265,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 114
 
 [[bindings]]
@@ -2273,7 +2274,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 115
 
 [[bindings]]
@@ -2282,7 +2283,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 115
 
 [[bindings]]
@@ -2291,7 +2292,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 116
 
 [[bindings]]
@@ -2300,7 +2301,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 116
 
 [[bindings]]
@@ -2309,7 +2310,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 117
 
 [[bindings]]
@@ -2318,7 +2319,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 117
 
 [[bindings]]
@@ -2327,7 +2328,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 118
 
 [[bindings]]
@@ -2336,7 +2337,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 118
 
 [[bindings]]
@@ -2345,7 +2346,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 9
+channel = 10
 number = 119
 
 [[bindings]]
@@ -2354,7 +2355,7 @@ mode = "Button"
 pad_mode = "key"
 [bindings.key]
 kind = "Note"
-channel = 10
+channel = 11
 number = 119
 
 [[bindings]]
@@ -2363,7 +2364,7 @@ mode = "Absolute"
 cc_lsb = 55
 [bindings.key]
 kind = "Cc"
-channel = 6
+channel = 7
 number = 23
 
 [[bindings]]
@@ -2372,7 +2373,7 @@ mode = "Absolute"
 cc_lsb = 56
 [bindings.key]
 kind = "Cc"
-channel = 6
+channel = 7
 number = 24
 
 [[bindings]]
@@ -2381,7 +2382,7 @@ mode = "Absolute"
 cc_lsb = 63
 [bindings.key]
 kind = "Cc"
-channel = 6
+channel = 7
 number = 31
 
 [[bindings]]
@@ -2390,7 +2391,7 @@ mode = "Relative"
 encoding = "TwosComplement"
 [bindings.key]
 kind = "Cc"
-channel = 6
+channel = 7
 number = 64
 
 [[bindings]]
@@ -2399,7 +2400,7 @@ mode = "Relative"
 encoding = "TwosComplement"
 [bindings.key]
 kind = "Cc"
-channel = 6
+channel = 7
 number = 100
 
 [[bindings]]
@@ -2409,7 +2410,7 @@ cc_lsb = 40
 ignore = true
 [bindings.key]
 kind = "Cc"
-channel = 6
+channel = 7
 number = 8
 
 [[bindings]]
@@ -2419,7 +2420,7 @@ cc_lsb = 44
 ignore = true
 [bindings.key]
 kind = "Cc"
-channel = 6
+channel = 7
 number = 12
 
 [[bindings]]
@@ -2429,7 +2430,7 @@ cc_lsb = 45
 ignore = true
 [bindings.key]
 kind = "Cc"
-channel = 6
+channel = 7
 number = 13
 
 [[outputs]]

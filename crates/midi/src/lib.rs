@@ -330,7 +330,7 @@ pub enum OutputKind {
 pub struct OutputBinding {
     /// State name.
     pub state: String,
-    /// Note or CC on this channel (1..16) and number.
+    /// Note or CC on this channel (0..15 inside, 1..16 in files of format 2).
     pub key: MidiKey,
     /// Value when the state is true.
     #[serde(default = "default_on")]
@@ -391,7 +391,7 @@ impl OutputBinding {
 
     /// Raw MIDI bytes carrying `value`.
     pub fn raw(&self, value: u8) -> [u8; 3] {
-        let ch = self.key.channel.clamp(1, 16) - 1;
+        let ch = self.key.channel & 0x0F;
         let status = match self.key.kind {
             MidiKind::Cc => 0xB0,
             _ => 0x90,
@@ -407,8 +407,13 @@ impl OutputBinding {
 }
 
 /// A controller mapping.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Mapping {
+    /// File format: 2 = channels count 1..16 in the file (as in the makers'
+    /// lists), older files (none) count inputs 0..15 and outputs 1..16.
+    /// Inside the program channels are always 0..15.
+    #[serde(default)]
+    pub format: u32,
     /// Display name.
     pub name: String,
     /// Port name patterns of the device (part of the name, case does not
@@ -461,6 +466,30 @@ pub struct Mapping {
     /// [`guide`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guide: Vec<guide::GuideStep>,
+}
+
+impl Default for Mapping {
+    fn default() -> Self {
+        Self {
+            format: 2,
+            name: String::new(),
+            devices: Vec::new(),
+            author: String::new(),
+            version: String::new(),
+            source: String::new(),
+            verified: false,
+            colors: Vec::new(),
+            audio: None,
+            bindings: Vec::new(),
+            outputs: Vec::new(),
+            jog: JogSettings::default(),
+            follow_device_pad_mode: false,
+            on_connect: Vec::new(),
+            on_disconnect: Vec::new(),
+            keep_alive: None,
+            guide: Vec::new(),
+        }
+    }
 }
 
 /// Audio setup a controller with a built-in sound card suggests.
@@ -537,9 +566,33 @@ impl Mapping {
         Self::parse(&text)
     }
 
-    /// Parse TOML text.
+    /// Parse TOML text (format 1 or 2); channels are 0..15 afterwards.
     pub fn parse(text: &str) -> Result<Self, MappingError> {
-        Ok(toml::from_str(text)?)
+        let mut m: Mapping = toml::from_str(text)?;
+        if m.format >= 2 {
+            for b in &mut m.bindings {
+                b.key.channel = b.key.channel.saturating_sub(1);
+            }
+        }
+        // Outputs counted 1..16 in format 1 and in format 2.
+        for o in &mut m.outputs {
+            o.key.channel = o.key.channel.saturating_sub(1);
+        }
+        m.format = 2;
+        Ok(m)
+    }
+
+    /// TOML text in format 2 (channels 1..16 as in the makers' lists).
+    pub fn to_toml(&self) -> Result<String, MappingError> {
+        let mut m = self.clone();
+        for b in &mut m.bindings {
+            b.key.channel = (b.key.channel & 0x0F) + 1;
+        }
+        for o in &mut m.outputs {
+            o.key.channel = (o.key.channel & 0x0F) + 1;
+        }
+        m.format = 2;
+        Ok(toml::to_string_pretty(&m)?)
     }
 
     /// Does a port name belong to this mapping's device?
@@ -552,7 +605,7 @@ impl Mapping {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, toml::to_string_pretty(self)?)?;
+        std::fs::write(path, self.to_toml()?)?;
         Ok(())
     }
 
@@ -778,7 +831,7 @@ kind = \"Note\"
 channel = 1
 number = 11
 ";
-        let m: Mapping = toml::from_str(old).unwrap();
+        let m = Mapping::parse(old).unwrap();
         assert_eq!(m.bindings.len(), 1);
         assert!(m.outputs.is_empty());
         // New fields take their defaults.
@@ -787,14 +840,14 @@ number = 11
         assert!(b.soft_takeover && !b.ignore && b.cc_lsb.is_none());
         assert!(m.devices.is_empty() && m.colors.is_empty() && m.audio.is_none());
         // Saved again, the old fields come back unchanged (no noise).
-        let again = toml::to_string_pretty(&m).unwrap();
+        let again = m.to_toml().unwrap();
         assert!(!again.contains("layer") && !again.contains("soft_takeover"));
         assert_eq!(Mapping::parse(&again).unwrap(), m);
         let o = OutputBinding::new(
             "side1.deck3",
             MidiKey {
                 kind: MidiKind::Note,
-                channel: 2,
+                channel: 1,
                 number: 0x40,
             },
             127,
@@ -895,6 +948,44 @@ number = 11
         assert_eq!(Mapping::load(&p).unwrap(), m);
         let g = Mapping::generic_two_deck();
         assert!(g.binding_for("deck2.hotcue8").is_some());
+    }
+
+    #[test]
+    fn format_one_and_two_files_give_the_same_mapping() {
+        // Format 1: inputs counted from 0, outputs from 1.
+        let v1 = r#"
+name = "T"
+[[bindings]]
+target = "side1.play"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 7
+[[outputs]]
+state = "side1.play"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 7
+"#;
+        // Format 2: everything counted from 1, as in the makers' lists.
+        let v2 = v1
+            .replace("name = \"T\"", "format = 2\nname = \"T\"")
+            .replace(
+                "channel = 1\nnumber = 7\n[[outputs]]",
+                "channel = 2\nnumber = 7\n[[outputs]]",
+            );
+        let (a, b) = (Mapping::parse(v1).unwrap(), Mapping::parse(&v2).unwrap());
+        assert_eq!(a, b);
+        assert_eq!(a.bindings[0].key.channel, 1, "inside: 0..15");
+        assert_eq!(a.outputs[0].key.channel, 1);
+        // The input 0x91 and the LED message 0x91 are the same channel.
+        assert_eq!(a.outputs[0].message(true)[0], 0x91);
+        // Saved files are format 2 and read back unchanged.
+        let text = a.to_toml().unwrap();
+        assert!(text.contains("format = 2"));
+        assert_eq!(Mapping::parse(&text).unwrap(), a);
     }
 
     #[test]

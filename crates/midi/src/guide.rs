@@ -230,8 +230,7 @@ impl Guide {
             .filter(|(_, ok)| **ok)
             .filter_map(|((r, s), _)| {
                 let b = r.as_ref()?;
-                let mut key = b.key;
-                key.channel += 1; // outputs use channels 1..16
+                let key = b.key;
                 let mut o = crate::OutputBinding::new(s.led.as_deref()?, key, 127, 0);
                 o.layer = b.layer;
                 Some(o)
