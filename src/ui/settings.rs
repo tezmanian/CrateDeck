@@ -359,15 +359,13 @@ fn audio_tab(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui::Context) {
     ui.add_space(6.0);
     eq_model_settings(app, ui);
     ui.add_space(6.0);
-    ui.label(RichText::new(tr("AirPlay / Sonos")).strong());
-    ui.label(
-        RichText::new(if cfg!(target_os = "macos") {
-            tr("AirPlay-Lautsprecher (auch Sonos) in den macOS-Systemeinstellungen → Ton als Ausgabe wählen und hier „Standardgerät“ verwenden. Achtung: AirPlay hat ca. 2 s Verzögerung – zum Mixen den Kopfhörer an einem lokalen Ausgang nutzen.")
-        } else {
-            tr("AirPlay-Lautsprecher (auch Sonos) lassen sich über ein virtuelles AirPlay-Audiogerät (z. B. TuneBlade oder Airfoil) als Ausgang wählen. Achtung: AirPlay hat ca. 2 s Verzögerung – zum Mixen den Kopfhörer an einem lokalen Ausgang nutzen.")
-        })
-        .color(theme::TEXT_DIM),
-    );
+    ui.checkbox(
+        &mut pending.no_device,
+        tr("Kein Audiogerät verwenden (z. B. nur AirPlay)"),
+    )
+    .on_hover_text(tr("Die Engine läuft auf einem Zeitgeber – nützlich auf einem Rechner ohne passenden Ausgang. Wird mit „Übernehmen“ aktiv."));
+    ui.add_space(6.0);
+    super::airplay_ui::section(app, ui);
     app.settings.audio = Some(pending);
 }
 

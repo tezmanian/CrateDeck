@@ -909,6 +909,7 @@ dependencies = [
 name = "cratedeck"
 version = "0.5.0"
 dependencies = [
+ "airplay",
  "analysis",
  "core-audio",
  "crossbeam-channel",

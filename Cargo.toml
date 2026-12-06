@@ -72,6 +72,7 @@ asio = ["core-audio/asio"]
 jack = ["core-audio/jack"]
 
 [dependencies]
+airplay = { path = "crates/airplay" }
 opus-rs = "0.1.42"
 # LAME (LGPL-3.0, compatible with the GPL app), compiled from bundled sources.
 mp3lame-encoder = "0.3"

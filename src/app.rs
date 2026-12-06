@@ -358,6 +358,8 @@ pub struct CrateDeckApp {
     pub drives: crate::drives::Drives,
     /// Library preview player (headphones only).
     pub preview: crate::preview_player::PreviewPlayer,
+    /// AirPlay speakers.
+    pub airplay: crate::airplay_app::AirplayState,
     /// Sandbox (headphones only).
     pub sandbox: crate::sandbox_app::SandboxState,
     /// Live broadcast (ON AIR).
@@ -506,6 +508,7 @@ impl CrateDeckApp {
             covers: crate::covers::Covers::new(cc.egui_ctx.clone()),
             files: crate::file_state::FileState::new(cc.egui_ctx.clone()),
             preview: Default::default(),
+            airplay: Default::default(),
             sandbox: Default::default(),
             broadcast: Default::default(),
             vocals_jobs: Default::default(),
@@ -2395,6 +2398,7 @@ impl eframe::App for CrateDeckApp {
         self.preview_tick();
         self.broadcast_tick();
         self.sandbox_tick();
+        self.airplay_tick();
         self.ctl.state.four_decks.set(self.cfg.decks() == 4);
         self.controller_tick(ctx);
         self.update_display_positions(dt);

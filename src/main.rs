@@ -20,6 +20,7 @@
 #[macro_use]
 mod i18n;
 mod ai_stems;
+mod airplay_app;
 mod app;
 mod automix;
 mod beatmatch;

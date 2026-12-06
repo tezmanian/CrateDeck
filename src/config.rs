@@ -112,6 +112,8 @@ pub struct AppConfig {
     pub broadcast: crate::broadcast::profiles::BroadcastConfig,
     /// What to do with cue changes when leaving the sandbox.
     pub sandbox_keep: crate::sandbox_app::KeepCues,
+    /// AirPlay speakers and mode.
+    pub airplay: crate::airplay_app::AirplayConfig,
 }
 
 impl AppConfig {
@@ -219,6 +221,7 @@ impl Default for AppConfig {
             audio_offer_declined: Vec::new(),
             broadcast: Default::default(),
             sandbox_keep: Default::default(),
+            airplay: Default::default(),
         }
     }
 }

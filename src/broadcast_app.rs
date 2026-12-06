@@ -192,6 +192,25 @@ impl CrateDeckApp {
         })
     }
 
+    /// Which track is heard on the master (10 s stable; Automix at once).
+    /// `lead` and `automix_deck` belong to the caller (broadcast, AirPlay).
+    pub fn lead_update(
+        &self,
+        lead: &mut LeadTracker,
+        automix_deck: &mut Option<usize>,
+        secs: f64,
+    ) -> Option<u64> {
+        let mut changed = lead.update(secs, &self.deck_levels());
+        let am = self.automix.current;
+        if am != *automix_deck {
+            *automix_deck = am;
+            if let Some(t) = am.and_then(|d| self.decks.get(d)?.loaded.as_ref().map(|l| l.id)) {
+                changed = lead.force(t).or(changed);
+            }
+        }
+        changed
+    }
+
     /// Per frame: connection test results and the metadata title.
     pub fn broadcast_tick(&mut self) {
         if let Some(rx) = &self.broadcast.test {
@@ -216,21 +235,16 @@ impl CrateDeckApp {
             return;
         }
         self.broadcast.last_check = Some(now);
-        let decks = self.deck_levels();
         let secs = self
             .broadcast
             .started
             .map(|s| s.elapsed().as_secs_f64())
             .unwrap_or(0.0);
-        let mut changed = self.broadcast.lead.update(secs, &decks);
-        // Automix names the change itself.
-        let am = self.automix.current;
-        if am != self.broadcast.automix_deck {
-            self.broadcast.automix_deck = am;
-            if let Some(t) = am.and_then(|d| self.decks.get(d)?.loaded.as_ref().map(|l| l.id)) {
-                changed = self.broadcast.lead.force(t).or(changed);
-            }
-        }
+        let mut lead = std::mem::take(&mut self.broadcast.lead);
+        let mut am = self.broadcast.automix_deck;
+        let changed = self.lead_update(&mut lead, &mut am, secs);
+        self.broadcast.lead = lead;
+        self.broadcast.automix_deck = am;
         if changed.is_none() {
             return;
         }

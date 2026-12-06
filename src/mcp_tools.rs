@@ -142,6 +142,11 @@ pub fn definitions() -> Vec<Value> {
             json!({"slot": {"type": "integer", "minimum": 1, "maximum": 16}, "track_id": {"type": "integer"}}), &["slot", "track_id"]),
         tool("recording", "Aufnahme", "Aufnahme des Master-Mix starten, stoppen oder Status abfragen.",
             json!({"action": {"type": "string", "enum": ["start", "stop", "status"]}}), &["action"]),
+        tool("list_airplay_devices", "AirPlay-Lautsprecher", "Listet die im Netzwerk gefundenen AirPlay-Lautsprecher mit ID, Modell, Unterstützung (AirPlay 1 ja, nur AirPlay 2 nein), Auswahl, Lautstärke und Zustand.", json!({}), &[]),
+        tool("set_airplay_outputs", "AirPlay-Ausgänge setzen", "Wählt die AirPlay-Lautsprecher, auf denen der Master spielt (Liste leer = AirPlay aus). Lautstärke je Lautsprecher, Modus \"extra\" (zusätzlich zur Soundkarte) oder \"only\" (nur AirPlay, Soundkarte nur Kopfhörer) und Ziel-Verzögerung. Passwörter werden hier nie gesetzt oder ausgegeben.",
+            json!({"devices": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "volume": {"type": "number", "minimum": 0, "maximum": 1}}, "required": ["id"]}},
+                   "mode": {"type": "string", "enum": ["extra", "only"]},
+                   "latency_sec": {"type": "number", "minimum": 0.5, "maximum": 5}}), &["devices"]),
         tool("start_broadcast", "Live senden starten", "Startet die Live-Sendung (ON AIR) mit dem ausgewählten oder dem benannten Profil. Passwörter müssen schon gespeichert sein; sie werden nie ausgegeben. Profile sind nur lesbar (siehe get_status).",
             json!({"profile": {"type": "string", "description": "Name eines gespeicherten Profils"}}), &[]),
         tool("stop_broadcast", "Live senden beenden", "Beendet die Live-Sendung.", json!({}), &[]),
@@ -320,12 +325,33 @@ fn status(app: &CrateDeckApp) -> Value {
         "mix_link": link_json(app),
         "recording": app.engine.recorder().is_recording(),
         "broadcast": broadcast_json(app),
+        "airplay": airplay_json(app),
         "audio": {
             "device": out.map(|o| o.device.clone()),
             "sample_rate": app.engine.sample_rate(),
             "dropouts": sh.master.xruns.get()
         },
         "library": {"tracks": app.library.len(), "analysis_pending": app.analyzer.pending}
+    })
+}
+
+/// AirPlay output: mode, delay, speakers in use.
+fn airplay_json(app: &CrateDeckApp) -> Value {
+    let o = app.airplay.output.as_ref();
+    let speakers: Vec<Value> = o
+        .map(|o| {
+            o.status()
+                .iter()
+                .map(|s| json!({"id": s.id, "name": s.name, "state": crate::airplay_app::state_text(&s.state), "volume": s.volume, "delay_sec": r2(s.latency)}))
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({
+        "active": o.is_some(),
+        "mode": format!("{:?}", app.cfg.airplay.mode).to_lowercase(),
+        "target_latency_sec": app.cfg.airplay.latency_secs,
+        "delay_sec": o.map(|o| r2(o.delay_secs())),
+        "speakers": speakers
     })
 }
 
@@ -946,6 +972,48 @@ pub fn execute(
                 }
             }
             Ok(json!({"ok": true}))
+        }
+        "list_airplay_devices" => Ok(json!({"devices": app.airplay_list()})),
+        "set_airplay_outputs" => {
+            let list = args
+                .get("devices")
+                .and_then(Value::as_array)
+                .ok_or("devices fehlt (Liste von {id, volume})")?;
+            let mut ids = Vec::new();
+            for d in list {
+                let id = d.get("id").and_then(Value::as_str).ok_or("id fehlt")?;
+                let dev = app
+                    .airplay
+                    .devices
+                    .iter()
+                    .find(|x| x.id == id)
+                    .ok_or(format!("Lautsprecher '{id}' nicht gefunden"))?;
+                if dev.support() != airplay::Support::Yes {
+                    return Err(format!("'{}' unterstützt nur AirPlay 2", dev.name));
+                }
+                app.cfg
+                    .airplay
+                    .names
+                    .insert(id.to_string(), dev.name.clone());
+                if let Some(v) = d.get("volume").and_then(Value::as_f64) {
+                    app.cfg
+                        .airplay
+                        .volumes
+                        .insert(id.to_string(), v.clamp(0.0, 1.0) as f32);
+                }
+                ids.push(id.to_string());
+            }
+            app.cfg.airplay.selected = ids;
+            match args.get("mode").and_then(Value::as_str) {
+                Some("only") => app.cfg.airplay.mode = crate::airplay_app::Mode::Only,
+                Some("extra") => app.cfg.airplay.mode = crate::airplay_app::Mode::Extra,
+                _ => {}
+            }
+            if let Some(l) = num(args, "latency_sec") {
+                app.cfg.airplay.latency_secs = l.clamp(0.5, 5.0);
+            }
+            app.airplay_refresh();
+            Ok(json!({"devices": app.airplay_list()}))
         }
         "start_broadcast" => {
             if let Some(name) = args.get("profile").and_then(Value::as_str) {
