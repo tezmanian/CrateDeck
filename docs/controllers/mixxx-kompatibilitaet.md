@@ -1,24 +1,39 @@
 # Mixxx-Mappings in CrateDeck – Kompatibilität
 
-Stand der Umsetzung (Phase 4b): **XML-Teil, Abdeckungsbericht, Import, Export, Skript-Engine mit Probelauf**.
-Die Skripte laufen im Probelauf (Import-Fenster, Tests); sie sind **noch nicht** an die Steuerung von CrateDeck angeschlossen.
-Deshalb zählt die Abdeckung Skript-Einträge nicht als unterstützt, bis die Skriptschicht aktiv ist
-(`Coverage::percent_supported`).
+Stand der Umsetzung (Phase 4b): **XML-Teil, Abdeckungsbericht, Import, Export, Skript-Engine, Host-Seite und Gegenprobe**.
+Ein importiertes Mixxx-Mapping mit Skripten läuft beim Verbinden des Controllers auf einem eigenen Skript-Thread;
+native Zuordnungen laufen weiter über den Router. Die Abdeckung zählt Skript-Einträge als unterstützt, wenn der
+Probelauf fehlerfrei war **und** alle vom Skript genutzten Steuerungen übersetzt sind (`Coverage::apply_probe`).
 
 | Teil | Stand |
 |---|---|
 | `*.midi.xml` lesen (`MixxxControllerPreset` und `MixxxMIDIPreset`) | fertig |
 | Optionen `normal`, `invert`, `button`, `switch`, `rot64`, `rot64inv`, `rot64fast`, `diff`, `selectknob`, `spread64`, `herc-jog`, `soft-takeover`, `fourteen-bit-msb/-lsb` | fertig (`rot64fast`/`spread64` wie `rot64`, ungenau) |
 | Übersetzungstabelle Mixxx → CrateDeck, in beide Richtungen getestet | fertig |
-| Abdeckungsbericht: ehrliche Zahlen (nativ / brauchen Skriptschicht / ohne Gegenstück) | fertig |
-| Import (Einstellungen → MIDI) mit Abdeckung **und Probelauf der Skripte**, Ablage unter `midi/mixxx/<Name>/` | fertig; Vorrang: eigene, mitgelieferte native, importierte |
-| Export als Mixxx-XML mit Verlustliste und GPL-Hinweis | einfache Zuordnungen und LEDs; **kein** erzeugtes Skript |
-| QuickJS-Engine `crates/mixxx-script`: Zeitgrenze (20 ms, Laden/`init` 3 s), Speichergrenze, kein Dateisystem/Netz | fertig |
-| Schnittstelle: `getValue/setValue/getParameter/setParameter/getDefaultValue/reset`, `makeConnection`/`makeUnbufferedConnection`/`connectControl`/`trigger` (Rückruf bei Änderung, ≤ 60 Hz je Steuerung), `softTakeover*`, `scratchEnable/Tick/Disable`, `isScratching`, `brake/spinback/softStart`, `beginTimer/stopTimer`, `include`, `midi.sendShortMsg/sendSysexMsg`, `ColorMapper` | Engine fertig und getestet; die **Host-Seite** für CrateDeck (Scratch, Soft Takeover, Werte aus dem `publish()`-Snapshot, Skript-Thread, LED-Ausgabe) ist **offen** |
+| Abdeckungsbericht mit ehrlichen Zahlen (nativ / Skript / ohne Gegenstück) | fertig |
+| Import (Einstellungen → MIDI) mit Abdeckung und Probelauf der Skripte, Ablage unter `midi/mixxx/<Name>/` | fertig; Vorrang: eigene, mitgelieferte native, importierte |
+| QuickJS-Engine `crates/mixxx-script`: Zeitgrenze, Speichergrenze, kein Dateisystem/Netz; Schnittstelle (Werte, Verbindungen, Soft Takeover, Scratch, Brake/Spinback, Zeitgeber, include, `midi.send*`, ColorMapper) | fertig |
 | Mixxx-Bibliotheken `common-controller-scripts.js`, `midi-components-0.0.js`, `lodash.mixxx.js` unverändert in `mappings/mixxx/lib/` | fertig |
-| Gegenprobe nativ gegen Mixxx-Skript (Starlight, FLX4) über die Skriptschicht | **offen** (braucht die Host-Seite) |
+| Host-Seite (`crates/mixxx-script/src/bridge.rs`, `src/mixxx_host.rs`): Skript-Thread pro Mapping, `init()` beim Verbinden, `shutdown()` beim Trennen und Beenden, Lesen aus dem `publish()`-Snapshot in Mixxx-Wertebereichen, Schreiben über dieselben Ziele wie die nativen MIDI-Zuordnungen, Scratch auf den Jog-Pfad, Soft Takeover (Takeover-Logik des Routers), Brake/Spinback, LEDs der XML-`outputs` nur bei Änderung und höchstens 30 Hz, Anhalten nach drei Fehlern in Folge (Statuszeile, Einstellungen) | fertig |
+| Gegenprobe nativ gegen Mixxx-Skript für Starlight und DDJ-FLX4, Keep-alive-SysEx regelmäßig aus dem Zeitgeber | fertig, Unterschiede einzeln benannt (unten) |
 | „Mappings aus Mixxx laden …“ (Release von GitHub, Prüfsumme) | **offen** |
 | Export mit erzeugtem Skript (Shift, Seiten, Farb-LEDs, Jog, rohe Nachrichten) | **offen** |
+
+## Gegenprobe: erlaubte Unterschiede
+
+Die Aufnahmen `tests/midi/starlight-reference.rec` und `tests/midi/ddj-flx4-reference.rec` (aus der Referenz-CSV)
+laufen durch das native Mapping und durch das Mixxx-Mapping (XML-Einträge plus Skript über die Host-Seite).
+
+**Starlight:** gleiche Aktionen bei Play, Cue, Sync, PFL, Pitch (14-Bit), Jog (Scratch an/aus, Ticks, Bend),
+Lautstärke, Filter, Bass, Shift + Play/Cue/Sync (Stutter, zum Anfang, Sync-Master); gleiche LED-Bytes für Play, Cue,
+Sync, PFL. Unterschiede: Shift lässt die Cue/Master-LEDs im Skript leuchten; Shift + Jog scratcht schneller (Mixxx)
+statt `jog_seek`; Shift + Bass ist `super1` = Wet (Mixxx hat nur eine Steuerung); Hot-Cue- und Sampler-Pads heißen
+anders (`hotcue1` statt `pad_1`, `sampler.slot5` statt `pad_5`); Loop-, FX- und Shift-Pads fehlen in der Übersetzung
+(`beatloop_N_toggle`, Effekt-Schalter, `hotcue_X_clear`).
+
+**DDJ-FLX4:** 40 von 56 Nachrichten gleich. Unterschiede: BEAT SYNC (das Skript setzt den Zustand mit einem Druck),
+Pads (`hotcue1` statt `pad_1`; Sampler braucht einen geladenen Sampler), 4 BEAT/EXIT (das Skript verlässt eine
+Schleife), Shift + Play/Cue wirken im Skript nur bei gehaltenem Skript-Shift, Shift + Jog biegt statt zu spulen.
 
 ## Probelauf über alle Mixxx-MIDI-Mappings
 
@@ -26,28 +41,28 @@ Deshalb zählt die Abdeckung Skript-Einträge nicht als unterstützt, bis die Sk
 `CRATEDECK_MIXXX_SCRIPTS` (Mixxx `main`, `res/controllers`, 2026-12-06, Commit `b4c56cd`):
 
 * alle **144** XML-Dateien lassen sich lesen (19 613 Einträge: 3 847 nativ übersetzt, 11 593 hängen an Skripten);
-* **116 von 144 (80,6 %)** laufen ohne Skriptfehler durch den Probelauf (Skripte laden, `init()`,
-  jede `script-binding`-Funktion einmal, Zeitgeber, `shutdown()`).
+* **116 von 144 (80,6 %)** laufen ohne Skriptfehler durch den Probelauf (Skripte laden, `init()`, jede
+  `script-binding`-Funktion einmal, Zeitgeber, `shutdown()`);
+* bei **27 dieser 116** sind außerdem alle vom Skript genutzten Steuerungen bekannt – nur diese zählen in der
+  Abdeckung vollständig als unterstützt.
 
-Die 28 übrigen scheitern an: Skripten, die Mixxx-Objekte erwarten, die noch fehlen (z. B. `this`-Bindung
-von Rückrufen als Zeichenkette, `engine.trigger` auf noch nicht aufgebaute Komponenten), einzelnen
-Skript-Handlern, die nur mit echten Zuständen laufen, und drei Skripten, die länger als die Zeitgrenze brauchen
-(Vestax Spin, Hercules DJ Console Mk2, Reloop Beatpad). Ein Fehler beendet nie CrateDeck.
+Die 28 übrigen scheitern an Skripten, die Mixxx-Objekte erwarten, die noch fehlen, an einzelnen Handlern, die nur mit
+echten Zuständen laufen, und an drei Skripten, die länger als die Zeitgrenze brauchen (Vestax Spin, Hercules DJ
+Console Mk2, Reloop Beatpad). Ein Fehler beendet nie CrateDeck.
 
-**Am häufigsten fehlende Mixxx-Steuerungen** (Anzahl der Mappings, die sie verwenden):
-`[App] num_samplers` (37), `[Channel] playposition` (35), `rateRange` (29), `beatsync` (28), `vu_meter` (28),
-`quantize` (26), `reloop_exit` (25), `[Playlist] SelectTrackKnob` (25), Effekt-Rack-`group_[ChannelN]_enable`
-und `[EffectRack1_EffectUnitN_EffectM] enabled` (21–24), `loop_start_position`/`loop_end_position` (21).
-Das ist die Liste dessen, was als Nächstes in der Host-Seite nachgebaut werden sollte.
+**Am häufigsten fehlende Steuerungen** (Mappings, die sie nutzen): Effekt-Racks (`group_[ChannelN]_enable`,
+`…_EffectM enabled`, 18–24), `beatloop_N_enabled` (18–21), `beat_active` (20), `[Playlist] SelectPrevPlaylist` (19).
+Nachgerüstet wurden `reloop_exit`, `beatsync`, `SelectTrackKnob`, `SelectNext/PrevTrack` und die lesbaren Zustände
+`playposition`, `rateRange`, `vu_meter`/`VuMeter`, `quantize`, `num_samplers`, Sampler-`track_loaded`.
 Als nicht nachgebaute `engine.*`-Funktion ist im ganzen Satz keine aufgefallen.
 
 ## Getestete Geräte
 
 | Gerät | Abdeckung | getestet von | Stand |
 |---|---|---|---|
-| Hercules DJControl Starlight (Mixxx-Mapping) | XML + Probelauf bestanden | – | nicht am Gerät |
-| Pioneer DDJ-FLX4 (Mixxx-Mapping) | XML + Probelauf bestanden, Keep-alive-SysEx kommt aus dem Zeitgeber | – | nicht am Gerät |
-| Numark Mixtrack Pro FX (Mixxx-Mapping) | XML + Probelauf bestanden | – | nicht am Gerät |
+| Hercules DJControl Starlight (Mixxx-Mapping) | Probelauf bestanden, Gegenprobe gegen das native Mapping | – | nicht am Gerät |
+| Pioneer DDJ-FLX4 (Mixxx-Mapping) | Probelauf bestanden, Gegenprobe, Keep-alive-SysEx aus dem Zeitgeber | – | nicht am Gerät |
+| Numark Mixtrack Pro FX (Mixxx-Mapping) | Probelauf bestanden | – | nicht am Gerät |
 
 Wer ein Mixxx-Mapping mit echtem Gerät ausprobiert: bitte das Ergebnis über die Issue-Vorlage
 „Controller mapping“ melden; es kommt in diese Tabelle.

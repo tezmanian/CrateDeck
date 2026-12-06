@@ -290,6 +290,33 @@ impl Coverage {
         (self.translated * 100).checked_div(self.total).unwrap_or(0) as u32
     }
 
+    /// Take over the result of the trial run: script entries count as
+    /// supported only if the run was free of errors **and** every control
+    /// the scripts used is known to CrateDeck.
+    pub fn apply_probe(
+        &mut self,
+        passed: bool,
+        error: Option<String>,
+        missing_controls: &[String],
+    ) {
+        self.layer = if !passed {
+            ScriptLayer::Failed(error.unwrap_or_else(|| "Skriptfehler".into()))
+        } else if !missing_controls.is_empty() {
+            ScriptLayer::Failed(format!(
+                "{} Steuerungen fehlen: {}",
+                missing_controls.len(),
+                missing_controls
+                    .iter()
+                    .take(4)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
+        } else {
+            ScriptLayer::Ok
+        };
+    }
+
     /// Share of entries that hang on scripts (0..100).
     pub fn percent_script(&self) -> u32 {
         (self.script * 100).checked_div(self.total).unwrap_or(0) as u32
@@ -771,6 +798,27 @@ mod tests {
         c.layer = ScriptLayer::Ok;
         assert_eq!(c.percent_supported(), 79);
         assert!(c.summary(false).starts_with("79 % unterstützt"));
+    }
+
+    #[test]
+    fn script_entries_count_when_the_trial_passed_and_all_controls_are_known() {
+        let mut c = Coverage {
+            total: 100,
+            translated: 20,
+            script: 59,
+            ..Default::default()
+        };
+        c.apply_probe(true, None, &[]);
+        assert_eq!(c.layer, ScriptLayer::Ok);
+        assert_eq!(c.percent_supported(), 79);
+        // The run passed but the scripts use controls CrateDeck lacks.
+        c.apply_probe(true, None, &["[Channel1] foo".to_string()]);
+        assert!(matches!(c.layer, ScriptLayer::Failed(ref m) if m.contains("[Channel1] foo")));
+        assert_eq!(c.percent_supported(), 20);
+        // The run failed.
+        c.apply_probe(false, Some("init: kaputt".into()), &[]);
+        assert!(matches!(c.layer, ScriptLayer::Failed(ref m) if m.contains("kaputt")));
+        assert_eq!(c.percent_supported(), 20);
     }
 
     #[test]

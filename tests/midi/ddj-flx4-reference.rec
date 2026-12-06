@@ -1,0 +1,58 @@
+# CrateDeck MIDI recording: time_ms  bytes (hex)  # control
+# Made from tests/data/ddj-flx4-reference.csv (the maker's list), not from a device.
+      10  90 0B 7F  # PLAY/PAUSE deck 1
+      20  90 0B 00  # PLAY/PAUSE deck 1
+      70  90 0C 7F  # CUE deck 1
+      80  90 0C 00  # CUE deck 1
+     130  91 58 7F  # BEAT SYNC deck 2
+     140  91 58 00  # BEAT SYNC deck 2
+     190  90 54 7F  # CH CUE deck 1
+     200  90 54 00  # CH CUE deck 1
+     250  90 36 7F  # JOG touch deck 1
+     260  90 36 00  # JOG touch deck 1
+     310  B0 22 41  # JOG platter vinyl on deck 1
+     320  B0 22 3F  # JOG platter vinyl on deck 1
+     370  B0 23 41  # JOG platter vinyl off deck 1
+     380  B0 23 3F  # JOG platter vinyl off deck 1
+     430  B0 21 41  # JOG wheel side deck 1
+     440  B0 21 3F  # JOG wheel side deck 1
+     490  B0 00 40  # TEMPO slider deck 1 MSB
+     491  B0 20 00  # TEMPO slider deck 1 LSB
+     541  B1 04 40  # TRIM deck 2 MSB
+     542  B1 24 00  # TRIM deck 2 LSB
+     592  B0 07 40  # EQ HI deck 1 MSB
+     593  B0 27 00  # EQ HI deck 1 LSB
+     643  B0 0B 40  # EQ MID deck 1 MSB
+     644  B0 2B 00  # EQ MID deck 1 LSB
+     694  B1 0F 40  # EQ LOW deck 2 MSB
+     695  B1 2F 00  # EQ LOW deck 2 LSB
+     745  B0 13 40  # CH FADER deck 1 MSB
+     746  B0 33 00  # CH FADER deck 1 LSB
+     796  B6 17 40  # CFX CH1 MSB
+     797  B6 37 00  # CFX CH1 LSB
+     847  B6 1F 40  # CROSSFADER MSB
+     848  B6 3F 00  # CROSSFADER LSB
+     898  B6 40 41  # BROWSE rotate
+     908  B6 40 3F  # BROWSE rotate
+     958  96 46 7F  # LOAD deck 1
+     968  96 46 00  # LOAD deck 1
+    1018  97 00 7F  # PAD 1 HOT CUE deck 1
+    1028  97 00 00  # PAD 1 HOT CUE deck 1
+    1078  99 01 7F  # PAD 2 HOT CUE deck 2
+    1088  99 01 00  # PAD 2 HOT CUE deck 2
+    1138  97 30 7F  # PAD 1 SAMPLER deck 1
+    1148  97 30 00  # PAD 1 SAMPLER deck 1
+    1198  90 10 7F  # IN deck 1
+    1208  90 10 00  # IN deck 1
+    1258  90 11 7F  # OUT deck 1
+    1268  90 11 00  # OUT deck 1
+    1318  90 4D 7F  # 4 BEAT/EXIT deck 1
+    1328  90 4D 00  # 4 BEAT/EXIT deck 1
+    1378  90 3F 7F  # SHIFT deck 1
+    1388  90 3F 00  # SHIFT deck 1
+    1438  90 0E 7F  # PLAY/PAUSE +SHIFT deck 1
+    1448  90 0E 00  # PLAY/PAUSE +SHIFT deck 1
+    1498  90 48 7F  # CUE +SHIFT deck 1
+    1508  90 48 00  # CUE +SHIFT deck 1
+    1558  B0 29 41  # JOG platter +SHIFT deck 1
+    1568  B0 29 3F  # JOG platter +SHIFT deck 1

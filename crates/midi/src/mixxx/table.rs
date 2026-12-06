@@ -171,6 +171,9 @@ pub fn readable(group: &str, key: &str) -> bool {
                 || key.ends_with("_status")
                 || key.ends_with("_position"));
     }
+    if sampler_no(group).is_some() {
+        return matches!(key, "play" | "play_indicator" | "track_loaded");
+    }
     matches!(
         (group, key),
         ("[App]", "num_samplers")
@@ -256,8 +259,12 @@ pub fn control(group: &str, key: &str) -> Option<Tr> {
         ("[Library]", "MoveVertical") | ("[Playlist]", "SelectTrackKnob") => {
             tr("library.browse".into(), Kind::Relative)
         }
-        ("[Library]", "MoveUp") => tr("library.up".into(), Kind::Button),
-        ("[Library]", "MoveDown") => tr("library.down".into(), Kind::Button),
+        ("[Library]", "MoveUp") | ("[Playlist]", "SelectPrevTrack") => {
+            tr("library.up".into(), Kind::Button)
+        }
+        ("[Library]", "MoveDown") | ("[Playlist]", "SelectNextTrack") => {
+            tr("library.down".into(), Kind::Button)
+        }
         _ => None,
     }
 }

@@ -180,7 +180,9 @@ pub fn probe(
         .used
         .iter()
         .filter(|(g, k)| {
-            mixxx::table::control(g, k).is_none() && mixxx::table::output(g, k).is_none()
+            mixxx::table::control(g, k).is_none()
+                && mixxx::table::output(g, k).is_none()
+                && !mixxx::table::readable(g, k)
         })
         .map(|(g, k)| format!("{g} {k}"))
         .collect();
@@ -243,7 +245,7 @@ mod tests {
         ) else {
             return;
         };
-        let (mut files, mut passed) = (0, 0);
+        let (mut files, mut passed, mut clean) = (0, 0, 0);
         let mut unsupported: BTreeMap<String, usize> = BTreeMap::new();
         let mut missing: BTreeMap<String, usize> = BTreeMap::new();
         for e in std::fs::read_dir(&xmls).unwrap().flatten() {
@@ -267,6 +269,9 @@ mod tests {
             for m in &r.missing_controls {
                 *missing.entry(m.clone()).or_default() += 1;
             }
+            if r.passed() && r.missing_controls.is_empty() {
+                clean += 1;
+            }
             if r.passed() {
                 passed += 1;
             } else {
@@ -286,7 +291,7 @@ mod tests {
                 );
             }
         }
-        println!("PASSED {passed}/{files}");
+        println!("PASSED {passed}/{files}, of which all controls known: {clean}");
         let mut u: Vec<_> = unsupported.into_iter().collect();
         u.sort_by_key(|x| std::cmp::Reverse(x.1));
         println!("MISSING FUNCTIONS: {u:?}");

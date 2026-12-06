@@ -89,8 +89,21 @@ fn load(path: &Path) -> Result<Review, String> {
     } else {
         mixxx_script::probe::probe(&text, move |n| std::fs::read_to_string(dir.join(n)).ok()).ok()
     };
+    let mut imported = mixxx::import(&preset);
+    if let Some(p) = &probe {
+        let err = p.init_error.clone().or_else(|| {
+            p.handlers_failed
+                .first()
+                .map(|h| format!("{}: {}", h.0, h.1))
+        });
+        // The script layer is connected: entries by script count when the
+        // trial run passed and every control they use is known.
+        imported
+            .coverage
+            .apply_probe(p.passed(), err, &p.missing_controls);
+    }
     Ok(Review {
-        imported: mixxx::import(&preset),
+        imported,
         xml_path: path.to_path_buf(),
         probe,
     })
