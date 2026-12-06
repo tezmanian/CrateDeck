@@ -39,6 +39,7 @@ pub mod sandbox;
 pub mod tap;
 pub mod timecode;
 pub mod timecode_abs;
+pub mod live;
 pub mod live_beat;
 pub mod track;
 
