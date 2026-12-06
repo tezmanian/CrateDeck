@@ -1495,6 +1495,7 @@ mod layout_tests {
                     )),
                     ..Default::default()
                 };
+                let mut worst = 0.0f32;
                 let _ = ctx.run(raw, |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         let avail = ui.available_width();
