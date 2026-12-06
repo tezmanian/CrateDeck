@@ -1488,13 +1488,13 @@ mod layout_tests {
             for width in [720.0f32, 980.0, 1500.0] {
                 let ctx = egui::Context::default();
                 ctx.set_zoom_factor(zoom);
-                #[allow(clippy::field_reassign_with_default)]
-                let mut raw = egui::RawInput::default();
-                raw.screen_rect = Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(width, 800.0),
-                ));
-                let mut worst = 0.0f32;
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 800.0),
+                    )),
+                    ..Default::default()
+                };
                 let _ = ctx.run(raw, |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         let avail = ui.available_width();
