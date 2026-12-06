@@ -388,6 +388,9 @@ Träger) zur echten Platte passen.
 - [ ] **Umschalten Absolut → Relativ → Absolut während des Spielens:** Absolut → Relativ lässt
   das Deck nicht springen; Relativ → Absolut springt erst, wenn eine gültige Position gelesen ist.
 - [ ] **Modus Intern:** Die Platte wird ignoriert, das Deck läuft normal.
+- [ ] **Modus speichern:** Modus je Deck umstellen, CrateDeck beenden und neu starten: Die Modi sind wieder da.
+  Ohne Timecode-Signal beim Start läuft das Deck intern („wartet auf Signal“) und nimmt den gespeicherten Modus an,
+  sobald die Platte läuft.
 - [ ] **Plattenende:** Ab 30 s vor dem Ende erscheint „Plattenende in n s“ (rot), am Ende
   schaltet das Deck selbst auf Relativ und meldet es.
 - [ ] **Staub/Kratzer, falsche Kabelung:** Kurze Störungen führen nicht zu Sprüngen; das
@@ -430,6 +433,9 @@ Testserver unter Linux (Paket `icecast2` oder ein Docker-Image), siehe
   richtigen Platz; MIDI-Fader wirken erst, wenn sie den Wert erreichen (Soft Takeover).
 - [ ] Hot Cue in der Sandbox setzen, verlassen: Abfrage; „Behalten“ bzw. „Verwerfen“.
 - [ ] Aufnahme und Sendung enthalten nur den echten Master.
+- [ ] **Live-Deck und Mikrofon:** Mit laufendem Live-Deck (Plattenspieler am Eingang) und Mikrofon mit Talkover
+  die SANDBOX ein- und ausschalten: Auf dem Master (zweiter Kopfhörer / Aufnahme) bleibt das Eingangssignal
+  durchgehend hörbar, die Talkover-Absenkung wirkt weiter; im Kopfhörer ist das Live-Deck in der Sandbox zu hören.
 - [ ] **Automix in der Sandbox:** Automix läuft, Sandbox länger als der Rest des Tracks
   anlassen – der Übergang kommt zur geplanten Zeit, der Master wird nie still; Sendungstitel
   folgen dem echten Master. Ein vor der Sandbox gesetzter Mix Point Link feuert weiter.
@@ -519,6 +525,38 @@ im selben WLAN. „App“ = CrateDeck; „Master“ = ein Deck mit Beatgrid spie
   Die Werte stimmen mit der Anzeige überein.
 - [ ] **`sampler_load` mit einem Dateipfad statt einer Track-ID:** wird
   abgelehnt.
+
+## 13a. Stand vor dem ersten Release
+
+Gebaut und getestet wurde bisher **unter Windows**; macOS und Linux baut die CI (Ergebnis: GitHub Actions des
+Release-Commits ansehen), gestartet wurde dort nichts von Hand. Ein echtes Gerät war nie angeschlossen: Alles, was
+Hardware berührt, ist **nur synthetisch** getestet (Signalgeneratoren, aufgezeichnete oder erzeugte Nachrichten, eine
+stumme Ersatzausgabe). Diese Liste ist die Arbeitsliste für die Hardware-Tests vor dem Tag; abgehakt wird in den
+genannten Abschnitten dieser Datei.
+
+| Teil | Wie bisher getestet | Was nötig ist | Abschnitt |
+|---|---|---|---|
+| Audioausgabe, Latenz, Knackfreiheit (WASAPI/ASIO, CoreAudio, ALSA/JACK) | stumme Ersatzausgabe, Echtzeit-Allokationstest | Rechner je System mit Audio-Interface, Kopfhörer; 10 min Dauerlauf mit vier Decks | 1 |
+| MIDI-Controller (Starlight, DDJ-FLX4, eigene Mappings) | aufgezeichnete Nachrichten, Gegenprobe gegen Mixxx-Skripte | die echten Geräte | 9, 9a, 9b |
+| Mixxx-Mappings importieren und laufen lassen | Probelauf ohne Gerät (Mixxx `main`), Download-Teil nur gegen Testdaten | Internet (GitHub), ein Controller mit Mixxx-Mapping | 9 |
+| HID-Controller (Traktor Kontrol S2/S3/S4, Z1, F1, MX2, …) | synthetische Reports (Jog mit Zählerüberlauf), Probelauf über 18 Mappings | ein Traktor Kontrol S2 oder S4 MK3 (besser mehrere), Windows, macOS und Linux (Rechte!) | 9c |
+| Timecode, relativ (1 kHz, 2 kHz, 1,3 kHz) | Signalgenerator | Plattenspieler, Control-Vinyl, Audio-Interface mit Phono/Line | 10 |
+| Timecode, absolut | Signalgenerator mit den Formatwerten aus öffentlichen Beschreibungen; **nicht gegen echte Platten geprüft** (Startwert, Länge, Lage des Amplitudenschritts) | echte Control-Vinyl **je Format** (Serato, Traktor MK1 und MK2, MixVibes), Aufsetzen an drei Stellen, Plattenende | 10b |
+| Live-Eingang als Deck, Beat-Tracker | Klick-Folgen (124 BPM, Tempowechsel), Pufferlogik | Plattenspieler mit normaler Platte, CDJ oder Synthesizer am Line-Eingang; Verzögerung hörbar prüfen | 10a |
+| Mikrofon, Talkover | Signaltests, Master-Vergleich | ein Mikrofon am Interface (Phantomspeisung beachten) | 10a |
+| Live-Eingang und Mikrofon in der Sandbox | Bit-Vergleich des Masters mit und ohne Sandbox, Allokationstest | alles aus 10a, dabei die Sandbox ein- und ausschalten: Publikum (Master) hört durchgehend dasselbe | 10a, 11b |
+| Aufnahme/Senden mit Live-Quellen | – (nur Master-Tap) | Aufnahme und Icecast-Test mit Mikrofon und Live-Deck | 11, 11a |
+| MIDI Clock | Zeittests der Planung, Jitter gemessen | Drumcomputer/Synthesizer mit MIDI-Eingang | 11d |
+| Ableton Link | gebaut aus dem Link-Quelltext, Adaptertests | eine zweite Link-App (Ableton Live, Traktor, …) im selben Netz, je System | 11d |
+| AirPlay | Protokolltests, Gegenstelle simuliert | echte AirPlay-1-Lautsprecher (mehrere, mit und ohne Passwort) | 11c |
+| Icecast/Shoutcast | Server simuliert | ein Icecast-Server (und möglichst Shoutcast) | 11a |
+| KI-Stems (HTDemucs) und DSP-Rückfall | Modell-Download-Logik, Rückfall | Download des Modells, Laufzeit auf schwächerem Rechner | 4 |
+| Pakete: Windows-Installer, macOS-App, Linux-Tarball und AppImage | CI baut sie | Start auf je einem sauberen Rechner; macOS: Signierung/Notarisierung, „Eingabeüberwachung“; Linux: AppImage auf mindestens zwei Distributionen, udev-Regel | – (README, Release-Seite) |
+
+**Reihenfolge-Vorschlag:** (1) ein Rechner je System: Start, Audio, Pakete; (2) Controller (MIDI, dann HID); (3)
+Plattenspieler: Live-Deck, danach Timecode relativ und absolut; (4) Mikrofon und Sandbox; (5) Netz: Link, AirPlay,
+Icecast. Ergebnisse und Auffälligkeiten als Issues melden (Vorlage „Controller mapping“ bzw. „Bug“); fehlgeschlagene
+Teile aus der Tabelle streichen oder im README als „ungeprüft“ lassen, nicht stillschweigend ausliefern.
 
 ## 14. Abschluss
 

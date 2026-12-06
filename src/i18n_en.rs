@@ -205,6 +205,7 @@ pub const EN: &[(&str, &str)] = &[
     ("macOS: Das System fragt eventuell nach „Eingabeüberwachung“ (Systemeinstellungen → Datenschutz & Sicherheit). CrateDeck erlauben und das Gerät aus- und einstecken.", "macOS: the system may ask for “Input Monitoring” (System Settings → Privacy & Security). Allow CrateDeck and unplug and replug the device."),
     ("Aufnahme gespeichert:", "Recording saved:"),
     ("Neu suchen", "Search again"),
+    ("von Hand wählen", "choose by hand"),
     ("HID-Mappings gefunden", "HID mappings found"),
     ("Live-Eingang als Deck (Plattenspieler, CDJ, Synthesizer …)", "Live input as a deck (turntable, CDJ, synthesizer …)"),
     ("Live-Eingang: zuerst unter Einstellungen → Timecode einen Eingang aktivieren", "Live input: first enable an input under Settings → Timecode"),

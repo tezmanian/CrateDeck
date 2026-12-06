@@ -75,7 +75,12 @@ reports arrive. Tested with synthetic reports including overflow, backwards and 
 
 ## Not done
 
-* Displays (see above), `getInputReport` on request returns nothing with the hidapi version used (scripts use it for
-  calibration only).
-* The Hercules HID mappings carry no device ids in Mixxx: chosen by hand.
+* Displays (see above).
+* `getInputReport` on request returns nothing: `hidapi` 2.6.7 (the newest release, checked) has no such call; the
+  upstream repository has `get_input_report` on its main branch but has not released it. Used by: Traktor Kontrol
+  S2 MK1, S3, S4 MK3, Z1 and MX2 (mostly to read the start state of the controls once). When a release has it,
+  update the dependency and `Link::get`.
+* The Hercules HID mappings carry no device ids in Mixxx: they are marked "choose by hand" in the list. Mixxx's
+  own udev rules (`res/linux/mixxx-usb-uaccess.rules`) name only the vendor id `06f8` (Guillemot / Hercules), so
+  our rules file opens that vendor as a whole; no public list of the product ids was found, none are invented.
 * No real device was tried: LEDs, pads, jog feel and the permission hints are unverified.

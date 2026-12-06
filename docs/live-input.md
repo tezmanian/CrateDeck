@@ -35,6 +35,8 @@ MIC button and the live settings are greyed out.
   deck). **Monitor direkt** shortens this to half a block – less delay, but a dropout is more
   likely on a loaded machine. The driver's own input latency comes on top. If the input and
   output devices run at different sample rates the signal is resampled (linear).
+* **Sandbox:** live decks and the microphone stay on the master while the sandbox is on. The real core reads the
+  inputs once per block; the sandbox core gets a copy of the block and the headphones hear it there.
 * **Recording and broadcast** take the live deck (and the microphone) from the master, like
   every other deck.
 

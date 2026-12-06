@@ -271,6 +271,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Timecode mode per deck** (absolute / relative / internal) is saved and restored at start; without a signal the deck
+  runs internally until one comes.
+- **Inputs** (timecode turntable, live deck, microphone per channel pair) are assigned in Settings → Audio → Inputs;
+  Settings → Timecode links there. Old settings load unchanged.
+- HID: mappings without device ids (the Hercules ones) are marked "choose by hand"; the udev rules open the Hercules
+  vendor id 06f8 as a whole (source: Mixxx's own rules). `getInputReport` stays empty until `hidapi` releases it
+  (documented, with the mappings that use it).
 - Library database schema 4 (migrations 3 and 4: year, colour, format,
   bitrate; playlist folders, smart playlists, history breaks, drives). Older
   libraries load unchanged.
@@ -305,6 +312,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Live deck and microphone in the sandbox:** with the sandbox on they fell silent on the master. The real core now
+  reads the inputs (live decks, microphone, talkover) in every case, once per block, and hands the sandbox core a
+  copy of the block; the master is bit-identical with and without the sandbox (test), the talkover keeps working, the
+  headphones hear the live deck. The real-time allocation test runs a live deck, microphone and sandbox together.
 - **Selection with hidden tracks:** tracks hidden by the search or a filter
   left the selection only visually – remove, tag editing and add-to-list
   could act on them. Actions now only use the visible selection; the

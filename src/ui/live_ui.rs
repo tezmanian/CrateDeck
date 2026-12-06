@@ -442,9 +442,9 @@ fn use_of(tc: &core_audio::timecode::TimecodeConfig, pair: u32) -> Use {
 /// pair of that deck away).
 fn set_use(tc: &mut core_audio::timecode::TimecodeConfig, pair: u32, u: Use) {
     let first = pair * 2;
-    for d in 0..core_audio::NUM_DECKS {
-        if tc.channels[d] == Some(first) {
-            tc.channels[d] = None;
+    for ch in tc.channels.iter_mut() {
+        if *ch == Some(first) {
+            *ch = None;
         }
     }
     if tc.mic_channel.is_some_and(|c| c == first || c == first + 1) {

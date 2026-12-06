@@ -22,6 +22,16 @@ pub const KNOWN: &[(u16, u16, &str)] = &[
     (0x08e4, 0x0157, "Pioneer CDJ (HID mode)"),
 ];
 
+/// Vendors whose devices are only recognised by hand (their Mixxx mappings
+/// name no device ids). Source: Mixxx's own `res/linux/mixxx-usb-uaccess.rules`
+/// lists the vendor id 06f8 (Guillemot / Hercules) without product ids; no
+/// public list of the product ids of the old DJ Consoles was found, so none
+/// are made up here.
+pub const KNOWN_VENDORS: &[(u16, &str)] = &[(
+    0x06f8,
+    "Hercules (Guillemot): older DJ Consoles, mapping chosen by hand",
+)];
+
 /// The udev rules file: read/write access for the user at the console
 /// (`uaccess`) to the hidraw nodes of the known devices.
 pub fn udev_rules() -> String {
@@ -36,6 +46,15 @@ pub fn udev_rules() -> String {
          #\n\
          # Generated from crates/hid-ctl/src/hints.rs – do not edit by hand.\n\n",
     );
+    for (v, name) in KNOWN_VENDORS {
+        s.push_str(&format!("# {name}\n"));
+        s.push_str(&format!(
+            "KERNEL==\"hidraw*\", SUBSYSTEM==\"hidraw\", ATTRS{{idVendor}}==\"{v:04x}\", MODE=\"0660\", TAG+=\"uaccess\"\n"
+        ));
+        s.push_str(&format!(
+            "SUBSYSTEM==\"usb\", ENV{{DEVTYPE}}==\"usb_device\", ATTRS{{idVendor}}==\"{v:04x}\", MODE=\"0660\", TAG+=\"uaccess\"\n"
+        ));
+    }
     for (v, p, name) in KNOWN {
         s.push_str(&format!("# {name}\n"));
         s.push_str(&format!(

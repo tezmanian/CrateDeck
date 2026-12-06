@@ -111,7 +111,9 @@ verändert. Außerdem zeigt der Probelauf nur, dass Laden, `init()` und ein Eing
 reagiert, zeigt erst ein echtes Gerät. Die Mappings der Mixxx-Version sind „Community, ungetestet“.
 
 Die vier Hercules-HID-Mappings enthalten in Mixxx keine Geräte-IDs; CrateDeck erkennt sie nicht selbst: Das Gerät
-erscheint in *Einstellungen → MIDI → HID-Controller* als „kein Mapping“, dort wird das Mapping von Hand gewählt.
+erscheint in *Einstellungen → MIDI → HID-Controller* als „kein Mapping“, dort wird das Mapping von Hand gewählt. In der Auswahl sind sie mit „von Hand wählen“ gekennzeichnet. Öffentlich bekannt ist nur die Hersteller-ID `06f8` (Guillemot/Hercules, aus Mixxx' `res/linux/mixxx-usb-uaccess.rules`): Die udev-Regeln öffnen sie als Ganzes; Produkt-IDs wurden nicht gefunden und nicht erfunden.
+
+**`getInputReport`:** liefert nichts, weil `hidapi` 2.6.7 (neueste Veröffentlichung) den Aufruf nicht hat; im Hauptzweig des Projekts ist er vorhanden, aber nicht veröffentlicht. Benutzt von: Traktor Kontrol S2 MK1, S3, S4 MK3, Z1 und MX2 (meist, um den Anfangszustand der Regler einmal zu lesen). Sobald eine Version ihn enthält, wird aktualisiert.
 
 **Jog mit hohen Auflösungen:** Die S2-MK3-Skripte rechnen selbst (10-Bit-Position, 22-Bit-Zähler mit Überlauf) und
 setzen die Steuerungen `scratch2_enable`, `scratch2` (Geschwindigkeit) und `jog`; `scratch2_enable`/`scratch2` laufen

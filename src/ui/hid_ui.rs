@@ -94,8 +94,13 @@ pub fn section(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 egui::ComboBox::from_id_salt(("hid_manual", &r.key))
                     .selected_text(tr("Mapping wählen …"))
                     .show_ui(ui, |ui| {
-                        for (name, file) in &st.mappings {
-                            if ui.selectable_label(false, name).clicked() {
+                        for (name, file, by_hand) in &st.mappings {
+                            let label = if *by_hand {
+                                format!("{name} ({})", tr("von Hand wählen"))
+                            } else {
+                                name.clone()
+                            };
+                            if ui.selectable_label(false, label).clicked() {
                                 manual_change = Some((r.ids.clone(), Some(file.clone())));
                             }
                         }

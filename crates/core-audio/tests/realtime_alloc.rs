@@ -486,7 +486,7 @@ fn live_input_microphone_and_absolute_timecode_never_allocate() {
             1100 => shared.live.rate.set(0),
             1200 => shared.live.rate.set(SR),
             400 => tx.push(Command::Sandbox(true)).unwrap(),
-            1000 => tx.push(Command::Sandbox(false)).unwrap(),
+            1010 => tx.push(Command::Sandbox(false)).unwrap(),
             1300 => tx.push(Command::Sandbox(true)).unwrap(),
             _ => {}
         }

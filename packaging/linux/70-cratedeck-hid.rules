@@ -8,6 +8,9 @@
 #
 # Generated from crates/hid-ctl/src/hints.rs – do not edit by hand.
 
+# Hercules (Guillemot): older DJ Consoles, mapping chosen by hand
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="06f8", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="06f8", MODE="0660", TAG+="uaccess"
 # Native Instruments Traktor Kontrol S2 MK1
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="17cc", ATTRS{idProduct}=="1101", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="17cc", ATTRS{idProduct}=="1101", MODE="0660", TAG+="uaccess"

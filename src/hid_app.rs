@@ -172,8 +172,8 @@ pub struct Row {
 pub struct HidState {
     /// Devices.
     pub rows: Vec<Row>,
-    /// All mappings found: (name, file).
-    pub mappings: Vec<(String, String)>,
+    /// All mappings found: (name, file, chosen by hand = names no device).
+    pub mappings: Vec<(String, String, bool)>,
     /// The last recording that was saved.
     pub last_recording: Option<PathBuf>,
     /// The system could not be searched.
@@ -423,7 +423,8 @@ fn run(
             }
             let Some(m) = pick_mapping(d, &mappings, &cfg.manual) else {
                 // Only devices that look like controllers are listed.
-                if d.usage_page >= 0xFF00 {
+                if d.usage_page >= 0xFF00 || hints::KNOWN_VENDORS.iter().any(|v| v.0 == d.vendor_id)
+                {
                     rows.push(Row {
                         key: d.path.clone(),
                         ids,
@@ -505,7 +506,7 @@ fn publish(
         s.rows = rows;
         s.mappings = mappings
             .iter()
-            .map(|m| (m.name.clone(), m.file.clone()))
+            .map(|m| (m.name.clone(), m.file.clone(), m.matches.is_empty()))
             .collect();
         s.last_recording = last.clone();
         s.scan_error = err;
