@@ -11,9 +11,9 @@
 //!
 //! This works for every common timecode (the carrier frequencies differ) and
 //! gives speed, direction, scratching and "needle lifted" (signal gone).
-//! The *absolute* position encoded in the vendors' bit streams is not
-//! decoded – CrateDeck runs timecode in **relative mode**: the deck follows
-//! the platter's movement, needle drops don't jump.
+//! The *absolute* position encoded in the vendors' bit streams is decoded by
+//! [`crate::timecode_abs`]; this module gives the speed (relative mode), which
+//! also carries the deck in between and whenever no position is valid.
 //!
 //! Everything here is allocation-free and runs inside the audio input
 //! callback.
