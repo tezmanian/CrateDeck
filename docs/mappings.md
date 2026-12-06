@@ -139,6 +139,25 @@ An output with `base_light = true` (e.g. the lit base of the Starlight, state
 *off* it stays dark; with *device* the device's own light show is left alone.
 `verified = true` says the mapping was gone through with the real device.
 
+### Mixxx mappings
+
+*Settings → MIDI → Import Mixxx mapping …* reads a `*.midi.xml`, translates the
+controls and LEDs it can (table in `crates/midi/src/mixxx/table.rs`) and shows
+a **coverage report** before anything is taken over: how many entries work
+natively, how many hang on a script, which Mixxx controls CrateDeck does not
+know. The XML and its scripts are copied to `<config>/CrateDeck/midi/mixxx/<name>/`.
+Imported mappings have the lowest priority (own, bundled, then imported) and are
+marked "Community (Mixxx), untested". Mixxx is GPL-2.0-or-later; origin, author and
+forum link stay in `source`. Controls with a script (jog wheels, Shift logic, LEDs
+set by script) need the script layer, which is not connected yet – see
+[controllers/mixxx-kompatibilitaet.md](controllers/mixxx-kompatibilitaet.md).
+
+*Export as Mixxx mapping …* writes the simple parts (buttons, knobs, 14-bit,
+soft takeover, LEDs) as Mixxx XML with a GPL-2.0-or-later header, after listing
+what has no counterpart in Mixxx (Shift layers, pad modes, raw messages …).
+By exporting you agree to that licence for the file. `invert = true` on a
+binding reads a control the other way round (Mixxx `invert`, `rot64inv`).
+
 ### Shift
 
 A binding with the target `shift` is the Shift button (`shift.left` /

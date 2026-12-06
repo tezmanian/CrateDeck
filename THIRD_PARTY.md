@@ -18,6 +18,8 @@ prints the complete list.
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) (AI stem separation) | MIT | linked into the app | Prebuilt library downloaded by the `ort` crate at **build time** and linked statically. |
 | [LAME](https://lame.sourceforge.io/) (MP3 encoding for live broadcast) | LGPL-2.0-or-later (bindings `mp3lame-sys`/`mp3lame-encoder` LGPL-3.0) | compiled into the app by `mp3lame-sys` | LGPL, combined with the GPL app. |
 | `mdns-sd`, `rsa`, `aes`, `cbc`, `md-5` (AirPlay output: discovery, key wrap, encryption, password digest) | MIT or Apache-2.0 | Cargo dependencies | Permissive; checked with `cargo deny`. |
+| [QuickJS](https://bellard.org/quickjs/) via `rquickjs` (JavaScript of Mixxx mappings, `crates/mixxx-script`) | MIT | Cargo dependency, compiled in | Not yet connected to the app. |
+| Mixxx controller mappings used as **test data** (`tests/data/mixxx/`) | GPL-2.0-or-later | tests only, not shipped | Origin and authors in `tests/data/mixxx/README.md`. The shared Mixxx scripts (`common-controller-scripts.js`, `midi-components-0.0.js`, `lodash.mixxx.js`) are not shipped yet; they come with the script layer. |
 | [opus-rs](https://github.com/restsend/opus-rs) (Ogg Opus encoding, a Rust port of libopus) | BSD-3-Clause | crate | Output checked against libopus. |
 
 ## Fonts

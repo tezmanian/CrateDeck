@@ -54,6 +54,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **Pioneer DDJ-FLX4:** bundled mapping from the official AlphaTheta MIDI
   list (unverified, feedback welcome), checked against a table of the list
   in the tests.
+- **Mixxx mappings (first part of phase 4b):** import of `*.midi.xml` with a
+  coverage report (all 144 MIDI mappings of Mixxx `main` can be read; script
+  parts are counted, not run yet), export of simple mappings as Mixxx XML
+  under GPL-2.0-or-later, the new crate `mixxx-script` (QuickJS with time and
+  memory limits, not connected yet), mapping format 2 (channels 1..16 in
+  files), `invert`. See `docs/controllers/mixxx-kompatibilitaet.md`.
 - **Mapping format:** `pad_mode` and `follow_device_pad_mode` (the pad mode on
   screen follows the mode set on the device), `on_connect`, `on_disconnect`
   and `keep_alive` (raw messages, also SysEx), `base_light` outputs with the

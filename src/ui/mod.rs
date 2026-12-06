@@ -11,6 +11,7 @@ pub mod deck;
 pub mod logo;
 pub mod midi_ui;
 pub mod mixer;
+pub mod mixxx_ui;
 pub mod models_tab;
 pub mod sampler_extra;
 pub mod sampler_ui;
@@ -126,6 +127,7 @@ pub fn draw(app: &mut CrateDeckApp, ctx: &egui::Context) {
     crate::tag_editor::window(app, ctx);
     crate::library_windows::windows(app, ctx);
     midi_ui::windows(app, ctx);
+    mixxx_ui::windows(app, ctx);
     broadcast_ui::password_dialog(app, ctx);
     airplay_ui::password_dialog(app, ctx);
     sandbox_ui::dialog(app, ctx);

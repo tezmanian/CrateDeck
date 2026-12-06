@@ -235,6 +235,8 @@ pub struct MidiState {
     pub guide: Option<crate::ui::midi_ui::GuideUi>,
     /// Monitor window open.
     pub monitor_open: bool,
+    /// Mixxx import and export.
+    pub mixxx: crate::ui::mixxx_ui::MixxxState,
     /// Base lighting the start messages were sent for.
     pub light_sent: midi::raw::BaseLight,
     /// Keep-alive message and its interval (from the mapping).
@@ -477,6 +479,7 @@ impl CrateDeckApp {
                 guide_events: Arc::new(Mutex::new(None)),
                 guide: None,
                 monitor_open: false,
+                mixxx: Default::default(),
                 light_sent: Default::default(),
                 keep_alive: None,
                 keep_alive_at: Instant::now(),

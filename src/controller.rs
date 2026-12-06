@@ -46,8 +46,16 @@ pub enum Origin {
     Bundled(String),
 }
 
-/// The mappings that come with CrateDeck.
+/// The mappings that come with CrateDeck, then the ones imported from
+/// Mixxx (lowest priority: own mappings, bundled native ones, then these).
 pub fn bundled() -> Vec<(String, Mapping)> {
+    let mut v = bundled_native();
+    v.extend(crate::ui::mixxx_ui::imported_mappings());
+    v
+}
+
+/// Only the mappings built into CrateDeck.
+pub fn bundled_native() -> Vec<(String, Mapping)> {
     BUNDLED
         .iter()
         .filter_map(|(f, text)| match Mapping::parse(text) {
@@ -997,7 +1005,7 @@ mod tests {
 
     #[test]
     fn bundled_mappings_parse_and_own_ones_win() {
-        let b = bundled();
+        let b = bundled_native();
         assert_eq!(b.len(), BUNDLED.len(), "every bundled mapping parses");
         let star = &b[0].1;
         assert!(star.matches_port("DJControl Starlight:DJControl Starlight MIDI 1 20:0"));

@@ -83,7 +83,12 @@ pub fn controller_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui:
                     }
                 }
                 for (f, m) in bundled() {
-                    if ui.button(format!("{} ({})", m.name, tr("mitgeliefert"))).clicked() {
+                    let tag = if m.version == "Mixxx" {
+                        tr("Community (Mixxx), ungetestet")
+                    } else {
+                        tr("mitgeliefert")
+                    };
+                    if ui.button(format!("{} ({})", m.name, tag)).clicked() {
                         app.set_mapping(m, Origin::Bundled(f));
                     }
                 }
@@ -126,6 +131,7 @@ pub fn controller_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui:
             app.midi.monitor_open = !app.midi.monitor_open;
         }
     });
+    super::mixxx_ui::buttons(app, ui);
     if !mapping.guide.is_empty() && mapping.bindings.is_empty() {
         ui.label(
             RichText::new(tr(
