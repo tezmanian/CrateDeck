@@ -15,6 +15,7 @@ core-audio = { path = "crates/core-audio" }
 analysis = { path = "crates/analysis" }
 library = { path = "crates/library" }
 midi = { path = "crates/midi" }
+mixxx-script = { path = "crates/mixxx-script" }
 stretch = { path = "crates/stretch" }
 
 cpal = "0.15"
@@ -89,6 +90,7 @@ core-audio.workspace = true
 analysis.workspace = true
 library.workspace = true
 midi.workspace = true
+mixxx-script.workspace = true
 
 # wgpu is the main renderer; glow (OpenGL) is a fallback for machines without
 # a usable wgpu adapter (old drivers, some VMs).

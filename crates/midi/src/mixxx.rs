@@ -747,10 +747,21 @@ mod tests {
             layer: ScriptLayer::Inactive,
         };
         // Scripts not connected: only the native 20 % count.
-        assert_eq!((c.percent_native(), c.percent_script(), c.percent_supported()), (20, 59, 20));
+        assert_eq!(
+            (
+                c.percent_native(),
+                c.percent_script(),
+                c.percent_supported()
+            ),
+            (20, 59, 20)
+        );
         let s = c.summary(false);
         assert!(s.starts_with("20 % nativ unterstützt"), "{s}");
-        assert!(s.contains("59 % brauchen die Skriptschicht (noch nicht aktiv)") && s.contains("21 % ohne Gegenstück"), "{s}");
+        assert!(
+            s.contains("59 % brauchen die Skriptschicht (noch nicht aktiv)")
+                && s.contains("21 % ohne Gegenstück"),
+            "{s}"
+        );
         assert!(c.summary(true).contains("20 % supported natively"));
         // A failed trial run does not make them count either.
         c.layer = ScriptLayer::Failed("init: Fehler".into());

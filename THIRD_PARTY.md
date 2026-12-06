@@ -19,7 +19,8 @@ prints the complete list.
 | [LAME](https://lame.sourceforge.io/) (MP3 encoding for live broadcast) | LGPL-2.0-or-later (bindings `mp3lame-sys`/`mp3lame-encoder` LGPL-3.0) | compiled into the app by `mp3lame-sys` | LGPL, combined with the GPL app. |
 | `mdns-sd`, `rsa`, `aes`, `cbc`, `md-5` (AirPlay output: discovery, key wrap, encryption, password digest) | MIT or Apache-2.0 | Cargo dependencies | Permissive; checked with `cargo deny`. |
 | [QuickJS](https://bellard.org/quickjs/) via `rquickjs` (JavaScript of Mixxx mappings, `crates/mixxx-script`) | MIT | Cargo dependency, compiled in | Not yet connected to the app. |
-| Mixxx controller mappings used as **test data** (`tests/data/mixxx/`) | GPL-2.0-or-later | tests only, not shipped | Origin and authors in `tests/data/mixxx/README.md`. The shared Mixxx scripts (`common-controller-scripts.js`, `midi-components-0.0.js`, `lodash.mixxx.js`) are not shipped yet; they come with the script layer. |
+| Mixxx controller mappings used as **test data** (`tests/data/mixxx/`) | GPL-2.0-or-later | tests only, not shipped | Origin and authors in `tests/data/mixxx/README.md`. The shared Mixxx scripts are in `mappings/mixxx/lib/` (see below). |
+| Mixxx shared controller scripts `common-controller-scripts.js` (GPL-2.0-or-later), `midi-components-0.0.js` (GPL-2.0-or-later, Be), `lodash.mixxx.js` (lodash, MIT) | as named | `mappings/mixxx/lib/`, unchanged with their headers, built into `crates/mixxx-script` | From the Mixxx repository, `res/controllers`, `main` at commit `b4c56cd08cabbdab3662178ce5eac29dcd35ee02` (2026-12-06). |
 | [opus-rs](https://github.com/restsend/opus-rs) (Ogg Opus encoding, a Rust port of libopus) | BSD-3-Clause | crate | Output checked against libopus. |
 
 ## Fonts
