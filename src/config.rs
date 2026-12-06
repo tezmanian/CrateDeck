@@ -28,6 +28,10 @@ pub struct AppConfig {
     pub shortcuts: BTreeMap<String, String>,
     /// MIDI input device to open on start.
     pub midi_device: Option<String>,
+    /// Lighting a controller has on its own (base of the Starlight): its
+    /// own show, the level of the deck, or dark.
+    #[serde(default)]
+    pub midi_base_light: midi::raw::BaseLight,
     /// Recording format.
     pub record_format: RecordFormat,
     /// Folder for recordings.
@@ -181,6 +185,7 @@ impl Default for AppConfig {
             crossfader_curve: 0.5,
             shortcuts: default_shortcuts(),
             midi_device: None,
+            midi_base_light: Default::default(),
             record_format: RecordFormat::Wav,
             record_dir: None,
             ui_zoom: 1.0,

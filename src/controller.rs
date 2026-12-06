@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender};
 use eframe::egui;
@@ -158,6 +158,21 @@ fn execute(ctl: &Ctl, r: &mut Router<Target>, h: Hit, t: Target, ui: &Sender<Mid
             ctl.apply_global(g, h.value);
         }
         Target::Pad(s, k) => {
+            // A device with pad modes of its own: the pad mode on screen is
+            // the one the pad belongs to.
+            if h.pressed && r.mapping.follow_device_pad_mode {
+                let mode = r.entries[h.entry]
+                    .binding
+                    .pad_mode
+                    .as_deref()
+                    .and_then(crate::pads::mode_from_id);
+                if let Some(mode) = mode {
+                    let _ = ui.send(MidiUi::PadMode {
+                        deck: ctl.side_deck(s),
+                        mode,
+                    });
+                }
+            }
             let _ = ui.send(MidiUi::Pad {
                 deck: ctl.side_deck(s),
                 pad: k,
@@ -210,6 +225,9 @@ pub enum Led {
     HotCue(usize, usize),
     /// Pad k as the pad mode shows it.
     Pad(usize, usize),
+    /// Pad k as the given pad mode shows it (fixed, for devices with pad
+    /// modes of their own: one LED per mode and pad).
+    PadIn(usize, PadMode, usize),
     /// This pad mode is selected.
     PadMode(usize, PadMode),
     /// Level meter of the side's deck.
@@ -253,6 +271,13 @@ pub fn parse_led(s: &str) -> Option<Led> {
         return crate::pads::mode_from_id(k).map(|m| Led::PadMode(side, m));
     }
     if let Some(k) = rest.strip_prefix("pad_") {
+        // `pad_loop_2`: pad 2 of the loop mode, whatever mode is shown.
+        if let Some((mode, k)) = k.split_once('_') {
+            let (mode, k) = (crate::pads::mode_from_id(mode)?, k.parse::<usize>().ok()?);
+            return (1..=8)
+                .contains(&k)
+                .then_some(Led::PadIn(side, mode, k - 1));
+        }
         let k: usize = k.parse().ok()?;
         return (1..=8).contains(&k).then_some(Led::Pad(side, k - 1));
     }
@@ -361,46 +386,8 @@ impl CrateDeckApp {
                     ..Default::default()
                 }
             }
-            Led::Pad(s, k) => {
-                let d = deck(s);
-                let st = &sh.deck_status[d];
-                match self.decks[d].pad_mode {
-                    PadMode::HotCues => LedNow {
-                        on: st.hot_cues[k].get() >= 0.0,
-                        color: Some(rgb(self.hot_colors[d][k])),
-                        ..Default::default()
-                    },
-                    PadMode::Loop if k < 4 => LedNow {
-                        on: st.loop_active.get()
-                            && (self.ctl.state.loop_beats[d].get() - crate::pads::LOOP_SIZES[k])
-                                .abs()
-                                < 1e-6,
-                        color: Some(0x82E146),
-                        ..Default::default()
-                    },
-                    PadMode::Sampler => {
-                        let slot = self.sampler.page.min(1) * 8 + k;
-                        let ss = &sh.sampler_status.slots[slot];
-                        LedNow {
-                            on: ss.loaded.get(),
-                            pending: ss.waiting.get(),
-                            color: Some(self.sampler.bank.slots[slot].color),
-                            ..Default::default()
-                        }
-                    }
-                    PadMode::Fx => on(match k {
-                        0 => sh.decks[d].slip.get(),
-                        1 => st.reverse.get(),
-                        2 => st.censor.get(),
-                        3 | 4 => st.braking.get(),
-                        _ => false,
-                    }),
-                    PadMode::Stems if k < 4 => {
-                        on(st.stems_ready.get() && sh.decks[d].stems[k].get() > 0.5)
-                    }
-                    _ => LedNow::default(),
-                }
-            }
+            Led::Pad(s, k) => self.pad_led(deck(s), self.decks[deck(s)].pad_mode, k),
+            Led::PadIn(s, m, k) => self.pad_led(deck(s), m, k),
             Led::PadMode(s, m) => on(self.decks[deck(s)].pad_mode == m),
             Led::Vu(s) => {
                 let st = &sh.deck_status[deck(s)];
@@ -425,6 +412,50 @@ impl CrateDeckApp {
                 let c = self.ctl.state.four_decks.get() && self.ctl.state.layer[s].get();
                 on(c == upper)
             }
+        }
+    }
+
+    /// Pad `k` of deck `d` as pad mode `mode` shows it.
+    fn pad_led(&self, d: usize, mode: PadMode, k: usize) -> LedNow {
+        let sh = &self.engine.shared;
+        let rgb = |c: egui::Color32| ((c.r() as u32) << 16) | ((c.g() as u32) << 8) | c.b() as u32;
+        let on = |b: bool| LedNow {
+            on: b,
+            ..Default::default()
+        };
+        let st = &sh.deck_status[d];
+        match mode {
+            PadMode::HotCues => LedNow {
+                on: st.hot_cues[k].get() >= 0.0,
+                color: Some(rgb(self.hot_colors[d][k])),
+                ..Default::default()
+            },
+            PadMode::Loop if k < 4 => LedNow {
+                on: st.loop_active.get()
+                    && (self.ctl.state.loop_beats[d].get() - crate::pads::LOOP_SIZES[k]).abs()
+                        < 1e-6,
+                color: Some(0x82E146),
+                ..Default::default()
+            },
+            PadMode::Sampler => {
+                let slot = self.sampler.page.min(1) * 8 + k;
+                let ss = &sh.sampler_status.slots[slot];
+                LedNow {
+                    on: ss.loaded.get(),
+                    pending: ss.waiting.get(),
+                    color: Some(self.sampler.bank.slots[slot].color),
+                    ..Default::default()
+                }
+            }
+            PadMode::Fx => on(match k {
+                0 => sh.decks[d].slip.get(),
+                1 => st.reverse.get(),
+                2 => st.censor.get(),
+                3 | 4 => st.braking.get(),
+                _ => false,
+            }),
+            PadMode::Stems if k < 4 => on(st.stems_ready.get() && sh.decks[d].stems[k].get() > 0.5),
+            _ => LedNow::default(),
         }
     }
 
@@ -463,7 +494,12 @@ impl CrateDeckApp {
                     Some(
                         Led::Play(s) | Led::Cue(s) | Led::Sync(s) | Led::Pfl(s) | Led::Loop(s),
                     ) => *s,
-                    Some(Led::Pad(s, _) | Led::HotCue(s, _) | Led::PadMode(s, _)) => *s,
+                    Some(
+                        Led::Pad(s, _)
+                        | Led::PadIn(s, _, _)
+                        | Led::HotCue(s, _)
+                        | Led::PadMode(s, _),
+                    ) => *s,
                     _ => 0,
                 };
                 let sh = shifted[side] || shifted[1 - side] && o.layer == Layer::Shift;
@@ -480,28 +516,122 @@ impl CrateDeckApp {
                 led_value(o, now, &self.midi.leds.palette, blink)
             })
             .collect();
+        // The lighting the device has on its own (base): level, dark or
+        // left to the device.
+        let light = self.cfg.midi_base_light;
+        let wanted: Vec<u8> = wanted
+            .into_iter()
+            .zip(&self.midi.leds.outputs)
+            .map(|(v, (o, _))| match (o.base_light, light) {
+                (true, midi::raw::BaseLight::Off) => o.off,
+                _ => v,
+            })
+            .collect();
         let mut send = Vec::new();
         self.midi.leds.sender.update(now_ms, &wanted, &mut send);
         if let Some(out) = self.midi.out.as_mut() {
             for (i, v) in send {
-                out.send(&self.midi.leds.outputs[i].0.raw(v));
+                let o = &self.midi.leds.outputs[i].0;
+                if o.base_light && light == midi::raw::BaseLight::Device {
+                    continue;
+                }
+                out.send(&o.raw(v));
             }
         }
     }
 
-    /// LEDs off (when quitting or disconnecting).
-    pub fn midi_leds_off(&mut self) {
-        let m = self
-            .midi
+    /// Send the raw messages of a list that apply to the base lighting.
+    fn send_raw(&mut self, list: &[midi::raw::RawMessage]) {
+        let light = self.cfg.midi_base_light;
+        if let Some(out) = self.midi.out.as_mut() {
+            for m in list.iter().filter(|m| m.applies(light)) {
+                match m.bytes() {
+                    Some(b) => out.send(&b),
+                    None => tracing::warn!("MIDI-Mapping: ungültige Nachricht {:?}", m.data),
+                }
+            }
+        }
+    }
+
+    /// The mapping of the connected controller (a copy).
+    fn mapping_copy(&self) -> midi::Mapping {
+        self.midi
             .mapping
             .lock()
             .map(|m| m.clone())
-            .unwrap_or_default();
+            .unwrap_or_default()
+    }
+
+    /// Controller connected: send the start messages (ask for all control
+    /// values, switch off the device's light show …).
+    fn midi_on_connect(&mut self) {
+        let m = self.mapping_copy();
+        self.midi.light_sent = self.cfg.midi_base_light;
+        self.send_raw(&m.on_connect);
+        self.midi.keep_alive = m
+            .keep_alive
+            .as_ref()
+            .and_then(|k| Some((k.bytes()?, Duration::from_secs_f64(k.every_secs.max(0.2)))));
+        self.midi.keep_alive_at = Instant::now();
+    }
+
+    /// Controller let go: the closing messages (light show on again …).
+    fn midi_on_disconnect(&mut self) {
+        let m = self.mapping_copy();
+        self.send_raw(&m.on_disconnect);
+        self.midi.keep_alive = None;
+    }
+
+    /// Per frame: keep-alive messages, and a changed base lighting setting.
+    fn midi_housekeeping(&mut self) {
+        if self.midi.out.is_none() {
+            return;
+        }
+        if let Some((bytes, every)) = self.midi.keep_alive.clone() {
+            if self.midi.keep_alive_at.elapsed() >= every {
+                self.midi.keep_alive_at = Instant::now();
+                if let Some(out) = self.midi.out.as_mut() {
+                    out.send(&bytes);
+                }
+            }
+        }
+        let light = self.cfg.midi_base_light;
+        if light != self.midi.light_sent {
+            // Undo what the old choice did, then apply the new one.
+            let m = self.mapping_copy();
+            let old = self.midi.light_sent;
+            self.midi.light_sent = light;
+            if let Some(out) = self.midi.out.as_mut() {
+                for msg in m.on_disconnect.iter().filter(|x| !x.light.is_empty()) {
+                    if msg.applies(old) && !msg.applies(light) {
+                        continue;
+                    }
+                    if let Some(b) = msg.bytes() {
+                        out.send(&b);
+                    }
+                }
+            }
+            let apply: Vec<_> = m
+                .on_connect
+                .iter()
+                .filter(|x| !x.light.is_empty())
+                .cloned()
+                .collect();
+            self.send_raw(&apply);
+            self.midi.leds.sender.reset();
+        }
+    }
+
+    /// LEDs off (when quitting or disconnecting), then the closing messages
+    /// of the mapping.
+    pub fn midi_leds_off(&mut self) {
+        let m = self.mapping_copy();
         if let Some(out) = self.midi.out.as_mut() {
             for o in &m.outputs {
                 out.send(&o.raw(o.off));
             }
         }
+        self.midi_on_disconnect();
     }
 
     /// Connect the input `name`: with the mapping found for it (own, then
@@ -599,6 +729,7 @@ impl CrateDeckApp {
                 self.midi.conn = Some(c);
                 let out = midi::devices::find_output(name, &midi::list_outputs());
                 self.midi.out = out.and_then(|o| midi::connect_output(&o).ok());
+                self.midi_on_connect();
                 self.midi.leds.sender.reset();
                 self.midi.leds.outputs.clear();
                 self.midi.failed = None;
@@ -664,6 +795,7 @@ impl CrateDeckApp {
                 self.on_ports_changed(ctx);
             }
         }
+        self.midi_housekeeping();
         self.update_midi_leds();
     }
 
@@ -799,20 +931,77 @@ pub fn learn_path() -> PathBuf {
 mod tests {
     use super::*;
 
+    /// Everything a mapping file promises must be something the app knows:
+    /// targets, LED states, raw messages, pad modes; no control twice.
+    fn check_mapping(file: &str, m: &Mapping) {
+        let mut seen = std::collections::HashSet::new();
+        for b in &m.bindings {
+            assert!(
+                b.ignore || parse(&b.target).is_some(),
+                "{file}: target {}",
+                b.target
+            );
+            assert!(
+                seen.insert((b.key, b.layer, b.pad_mode.clone())),
+                "{file}: {} twice",
+                b.key
+            );
+            assert!(b.key.channel < 16, "{file}: channel of {}", b.target);
+            if let Some(p) = &b.pad_mode {
+                assert!(
+                    crate::pads::mode_from_id(p).is_some(),
+                    "{file}: pad mode {p}"
+                );
+            }
+        }
+        let mut leds = std::collections::HashSet::new();
+        for o in &m.outputs {
+            assert!(
+                parse_led(&o.state).is_some(),
+                "{file}: LED state {}",
+                o.state
+            );
+            assert!(
+                (1..=16).contains(&o.key.channel),
+                "{file}: LED channel of {}",
+                o.state
+            );
+            assert!(leds.insert((o.key, o.layer)), "{file}: LED {} twice", o.key);
+        }
+        for s in &m.guide {
+            assert!(
+                parse(&s.target).is_some(),
+                "{file}: guide target {}",
+                s.target
+            );
+            if let Some(l) = &s.led {
+                assert!(parse_led(l).is_some(), "{file}: LED state {l}");
+            }
+        }
+        for r in m.on_connect.iter().chain(&m.on_disconnect) {
+            assert!(r.bytes().is_some(), "{file}: message {:?}", r.data);
+        }
+        if let Some(k) = &m.keep_alive {
+            assert!(
+                k.bytes().is_some() && k.every_secs > 0.0,
+                "{file}: keep alive"
+            );
+        }
+    }
+
     #[test]
     fn bundled_mappings_parse_and_own_ones_win() {
         let b = bundled();
         assert_eq!(b.len(), BUNDLED.len(), "every bundled mapping parses");
         let star = &b[0].1;
         assert!(star.matches_port("DJControl Starlight:DJControl Starlight MIDI 1 20:0"));
-        assert!(star.bindings.is_empty(), "no guessed numbers");
-        assert!(!star.guide.is_empty());
-        for s in &star.guide {
-            assert!(parse(&s.target).is_some(), "guide target {}", s.target);
-            if let Some(l) = &s.led {
-                assert!(parse_led(l).is_some(), "LED state {l}");
-            }
+        for (file, m) in &b {
+            check_mapping(file, m);
         }
+        assert!(!star.bindings.is_empty() && !star.outputs.is_empty());
+        assert!(star.follow_device_pad_mode);
+        assert!(!star.verified, "not gone through on the device yet");
+        assert_eq!(star.jog.ticks_per_rev, 248.0);
         // An own mapping for the same device has priority.
         let own = Mapping {
             name: "Mine".into(),
@@ -834,6 +1023,11 @@ mod tests {
         assert_eq!(parse_led("side1.play"), Some(Led::Play(0)));
         assert_eq!(parse_led("side2.hotcue_3"), Some(Led::HotCue(1, 2)));
         assert_eq!(parse_led("side2.pad_4"), Some(Led::Pad(1, 3)));
+        assert_eq!(
+            parse_led("side1.pad_loop_2"),
+            Some(Led::PadIn(0, PadMode::Loop, 1))
+        );
+        assert_eq!(parse_led("side1.pad_nonsense_2"), None);
         assert_eq!(
             parse_led("side1.pad_mode.loop"),
             Some(Led::PadMode(0, PadMode::Loop))
@@ -892,6 +1086,99 @@ mod tests {
             0,
             "unset = off"
         );
+    }
+
+    /// The messages of the Starlight reference (`tests/midi/starlight-reference.rec`)
+    /// reach the expected targets, the pad modes of the device switch the
+    /// pad display, and Shift on the device gives the Shift variants.
+    #[test]
+    fn starlight_reference_drives_the_mapping() {
+        use crate::control::ControlState;
+        let text = include_str!("../tests/midi/starlight-reference.rec");
+        let m = Mapping::parse(include_str!(
+            "../mappings/hercules-djcontrol-starlight.toml"
+        ))
+        .unwrap();
+        assert!(m.matches_port("DJControl Starlight MIDI 1"));
+        let engine = core_audio::Engine::start(&core_audio::AudioConfig::default(), true);
+        let ctl = Ctl {
+            engine: engine.controller(),
+            state: std::sync::Arc::new(ControlState::default()),
+        };
+        let mut r: Router<Target> = Router::new(m, parse);
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let (mut checked, mut expected_ui) = (0, Vec::new());
+        for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
+            let (data, want) = line.split_once('#').expect("expected target");
+            let want = want.trim();
+            let mut parts = data.split_whitespace();
+            parts.next(); // time
+            let bytes: Vec<u8> = parts.map(|p| u8::from_str_radix(p, 16).unwrap()).collect();
+            let ev = midi::parse(&bytes).unwrap();
+            let mut hits = Vec::new();
+            let o = r.handle(&ev, |e, h| hits.push((h, e.target, e.binding.clone())));
+            let name = hits
+                .first()
+                .map(|(_, _, b)| b.target.clone())
+                .or_else(|| (o == midi::compiled::Outcome::Shift).then(|| "shift".to_string()))
+                .unwrap_or_else(|| "-".into());
+            // "side1.pad_1 hotcue shift": the target, then pad mode and Shift.
+            let mut w = want.split_whitespace();
+            assert_eq!(name, w.next().unwrap(), "message {bytes:02X?}");
+            if let Some(mode) = w.next() {
+                let (_, _, b) = &hits[0];
+                assert_eq!(
+                    b.pad_mode.as_deref(),
+                    Some(mode),
+                    "pad mode of {bytes:02X?}"
+                );
+                if ev.pressed {
+                    expected_ui.push((name.clone(), mode.to_string(), w.next().is_some()));
+                }
+            }
+            for (h, t, _) in hits {
+                execute(&ctl, &mut r, h, t, &tx);
+            }
+            checked += 1;
+        }
+        assert!(checked > 40, "{checked} messages");
+        // The pads: first the mode the pad belongs to, then the pad itself
+        // (Shift pressed on the device: the Shift variant).
+        let ui: Vec<String> = rx
+            .try_iter()
+            .filter_map(|m| match m {
+                MidiUi::Pad {
+                    deck,
+                    pad,
+                    pressed: true,
+                    shift,
+                } => Some(format!("pad {deck} {pad} {shift}")),
+                MidiUi::PadMode { deck, mode } => Some(format!("mode {deck} {mode:?}")),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            ui,
+            vec![
+                "mode 0 HotCues",
+                "pad 0 0 false",
+                "mode 0 Loop",
+                "pad 0 2 false",
+                "mode 1 Fx",
+                "pad 1 1 false",
+                "mode 1 Sampler",
+                "pad 1 4 false",
+                // Shift: the hot cue pad deletes, the FX pad is the Shift variant.
+                "mode 0 HotCues",
+                "pad 0 1 true",
+                "mode 1 Fx",
+                "pad 1 1 true",
+            ]
+        );
+        assert_eq!(expected_ui.len(), 6);
+        // The jog of the Starlight: 0x01 clockwise, 0x7F backwards.
+        let ev = midi::parse(&[0xB1, 0x0A, 0x7F]).unwrap();
+        assert_eq!(midi::RelEncoding::default().decode(ev.raw), -1);
     }
 
     /// A recording made with the MIDI monitor runs through a mapping; the

@@ -159,6 +159,23 @@ impl Ctl {
                     DeckAction::Play => {
                         self.engine.send(Command::TogglePlay(d));
                     }
+                    DeckAction::Stutter => {
+                        let cue = sh.deck_status[d].cue_point.get();
+                        self.engine.send(Command::Seek {
+                            deck: d,
+                            seconds: cue,
+                        });
+                        self.engine.send(Command::Play(d));
+                    }
+                    DeckAction::ToStart => {
+                        self.engine.send(Command::Seek {
+                            deck: d,
+                            seconds: 0.0,
+                        });
+                    }
+                    DeckAction::SyncMaster => {
+                        self.engine.send(Command::SetMaster(Some(d)));
+                    }
                     DeckAction::Sync => {
                         self.engine.send(Command::ToggleSync(d));
                     }
@@ -349,6 +366,15 @@ impl Ctl {
                     self.engine.send(Command::SetSync { deck: d, on: false });
                 }
                 p.pitch.set(value * 2.0 - 1.0);
+            }
+            Cont::JogSeek => {
+                // Shift + jog: fast winding, four times the scratch speed.
+                let pos = sh.deck_status[d].position.get();
+                self.engine.send(Command::Seek {
+                    deck: d,
+                    seconds: (pos + relative as f64 * self.state.jog_secs_per_tick.get() * 4.0)
+                        .max(0.0),
+                });
             }
             Cont::Jog | Cont::JogBend => {
                 if c == Cont::Jog && p.jog_touch.get() {

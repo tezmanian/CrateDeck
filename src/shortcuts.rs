@@ -97,6 +97,12 @@ pub enum DeckAction {
     Roll(u8),
     /// Mix Point Link from this deck on/off.
     MixLink,
+    /// Play from the cue point (stutter).
+    Stutter,
+    /// Back to the start of the track.
+    ToStart,
+    /// This deck is the sync master.
+    SyncMaster,
 }
 
 /// Loop roll lengths of the MIDI/keyboard actions (beats).
@@ -150,7 +156,7 @@ pub enum Action {
     ChannelFxNext,
 }
 
-const DECK_ACTIONS: [DeckAction; 58] = [
+const DECK_ACTIONS: [DeckAction; 61] = [
     DeckAction::Play,
     DeckAction::Cue,
     DeckAction::Sync,
@@ -209,6 +215,9 @@ const DECK_ACTIONS: [DeckAction; 58] = [
     DeckAction::Roll(3),
     DeckAction::Roll(4),
     DeckAction::MixLink,
+    DeckAction::Stutter,
+    DeckAction::ToStart,
+    DeckAction::SyncMaster,
 ];
 
 impl DeckAction {
@@ -259,6 +268,9 @@ impl DeckAction {
             DeckAction::Brake => "brake".into(),
             DeckAction::Spinback => "spinback".into(),
             DeckAction::MixLink => "mix_link".into(),
+            DeckAction::Stutter => "stutter".into(),
+            DeckAction::ToStart => "to_start".into(),
+            DeckAction::SyncMaster => "sync_master".into(),
             DeckAction::Roll(i) => format!(
                 "roll_{}",
                 crate::ui::deck::beats_label(ROLL_SIZES[i as usize % 5]).replace('/', "_")
@@ -315,6 +327,9 @@ impl DeckAction {
             DeckAction::Brake => "Brake".into(),
             DeckAction::Spinback => "Spinback".into(),
             DeckAction::MixLink => tr("Mix Point Link setzen/aufheben").into(),
+            DeckAction::Stutter => tr("Stutter (Play ab Cue)").into(),
+            DeckAction::ToStart => tr("Zum Anfang des Tracks").into(),
+            DeckAction::SyncMaster => tr("Sync-Master").into(),
             DeckAction::Roll(i) => format!(
                 "Roll {}",
                 crate::ui::deck::beats_label(ROLL_SIZES[i as usize % 5])

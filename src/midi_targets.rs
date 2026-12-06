@@ -54,6 +54,8 @@ pub enum Cont {
     Jog,
     /// Jog wheel edge (relative): always pitch bend.
     JogBend,
+    /// Jog wheel (relative): fast winding (Shift + jog on some devices).
+    JogSeek,
     /// Key shift −6 … +6.
     KeyShift,
     /// Stem volume.
@@ -117,6 +119,7 @@ fn cont(name: &str) -> Option<Cont> {
         "pitch" => Cont::Pitch,
         "jog" => Cont::Jog,
         "jog_bend" => Cont::JogBend,
+        "jog_seek" => Cont::JogSeek,
         "key_shift" => Cont::KeyShift,
         r => {
             let r = r.strip_prefix("stem_")?;
@@ -211,7 +214,7 @@ impl Ctl {
             Cont::Pitch => (p.pitch.get() + 1.0) * 0.5,
             Cont::StemVolume(k) => p.stems[k].get(),
             Cont::StemFilter(k) => (p.stem_filter[k].get() + 1.0) * 0.5,
-            Cont::Jog | Cont::JogBend | Cont::KeyShift => return None,
+            Cont::Jog | Cont::JogBend | Cont::JogSeek | Cont::KeyShift => return None,
         })
     }
 

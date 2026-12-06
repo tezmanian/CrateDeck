@@ -1,28 +1,46 @@
 # Hercules DJControl Starlight – CrateDeck mapping
 #
-# Status: the assignments are NOT filled in yet. No MIDI note or CC number
-# in this file is guessed: Settings → MIDI → "Geführt anlernen" asks for
-# every control below one after the other and takes the numbers from the
-# real device (each LED is checked with you). The result is saved as your
-# own mapping (it has priority) and can be contributed back – see
-# docs/mappings.md and docs/controllers/hercules-djcontrol-starlight.md.
+# Status: filled from the control list of the Hercules support (see
+# `source`), NOT yet checked on a real device (`verified = false`). Please go
+# through docs/QA.md ("Controller: Hercules Starlight") with the device and
+# report what differs.
 #
-# Master and headphone volume are handled by the built-in sound card of the
-# device: they are learned as "ignore" so CrateDeck never regulates them a
-# second time.
+# Only the MIDI messages (channel, note, CC, value) are taken from the
+# reference; no code and no text of other programs. Channels are written as
+# the file format counts them: MIDI channel 1 = 0 for bindings, 1..16 for
+# outputs (LEDs).
+#
+# How the Starlight works (see docs/controllers/hercules-djcontrol-starlight.md):
+# * Shift is done by the device: with Shift held the buttons send on other
+#   channels (deck A 2 → 5, deck B 3 → 6) – those are ordinary bindings
+#   below. The Shift button itself (note 3, channel 1) is bound as `shift`
+#   for the LEDs and for the pads.
+# * The pad modes (hot cue, loop, FX, sampler) are on the device: every mode
+#   sends other notes on channel 7 (deck A) and 8 (deck B). `pad_mode` says
+#   which mode a note belongs to; with `follow_device_pad_mode` the pad
+#   display of the deck follows the pad pressed last.
+# * Master and headphone volume control the sound card of the device
+#   directly. Their CC numbers are not in the reference: find them with
+#   Settings → MIDI → Monitor and add them as `ignore = true` bindings
+#   (ungeprüft / unverified).
+# * Sync-master LEDs (0x93/0x94 note 5) and the shift variants of the PFL
+#   button (cue/master, split) are left out: the reference is not sure about
+#   the status bytes and CrateDeck has no such buttons.
+# * The Vinyl button (channel 2, note 3) has no function: scratching is
+#   always possible by touching the top of the wheel.
 
 name = "Hercules DJControl Starlight"
 devices = ["DJControl Starlight"]
 author = "CrateDeck"
-version = "0.1 (guided learning, unverified)"
-source = "Control list from the Hercules product description; MIDI numbers come from the device itself during guided learning (none taken from other software)."
+version = "1.0 (reference of the Hercules support, unverified on the device)"
+source = "MIDI messages from the Mixxx mapping 'Hercules DJControl Starlight' (Hercules Technical Support, DJ Phatso; GPL-2.0-or-later) – messages only, no code. Checked against the Hercules MIDI mappings for other programs. Not yet verified on a device."
+verified = false
+follow_device_pad_mode = true
 
 [jog]
-# ungeprüft: steps per turn of the Starlight jog wheel are not checked yet
-# (Settings → MIDI → Jog: turn the wheel once and adjust). secs_per_rev 0.9
-# = one turn of the wheel feels like half a turn of a 33 rpm record.
-ticks_per_rev = 512.0
-secs_per_rev = 0.9
+# 248 steps per turn (33 1/3 rpm); one turn moves 1.8 s of audio like a record.
+ticks_per_rev = 248.0
+secs_per_rev = 1.8
 
 [audio]
 # ungeprüft: channel layout of the built-in sound card; CrateDeck only offers
@@ -33,351 +51,1112 @@ master = [1, 2]
 headphones = [3, 4]
 verified = false
 
-[[guide]]
-label = "SHIFT (bei zwei SHIFT-Tasten: die linke)"
-label_en = "SHIFT (with two SHIFT buttons: the left one)"
+# Ask the device for all control positions (soft takeover then knows them).
+[[on_connect]]
+data = "B0 7F 7F"
+
+# Switch off the light show of the device when CrateDeck shows the level in
+# the base itself (Settings → MIDI → Lighting: level / off).
+[[on_connect]]
+data = "90 24 00"
+light = ["Level", "Off"]
+
+# Give the light show back when CrateDeck lets go.
+[[on_disconnect]]
+data = "90 24 7F"
+light = ["Level", "Off"]
+
+[[bindings]]
 target = "shift"
 mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 3
 
-[[guide]]
-label = "zweite SHIFT-Taste (rechts), falls vorhanden"
-label_en = "second SHIFT button (right), if there is one"
-target = "shift"
-mode = "Button"
-optional = true
-
-[[guide]]
-label = "PLAY links"
-label_en = "PLAY left"
-target = "side1.play"
-mode = "Button"
-led = "side1.play"
-
-[[guide]]
-label = "CUE links"
-label_en = "CUE left"
-target = "side1.cue"
-mode = "Button"
-led = "side1.cue"
-
-[[guide]]
-label = "SYNC links"
-label_en = "SYNC left"
-target = "side1.sync"
-mode = "Button"
-led = "side1.sync"
-
-[[guide]]
-label = "SHIFT halten + SYNC links (Keylock)"
-label_en = "hold SHIFT + SYNC left (keylock)"
-target = "side1.keylock"
-mode = "Button"
-layer = "Shift"
-optional = true
-
-[[guide]]
-label = "Kopfhörer-Taste (PFL) links"
-label_en = "headphone button (PFL) left"
-target = "side1.pfl"
-mode = "Button"
-led = "side1.pfl"
-
-[[guide]]
-label = "Lautstärke-Fader links ganz hoch und runter"
-label_en = "volume fader left all the way up and down"
-target = "side1.volume"
-mode = "Absolute"
-
-[[guide]]
-label = "Pitch-Fader links ganz hoch und runter"
-label_en = "pitch fader left all the way up and down"
-target = "side1.pitch"
-mode = "Absolute"
-
-[[guide]]
-label = "BASS-Regler links drehen"
-label_en = "turn the BASS knob left"
-target = "side1.eq_low"
-mode = "Absolute"
-
-[[guide]]
-label = "FILTER-Regler links drehen"
-label_en = "turn the FILTER knob left"
-target = "side1.filter"
-mode = "Absolute"
-
-[[guide]]
-label = "GAIN-Regler links drehen, falls vorhanden"
-label_en = "turn the GAIN knob left, if there is one"
-target = "side1.gain"
-mode = "Absolute"
-optional = true
-
-[[guide]]
-label = "Jograd links oben antippen (Berührung)"
-label_en = "touch the top of the jog wheel left"
-target = "side1.jog_touch"
-mode = "Button"
-optional = true
-
-[[guide]]
-label = "Jograd links oben berühren und drehen"
-label_en = "touch the jog wheel left and turn it"
-target = "side1.jog"
-mode = "Relative"
-
-[[guide]]
-label = "Jograd links am Rand drehen (ohne Berührung) – gleiche Meldung wie oben: überspringen"
-label_en = "turn the jog wheel left at the edge (not touching) – same message as above: skip"
-target = "side1.jog_bend"
-mode = "Relative"
-optional = true
-
-[[guide]]
-label = "Pad-Modus HOT CUE links"
-label_en = "pad mode HOT CUE left"
-target = "side1.pad_mode.hotcue"
-mode = "Button"
-optional = true
-led = "side1.pad_mode.hotcue"
-
-[[guide]]
-label = "Pad-Modus LOOP links"
-label_en = "pad mode LOOP left"
-target = "side1.pad_mode.loop"
-mode = "Button"
-optional = true
-led = "side1.pad_mode.loop"
-
-[[guide]]
-label = "Pad-Modus FX links"
-label_en = "pad mode FX left"
-target = "side1.pad_mode.fx"
-mode = "Button"
-optional = true
-led = "side1.pad_mode.fx"
-
-[[guide]]
-label = "Pad-Modus SAMPLER links"
-label_en = "pad mode SAMPLER left"
-target = "side1.pad_mode.sampler"
-mode = "Button"
-optional = true
-led = "side1.pad_mode.sampler"
-
-[[guide]]
-label = "Pad 1 links"
-label_en = "pad 1 left"
-target = "side1.pad_1"
-mode = "Button"
-led = "side1.pad_1"
-
-[[guide]]
-label = "Pad 2 links"
-label_en = "pad 2 left"
-target = "side1.pad_2"
-mode = "Button"
-led = "side1.pad_2"
-
-[[guide]]
-label = "Pad 3 links"
-label_en = "pad 3 left"
-target = "side1.pad_3"
-mode = "Button"
-led = "side1.pad_3"
-
-[[guide]]
-label = "Pad 4 links"
-label_en = "pad 4 left"
-target = "side1.pad_4"
-mode = "Button"
-led = "side1.pad_4"
-
-[[guide]]
-label = "LOAD links (Track auf dieses Deck laden), falls vorhanden"
-label_en = "LOAD left (load a track onto this deck), if there is one"
-target = "side1.load"
-mode = "Button"
-optional = true
-
-[[guide]]
-label = "PLAY rechts"
-label_en = "PLAY right"
-target = "side2.play"
-mode = "Button"
-led = "side2.play"
-
-[[guide]]
-label = "CUE rechts"
-label_en = "CUE right"
-target = "side2.cue"
-mode = "Button"
-led = "side2.cue"
-
-[[guide]]
-label = "SYNC rechts"
-label_en = "SYNC right"
-target = "side2.sync"
-mode = "Button"
-led = "side2.sync"
-
-[[guide]]
-label = "SHIFT halten + SYNC rechts (Keylock)"
-label_en = "hold SHIFT + SYNC right (keylock)"
-target = "side2.keylock"
-mode = "Button"
-layer = "Shift"
-optional = true
-
-[[guide]]
-label = "Kopfhörer-Taste (PFL) rechts"
-label_en = "headphone button (PFL) right"
-target = "side2.pfl"
-mode = "Button"
-led = "side2.pfl"
-
-[[guide]]
-label = "Lautstärke-Fader rechts ganz hoch und runter"
-label_en = "volume fader right all the way up and down"
-target = "side2.volume"
-mode = "Absolute"
-
-[[guide]]
-label = "Pitch-Fader rechts ganz hoch und runter"
-label_en = "pitch fader right all the way up and down"
-target = "side2.pitch"
-mode = "Absolute"
-
-[[guide]]
-label = "BASS-Regler rechts drehen"
-label_en = "turn the BASS knob right"
-target = "side2.eq_low"
-mode = "Absolute"
-
-[[guide]]
-label = "FILTER-Regler rechts drehen"
-label_en = "turn the FILTER knob right"
-target = "side2.filter"
-mode = "Absolute"
-
-[[guide]]
-label = "GAIN-Regler rechts drehen, falls vorhanden"
-label_en = "turn the GAIN knob right, if there is one"
-target = "side2.gain"
-mode = "Absolute"
-optional = true
-
-[[guide]]
-label = "Jograd rechts oben antippen (Berührung)"
-label_en = "touch the top of the jog wheel right"
-target = "side2.jog_touch"
-mode = "Button"
-optional = true
-
-[[guide]]
-label = "Jograd rechts oben berühren und drehen"
-label_en = "touch the jog wheel right and turn it"
-target = "side2.jog"
-mode = "Relative"
-
-[[guide]]
-label = "Jograd rechts am Rand drehen (ohne Berührung) – gleiche Meldung wie oben: überspringen"
-label_en = "turn the jog wheel right at the edge (not touching) – same message as above: skip"
-target = "side2.jog_bend"
-mode = "Relative"
-optional = true
-
-[[guide]]
-label = "Pad-Modus HOT CUE rechts"
-label_en = "pad mode HOT CUE right"
-target = "side2.pad_mode.hotcue"
-mode = "Button"
-optional = true
-led = "side2.pad_mode.hotcue"
-
-[[guide]]
-label = "Pad-Modus LOOP rechts"
-label_en = "pad mode LOOP right"
-target = "side2.pad_mode.loop"
-mode = "Button"
-optional = true
-led = "side2.pad_mode.loop"
-
-[[guide]]
-label = "Pad-Modus FX rechts"
-label_en = "pad mode FX right"
-target = "side2.pad_mode.fx"
-mode = "Button"
-optional = true
-led = "side2.pad_mode.fx"
-
-[[guide]]
-label = "Pad-Modus SAMPLER rechts"
-label_en = "pad mode SAMPLER right"
-target = "side2.pad_mode.sampler"
-mode = "Button"
-optional = true
-led = "side2.pad_mode.sampler"
-
-[[guide]]
-label = "Pad 1 rechts"
-label_en = "pad 1 right"
-target = "side2.pad_1"
-mode = "Button"
-led = "side2.pad_1"
-
-[[guide]]
-label = "Pad 2 rechts"
-label_en = "pad 2 right"
-target = "side2.pad_2"
-mode = "Button"
-led = "side2.pad_2"
-
-[[guide]]
-label = "Pad 3 rechts"
-label_en = "pad 3 right"
-target = "side2.pad_3"
-mode = "Button"
-led = "side2.pad_3"
-
-[[guide]]
-label = "Pad 4 rechts"
-label_en = "pad 4 right"
-target = "side2.pad_4"
-mode = "Button"
-led = "side2.pad_4"
-
-[[guide]]
-label = "LOAD rechts (Track auf dieses Deck laden), falls vorhanden"
-label_en = "LOAD right (load a track onto this deck), if there is one"
-target = "side2.load"
-mode = "Button"
-optional = true
-
-[[guide]]
-label = "Crossfader ganz nach links und rechts"
-label_en = "crossfader all the way left and right"
+[[bindings]]
 target = "mixer.crossfader"
 mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 0
 
-[[guide]]
-label = "Browser-Drehregler drehen"
-label_en = "turn the browser encoder"
-target = "library.browse"
+[[bindings]]
+target = "side1.volume"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 0
+
+[[bindings]]
+target = "side1.filter"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 1
+
+[[bindings]]
+target = "side1.eq_low"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 2
+
+[[bindings]]
+target = "side1.pitch"
+mode = "Absolute"
+cc_lsb = 40
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 8
+
+[[bindings]]
+target = "side1.jog_bend"
 mode = "Relative"
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 9
 
-[[guide]]
-label = "MASTER-Lautstärke drehen (regelt das Gerät selbst)"
-label_en = "turn MASTER volume (the device handles it)"
-target = "mixer.master"
-mode = "Absolute"
-ignore = true
-optional = true
+[[bindings]]
+target = "side1.jog"
+mode = "Relative"
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 10
 
-[[guide]]
-label = "Kopfhörer-Lautstärke drehen (regelt das Gerät selbst)"
-label_en = "turn headphone volume (the device handles it)"
-target = "mixer.cue_volume"
+[[bindings]]
+target = "side1.sync"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 5
+
+[[bindings]]
+target = "side1.cue"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 6
+
+[[bindings]]
+target = "side1.play"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 7
+
+[[bindings]]
+target = "side1.jog_touch"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 8
+
+[[bindings]]
+target = "side1.pfl"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 12
+
+[[bindings]]
+target = "fx1.wet"
 mode = "Absolute"
-ignore = true
-optional = true
+[bindings.key]
+kind = "Cc"
+channel = 4
+number = 1
+
+[[bindings]]
+target = "fx1.param"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 4
+number = 2
+
+[[bindings]]
+target = "side1.jog_seek"
+mode = "Relative"
+[bindings.key]
+kind = "Cc"
+channel = 4
+number = 10
+
+[[bindings]]
+target = "side1.sync_master"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 4
+number = 5
+
+[[bindings]]
+target = "side1.to_start"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 4
+number = 6
+
+[[bindings]]
+target = "side1.stutter"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 4
+number = 7
+
+[[bindings]]
+target = "side1.jog_touch"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 4
+number = 8
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 0
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 8
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 16
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 32
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 48
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 1
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 9
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 17
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 33
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 49
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 2
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 10
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 18
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 34
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 50
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 3
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 11
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 19
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 35
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 51
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 40
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 41
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 42
+
+[[bindings]]
+target = "side2.volume"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 2
+number = 0
+
+[[bindings]]
+target = "side2.filter"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 2
+number = 1
+
+[[bindings]]
+target = "side2.eq_low"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 2
+number = 2
+
+[[bindings]]
+target = "side2.pitch"
+mode = "Absolute"
+cc_lsb = 40
+[bindings.key]
+kind = "Cc"
+channel = 2
+number = 8
+
+[[bindings]]
+target = "side2.jog_bend"
+mode = "Relative"
+[bindings.key]
+kind = "Cc"
+channel = 2
+number = 9
+
+[[bindings]]
+target = "side2.jog"
+mode = "Relative"
+[bindings.key]
+kind = "Cc"
+channel = 2
+number = 10
+
+[[bindings]]
+target = "side2.sync"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 2
+number = 5
+
+[[bindings]]
+target = "side2.cue"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 2
+number = 6
+
+[[bindings]]
+target = "side2.play"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 2
+number = 7
+
+[[bindings]]
+target = "side2.jog_touch"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 2
+number = 8
+
+[[bindings]]
+target = "side2.pfl"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 2
+number = 12
+
+[[bindings]]
+target = "fx2.wet"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 5
+number = 1
+
+[[bindings]]
+target = "fx2.param"
+mode = "Absolute"
+[bindings.key]
+kind = "Cc"
+channel = 5
+number = 2
+
+[[bindings]]
+target = "side2.jog_seek"
+mode = "Relative"
+[bindings.key]
+kind = "Cc"
+channel = 5
+number = 10
+
+[[bindings]]
+target = "side2.sync_master"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 5
+number = 5
+
+[[bindings]]
+target = "side2.to_start"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 5
+number = 6
+
+[[bindings]]
+target = "side2.stutter"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 5
+number = 7
+
+[[bindings]]
+target = "side2.jog_touch"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 5
+number = 8
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 0
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 8
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 16
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 32
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 48
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 1
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 9
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 17
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 33
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 49
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 2
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 10
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 18
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 34
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 50
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 3
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 11
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 19
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 35
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 51
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 40
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 41
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 42
+
+[[outputs]]
+state = "side1.play"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 7
+
+[[outputs]]
+state = "side1.cue"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 6
+
+[[outputs]]
+state = "side1.sync"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 5
+
+[[outputs]]
+state = "side1.pfl"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 12
+
+[[outputs]]
+state = "side1.hotcue_1"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 0
+
+[[outputs]]
+state = "side1.hotcue_1"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 8
+
+[[outputs]]
+state = "side1.pad_loop_1"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 16
+
+[[outputs]]
+state = "side1.pad_fx_1"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 32
+
+[[outputs]]
+state = "side1.pad_sampler_1"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 48
+
+[[outputs]]
+state = "side1.hotcue_2"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 1
+
+[[outputs]]
+state = "side1.hotcue_2"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 9
+
+[[outputs]]
+state = "side1.pad_loop_2"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 17
+
+[[outputs]]
+state = "side1.pad_fx_2"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 33
+
+[[outputs]]
+state = "side1.pad_sampler_2"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 49
+
+[[outputs]]
+state = "side1.hotcue_3"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 2
+
+[[outputs]]
+state = "side1.hotcue_3"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 10
+
+[[outputs]]
+state = "side1.pad_loop_3"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 18
+
+[[outputs]]
+state = "side1.pad_fx_3"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 34
+
+[[outputs]]
+state = "side1.pad_sampler_3"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 50
+
+[[outputs]]
+state = "side1.hotcue_4"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 3
+
+[[outputs]]
+state = "side1.hotcue_4"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 11
+
+[[outputs]]
+state = "side1.pad_loop_4"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 19
+
+[[outputs]]
+state = "side1.pad_fx_4"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 35
+
+[[outputs]]
+state = "side1.pad_sampler_4"
+[outputs.key]
+kind = "Note"
+channel = 7
+number = 51
+
+[[outputs]]
+state = "side1.vu"
+kind = "Value"
+min = 0
+max = 127
+base_light = true
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 35
+
+[[outputs]]
+state = "side2.play"
+[outputs.key]
+kind = "Note"
+channel = 3
+number = 7
+
+[[outputs]]
+state = "side2.cue"
+[outputs.key]
+kind = "Note"
+channel = 3
+number = 6
+
+[[outputs]]
+state = "side2.sync"
+[outputs.key]
+kind = "Note"
+channel = 3
+number = 5
+
+[[outputs]]
+state = "side2.pfl"
+[outputs.key]
+kind = "Note"
+channel = 3
+number = 12
+
+[[outputs]]
+state = "side2.hotcue_1"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 0
+
+[[outputs]]
+state = "side2.hotcue_1"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 8
+
+[[outputs]]
+state = "side2.pad_loop_1"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 16
+
+[[outputs]]
+state = "side2.pad_fx_1"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 32
+
+[[outputs]]
+state = "side2.pad_sampler_5"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 48
+
+[[outputs]]
+state = "side2.hotcue_2"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 1
+
+[[outputs]]
+state = "side2.hotcue_2"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 9
+
+[[outputs]]
+state = "side2.pad_loop_2"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 17
+
+[[outputs]]
+state = "side2.pad_fx_2"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 33
+
+[[outputs]]
+state = "side2.pad_sampler_6"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 49
+
+[[outputs]]
+state = "side2.hotcue_3"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 2
+
+[[outputs]]
+state = "side2.hotcue_3"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 10
+
+[[outputs]]
+state = "side2.pad_loop_3"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 18
+
+[[outputs]]
+state = "side2.pad_fx_3"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 34
+
+[[outputs]]
+state = "side2.pad_sampler_7"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 50
+
+[[outputs]]
+state = "side2.hotcue_4"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 3
+
+[[outputs]]
+state = "side2.hotcue_4"
+on = 126
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 11
+
+[[outputs]]
+state = "side2.pad_loop_4"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 19
+
+[[outputs]]
+state = "side2.pad_fx_4"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 35
+
+[[outputs]]
+state = "side2.pad_sampler_8"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 51
+
+[[outputs]]
+state = "side2.vu"
+kind = "Value"
+min = 0
+max = 127
+base_light = true
+[outputs.key]
+kind = "Note"
+channel = 3
+number = 35
+

@@ -845,4 +845,12 @@ pub const EN: &[(&str, &str)] = &[
     ("verbunden", "connected"),
     ("zusätzlich zur Soundkarte", "in addition to the sound card"),
     ("Ein Link auf dem echten Master läuft noch – erst aufheben, dann in der Sandbox neu setzen", "A link on the real master is still running – cancel it first, then set a new one in the sandbox"),
+    ("Stutter (Play ab Cue)", "Stutter (play from cue)"),
+    ("Zum Anfang des Tracks", "To the start of the track"),
+    ("Sync-Master", "Sync master"),
+    ("Dieses Mapping ist noch nicht am Gerät geprüft – Rückmeldung erwünscht (GitHub-Issue „Controller mapping“)", "This mapping has not been checked on the device yet – feedback welcome (GitHub issue “Controller mapping”)"),
+    ("Die Pad-Modi stellt das Gerät ein; die Anzeige der Pads folgt dem Modus der zuletzt gedrückten Pads.", "The device sets the pad modes; the pad display follows the mode of the pad pressed last."),
+    ("Beleuchtung am Gerät:", "Lighting on the device:"),
+    ("Gerät (eigene Lichtshow)", "Device (its own light show)"),
+    ("Pegel des Decks", "Level of the deck"),
 ];

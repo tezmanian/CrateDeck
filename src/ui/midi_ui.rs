@@ -134,6 +134,50 @@ pub fn controller_section(app: &mut CrateDeckApp, ui: &mut egui::Ui, ctx: &egui:
             .color(theme::CUE),
         );
     }
+    if !mapping.verified
+        && !mapping.bindings.is_empty()
+        && !matches!(app.midi.origin, Origin::Learn)
+    {
+        ui.label(
+            RichText::new(tr(
+                "Dieses Mapping ist noch nicht am Gerät geprüft – Rückmeldung erwünscht (GitHub-Issue „Controller mapping“)",
+            ))
+            .color(theme::CUE),
+        );
+    }
+    if mapping.follow_device_pad_mode {
+        ui.label(
+            RichText::new(tr(
+                "Die Pad-Modi stellt das Gerät ein; die Anzeige der Pads folgt dem Modus der zuletzt gedrückten Pads.",
+            ))
+            .size(11.0)
+            .color(theme::TEXT_DIM),
+        );
+    }
+    let has_base_light = mapping.outputs.iter().any(|o| o.base_light)
+        || mapping.on_connect.iter().any(|m| !m.light.is_empty());
+    if has_base_light {
+        ui.horizontal(|ui| {
+            ui.label(tr("Beleuchtung am Gerät:"));
+            let name = |l: midi::raw::BaseLight| match l {
+                midi::raw::BaseLight::Device => tr("Gerät (eigene Lichtshow)"),
+                midi::raw::BaseLight::Level => tr("Pegel des Decks"),
+                midi::raw::BaseLight::Off => tr("aus"),
+            };
+            egui::ComboBox::from_id_salt("base_light")
+                .selected_text(name(app.cfg.midi_base_light))
+                .show_ui(ui, |ui| {
+                    for l in midi::raw::BaseLight::ALL {
+                        if ui
+                            .selectable_value(&mut app.cfg.midi_base_light, l, name(l))
+                            .clicked()
+                        {
+                            app.cfg.save();
+                        }
+                    }
+                });
+        });
+    }
 }
 
 fn start_guide(app: &mut CrateDeckApp, base: &Mapping) {

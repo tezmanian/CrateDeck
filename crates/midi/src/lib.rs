@@ -21,6 +21,7 @@ pub mod guide;
 pub mod leds;
 pub mod monitor;
 pub mod palette;
+pub mod raw;
 pub mod shift;
 pub mod takeover;
 
@@ -250,6 +251,11 @@ pub struct Binding {
     /// built-in sound card): never acted on.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ignore: bool,
+    /// Pad mode the device is in when it sends this control (`hotcue`,
+    /// `loop`, `fx`, `sampler` …). With `follow_device_pad_mode` the
+    /// display of the pad mode follows the pad that was pressed last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pad_mode: Option<String>,
 }
 
 impl Binding {
@@ -264,6 +270,7 @@ impl Binding {
             soft_takeover: true,
             cc_lsb: None,
             ignore: false,
+            pad_mode: None,
         }
     }
 }
@@ -346,6 +353,10 @@ pub struct OutputBinding {
     /// Shown on this layer (a different LED meaning under Shift).
     #[serde(default, skip_serializing_if = "is_normal")]
     pub layer: Layer,
+    /// Lighting the device has on its own (the base of the Starlight): only
+    /// sent when the user chose "level", dark when "off", never when "device".
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub base_light: bool,
 }
 
 fn is_default_kind(k: &OutputKind) -> bool {
@@ -369,6 +380,7 @@ impl OutputBinding {
             max: 127,
             blink: false,
             layer: Layer::Normal,
+            base_light: false,
         }
     }
 
@@ -412,6 +424,10 @@ pub struct Mapping {
     /// Where the assignments come from (manual, recordings, …).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
+    /// The mapping was gone through with the real device. Without it the
+    /// user is asked for feedback.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub verified: bool,
     /// Colour palette of the device for `Color` outputs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colors: Vec<palette::PaletteColor>,
@@ -428,6 +444,19 @@ pub struct Mapping {
     /// Jog wheel resolution and scratch sensitivity.
     #[serde(default)]
     pub jog: JogSettings,
+    /// The device has its own pad modes (it sends other notes per mode): the
+    /// pad mode on screen follows the pad pressed last.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub follow_device_pad_mode: bool,
+    /// Sent when the controller is connected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_connect: Vec<raw::RawMessage>,
+    /// Sent when the controller is let go (quitting, switching mapping).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_disconnect: Vec<raw::RawMessage>,
+    /// Sent at intervals while connected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_alive: Option<raw::KeepAlive>,
     /// Controls to learn one after the other with the real device (see
     /// [`guide`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -866,5 +895,60 @@ number = 11
         assert_eq!(Mapping::load(&p).unwrap(), m);
         let g = Mapping::generic_two_deck();
         assert!(g.binding_for("deck2.hotcue8").is_some());
+    }
+
+    #[test]
+    fn device_pad_modes_raw_messages_and_base_light_roundtrip() {
+        let text = r#"
+name = "T"
+verified = true
+follow_device_pad_mode = true
+
+[[on_connect]]
+data = "B0 7F 7F"
+[[on_connect]]
+data = "90 24 00"
+light = ["Level", "Off"]
+[[on_disconnect]]
+data = "90 24 7F"
+light = ["Level"]
+[keep_alive]
+data = "F0 00 40 05 F7"
+every_secs = 2.5
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 16
+
+[[outputs]]
+state = "side1.vu"
+kind = "Value"
+base_light = true
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 35
+"#;
+        let m = Mapping::parse(text).unwrap();
+        assert!(m.verified && m.follow_device_pad_mode);
+        assert_eq!(m.bindings[0].pad_mode.as_deref(), Some("loop"));
+        assert!(m.outputs[0].base_light);
+        assert!(m.on_connect[0].applies(raw::BaseLight::Device));
+        assert!(!m.on_connect[1].applies(raw::BaseLight::Device));
+        assert_eq!(m.keep_alive.as_ref().unwrap().bytes().unwrap().len(), 5);
+        // Saved and read again: nothing is lost.
+        let p = std::env::temp_dir()
+            .join("cratedeck_midi_test")
+            .join("device.toml");
+        m.save(&p).unwrap();
+        assert_eq!(Mapping::load(&p).unwrap(), m);
+        // Older files without any of it load as before.
+        let old = Mapping::parse("name = \"Old\"").unwrap();
+        assert!(!old.verified && !old.follow_device_pad_mode && old.on_connect.is_empty());
     }
 }
