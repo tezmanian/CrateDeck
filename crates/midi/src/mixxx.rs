@@ -14,6 +14,7 @@ use crate::{
     Binding, ControlMode, Mapping, MidiKey, MidiKind, OutputBinding, OutputKind, RelEncoding,
 };
 
+pub mod export;
 pub mod table;
 
 /// A script file of a mapping.

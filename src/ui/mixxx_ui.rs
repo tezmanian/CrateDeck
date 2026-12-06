@@ -267,7 +267,7 @@ pub fn buttons(app: &mut CrateDeckApp, ui: &mut egui::Ui) {
                 .map(|m| m.clone())
                 .unwrap_or_default();
             app.midi.mixxx.export = Some(ExportAsk {
-                losses: mixxx::export_losses(&m),
+                losses: mixxx::export::export(&m).losses,
                 mapping: m,
             });
         }
@@ -551,7 +551,9 @@ pub fn windows(app: &mut CrateDeckApp, ctx: &egui::Context) {
             .set_file_name(format!("{}.midi.xml", safe(&m.name)))
             .save_file()
         {
-            match std::fs::write(&p, mixxx::export_xml(&m)) {
+            let ex = mixxx::export::export(&m);
+            let script = p.with_file_name(&ex.script_name);
+            match std::fs::write(&p, &ex.xml).and_then(|()| std::fs::write(&script, &ex.script)) {
                 Ok(()) => app.set_status(
                     tf!(
                         "Mixxx-Mapping geschrieben: {}",

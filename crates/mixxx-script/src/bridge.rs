@@ -907,4 +907,106 @@ mod tests {
             .iter()
             .all(|m| m == &sysex[0] && m.last() == Some(&0xF7)));
     }
+
+    #[test]
+    fn the_exported_starlight_mapping_loads_and_acts_like_the_native_one() {
+        let native_text =
+            std::fs::read_to_string(format!("{MAPPINGS}hercules-djcontrol-starlight.toml"))
+                .unwrap();
+        let native = midi::Mapping::parse(&native_text).unwrap();
+        let ex = midi::mixxx::export::export(&native);
+        assert!(ex.script.contains("GPL-2.0-or-later") && ex.xml.contains("GPL-2.0-or-later"));
+        assert!(
+            !ex.losses.is_empty(),
+            "pad modes and light show choices are listed"
+        );
+        let dir = std::env::temp_dir().join(format!("cratedeck_export_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("Exported.midi.xml"), &ex.xml).unwrap();
+        std::fs::write(dir.join(&ex.script_name), &ex.script).unwrap();
+        // The script loads in the engine without an error (trial run).
+        let d2 = dir.clone();
+        let pr = crate::probe::probe(&ex.xml, move |n| std::fs::read_to_string(d2.join(n)).ok())
+            .unwrap();
+        assert!(pr.passed(), "{pr:?}");
+        // Re-import: the recording gives the same actions as the native mapping.
+        let messages = recording(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/midi/starlight-reference.rec"
+        ));
+        let mut nr = midi::compiled::Router::new(native, |t| Some(t.to_string()));
+        let mut ns = [false; 5];
+        let a: Vec<Vec<Ev>> = messages
+            .iter()
+            .map(|m| native_events(&mut nr, m, &mut ns))
+            .collect();
+        let imported = midi::mixxx::import(&midi::mixxx::parse_xml(&ex.xml).unwrap());
+        let mut mr = midi::compiled::Router::new(imported.mapping, |t| Some(t.to_string()));
+        let backend = SharedRec::default();
+        let probe = backend.clone();
+        let d3 = dir.clone();
+        let mut runner = Runner::start(
+            &ex.xml,
+            move |n| std::fs::read_to_string(d3.join(n)).ok(),
+            backend,
+        )
+        .unwrap();
+        runner.tick(Instant::now());
+        probe.0.borrow_mut().ev.clear();
+        let mut ms = [false; 5];
+        let mut b = Vec::new();
+        for m in &messages {
+            let mut evs = native_events(&mut mr, m, &mut ms);
+            runner.message(m);
+            evs.append(&mut probe.0.borrow_mut().ev);
+            b.push(evs);
+        }
+        // Differences, each with its reason.
+        let allowed: HashMap<usize, &str> = [
+            (27, "Shift + jog: scratchTick x4 instead of jog_seek"),
+            (32, "hot cue pad is hotcue1 in Mixxx"),
+            (33, "hot cue pad is hotcue1 in Mixxx"),
+            (
+                34,
+                "loop pad: no counterpart in Mixxx XML (listed in the losses)",
+            ),
+            (
+                35,
+                "loop pad: no counterpart in Mixxx XML (listed in the losses)",
+            ),
+            (36, "FX pad: no counterpart (listed in the losses)"),
+            (37, "FX pad: no counterpart (listed in the losses)"),
+            (38, "sampler pad: no counterpart (listed in the losses)"),
+            (39, "sampler pad: no counterpart (listed in the losses)"),
+            (
+                41,
+                "Shift + hot cue pad: Mixxx has no shifted hot cue pad here (activates)",
+            ),
+            (
+                42,
+                "Shift + hot cue pad: Mixxx has no shifted hot cue pad here (activates)",
+            ),
+            (43, "Shift FX pad: no counterpart (listed in the losses)"),
+            (44, "Shift FX pad: no counterpart (listed in the losses)"),
+        ]
+        .into_iter()
+        .collect();
+        for (i, (x, y)) in a.iter().zip(&b).enumerate() {
+            if x != y {
+                assert!(
+                    allowed.contains_key(&i),
+                    "message {i} differs unexplained:
+ native {x:?}
+ export {y:?}"
+                );
+            }
+        }
+        assert!(a.iter().zip(&b).filter(|(x, y)| x == y).count() >= 32);
+        assert!(
+            ex.losses.iter().any(|l| l.contains("pad")),
+            "{:?}",
+            ex.losses
+        );
+    }
 }

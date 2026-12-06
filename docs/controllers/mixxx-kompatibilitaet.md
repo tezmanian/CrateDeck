@@ -16,8 +16,8 @@ Probelauf fehlerfrei war **und** alle vom Skript genutzten Steuerungen übersetz
 | Mixxx-Bibliotheken `common-controller-scripts.js`, `midi-components-0.0.js`, `lodash.mixxx.js` unverändert in `mappings/mixxx/lib/` | fertig |
 | Host-Seite (`crates/mixxx-script/src/bridge.rs`, `src/mixxx_host.rs`): Skript-Thread pro Mapping, `init()` beim Verbinden, `shutdown()` beim Trennen und Beenden, Lesen aus dem `publish()`-Snapshot in Mixxx-Wertebereichen, Schreiben über dieselben Ziele wie die nativen MIDI-Zuordnungen, Scratch auf den Jog-Pfad, Soft Takeover (Takeover-Logik des Routers), Brake/Spinback, LEDs der XML-`outputs` nur bei Änderung und höchstens 30 Hz, Anhalten nach drei Fehlern in Folge (Statuszeile, Einstellungen) | fertig |
 | Gegenprobe nativ gegen Mixxx-Skript für Starlight und DDJ-FLX4, Keep-alive-SysEx regelmäßig aus dem Zeitgeber | fertig, Unterschiede einzeln benannt (unten) |
-| „Mappings aus Mixxx laden …“ (Release von GitHub, Prüfsumme) | **offen** |
-| Export mit erzeugtem Skript (Shift, Seiten, Farb-LEDs, Jog, rohe Nachrichten) | **offen** |
+| „Mappings aus Mixxx laden …“: Version wählen, Download erst nach Bestätigung, nur `res/controllers` entpacken (Pfadprüfung, nichts außerhalb des Zielordners), Liste mit Abdeckung aus dem Probelauf, Auswahl übernehmen, Version und Prüfsummen merken, „nur neue und geänderte“ | fertig; Entpacken und Vergleich sind getestet, der Download selbst wurde nicht gegen GitHub ausprobiert |
+| Export mit erzeugtem, kommentiertem Skript: Shift-Ebene, Jog (Scratch/Bend), Blink- und Pegel-LEDs, `on_connect`/`on_disconnect`/`keep_alive`; Starlight exportiert und neu importiert ergibt dieselben Aktionen wie das native Mapping (Unterschiede einzeln im Test benannt) | fertig; Seitenumschaltung und Farb-LEDs werden nicht exportiert, sondern vorher aufgelistet |
 
 ## Gegenprobe: erlaubte Unterschiede
 

@@ -153,8 +153,11 @@ set by script) need the script layer, which is not connected yet – see
 [controllers/mixxx-kompatibilitaet.md](controllers/mixxx-kompatibilitaet.md).
 
 *Export as Mixxx mapping …* writes the simple parts (buttons, knobs, 14-bit,
-soft takeover, LEDs) as Mixxx XML with a GPL-2.0-or-later header, after listing
-what has no counterpart in Mixxx (Shift layers, pad modes, raw messages …).
+soft takeover, LEDs) as Mixxx XML and the rest as a readable, commented script
+next to it (Shift layer, jog scratch/bend, blinking and level LEDs, `on_connect`,
+`on_disconnect`, `keep_alive`), both with a GPL-2.0-or-later header, after listing
+what has no counterpart in Mixxx (pad modes other than hot cue, side switching,
+colour LEDs, light choices …).
 By exporting you agree to that licence for the file. `invert = true` on a
 binding reads a control the other way round (Mixxx `invert`, `rot64inv`).
 

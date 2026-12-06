@@ -60,6 +60,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
   under GPL-2.0-or-later, the new crate `mixxx-script` (QuickJS with time and
   memory limits, not connected yet), mapping format 2 (channels 1..16 in
   files), `invert`. See `docs/controllers/mixxx-kompatibilitaet.md`.
+- **Mixxx scripts run (third part of phase 4b):** imported Mixxx mappings with
+  scripts now run on their own thread (values from the published status, the
+  same targets as native MIDI mappings, scratch, soft takeover, LEDs at most
+  30 Hz, `init()`/`shutdown()`, stopped after three errors in a row). The tests
+  compare the native Starlight and DDJ-FLX4 mappings with their Mixxx scripts.
+  *Load mappings from Mixxx …* (version, confirmation, only `res/controllers`,
+  checksums) and export with a generated script.
 - **Mixxx scripts (second part of phase 4b):** `crates/mixxx-script` is a sandboxed QuickJS engine with the Mixxx script interface (values, connections, timers, scratch, soft takeover, include), the shared Mixxx libraries, and a trial run of a whole mapping (`init()`, every script function once): 116 of the 144 Mixxx MIDI mappings pass. The import window shows the trial run. Honest coverage numbers: script entries do not count as supported until the script layer is connected to the controls (not done yet).
 - **Mapping format:** `pad_mode` and `follow_device_pad_mode` (the pad mode on
   screen follows the mode set on the device), `on_connect`, `on_disconnect`
