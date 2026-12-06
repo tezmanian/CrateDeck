@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use core_audio::atomic::{AtomicF32, AtomicF64};
 use core_audio::dsp::{eq_knob_to_gain, trim_knob_to_gain};
+use core_audio::fx::FxKind;
 use core_audio::{Command, Controller, NUM_DECKS, NUM_FX_UNITS};
 
 use crate::shortcuts::{Action, DeckAction};
@@ -159,6 +160,18 @@ impl Ctl {
                     DeckAction::Play => {
                         self.engine.send(Command::TogglePlay(d));
                     }
+                    DeckAction::HotCueClear(i) => {
+                        self.engine.send(Command::DeleteHotCue {
+                            deck: d,
+                            index: i as usize,
+                        });
+                    }
+                    DeckAction::BeatLoop(i) => {
+                        self.engine.send(Command::AutoLoop {
+                            deck: d,
+                            beats: crate::shortcuts::BEATLOOP_SIZES[i as usize % 12].1,
+                        });
+                    }
                     DeckAction::Stutter => {
                         let cue = sh.deck_status[d].cue_point.get();
                         self.engine.send(Command::Seek {
@@ -277,6 +290,35 @@ impl Ctl {
                 }
                 true
             }
+            Action::FxAssign(u, d) => {
+                if pressed && (u as usize) < NUM_FX_UNITS && d < 32 {
+                    let a = &sh.fx[u as usize].assign;
+                    a.set(a.get() ^ (1 << d));
+                }
+                true
+            }
+            Action::FxEffect(u, k) => {
+                if pressed && (u as usize) < NUM_FX_UNITS {
+                    let f = &sh.fx[u as usize];
+                    let kind =
+                        [FxKind::Echo, FxKind::Reverb, FxKind::Flanger][k as usize % 3] as u32;
+                    if f.enabled.get() && f.kind.get() == kind {
+                        f.enabled.set(false);
+                    } else {
+                        f.kind.set(kind);
+                        f.enabled.set(true);
+                    }
+                }
+                true
+            }
+            Action::FxNext(u) => {
+                if pressed && (u as usize) < NUM_FX_UNITS {
+                    let f = &sh.fx[u as usize];
+                    f.kind.set((f.kind.get() + 1) % 6);
+                }
+                true
+            }
+            Action::SidebarStep(_) => false,
             Action::SamplerSlot(k) => {
                 let k = k as usize;
                 self.engine.send(if pressed {

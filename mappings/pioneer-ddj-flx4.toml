@@ -9,7 +9,7 @@
 # test `ddj_flx4_matches_the_reference_table` checks every line of this file
 # against tests/data/ddj-flx4-reference.csv.
 #
-# What is mapped: deck buttons (play, cue, sync, loops, jog, tempo), the
+# What is mapped: deck buttons (play, cue, sync, loops, jog, tempo; Shift + Play is a reverse roll (censor), 4 BEAT/EXIT re-enters or exits the loop – as in the Mixxx mapping tested on the device), the
 # eight performance pads of the pad modes hot cue, pad FX 1, beat jump,
 # sampler, beat loop and key shift (the device has its own pad modes,
 # deck 1 channel 8, with Shift 9; deck 2 channel 10, with Shift 11), the mixer (trim, EQ, filter, channel
@@ -59,7 +59,7 @@ channel = 1
 number = 11
 
 [[bindings]]
-target = "side1.stutter"
+target = "side1.censor"
 mode = "Button"
 [bindings.key]
 kind = "Note"
@@ -183,7 +183,7 @@ channel = 1
 number = 17
 
 [[bindings]]
-target = "side1.autoloop"
+target = "side1.reloop"
 mode = "Button"
 [bindings.key]
 kind = "Note"
@@ -1213,7 +1213,7 @@ channel = 2
 number = 11
 
 [[bindings]]
-target = "side2.stutter"
+target = "side2.censor"
 mode = "Button"
 [bindings.key]
 kind = "Note"
@@ -1337,7 +1337,7 @@ channel = 2
 number = 17
 
 [[bindings]]
-target = "side2.autoloop"
+target = "side2.reloop"
 mode = "Button"
 [bindings.key]
 kind = "Note"

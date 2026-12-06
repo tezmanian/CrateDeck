@@ -103,7 +103,28 @@ pub enum DeckAction {
     ToStart,
     /// This deck is the sync master.
     SyncMaster,
+    /// Delete hot cue `n` (0-based).
+    HotCueClear(u8),
+    /// Auto-loop of the beats in [`BEATLOOP_SIZES`] (index; toggles).
+    BeatLoop(u8),
 }
+
+/// Loop sizes of the `BeatLoop` actions, in beats, with the names Mixxx uses
+/// (`beatloop_0.5_toggle`).
+pub const BEATLOOP_SIZES: [(&str, f64); 12] = [
+    ("0.03125", 1.0 / 32.0),
+    ("0.0625", 1.0 / 16.0),
+    ("0.125", 0.125),
+    ("0.25", 0.25),
+    ("0.5", 0.5),
+    ("1", 1.0),
+    ("2", 2.0),
+    ("4", 4.0),
+    ("8", 8.0),
+    ("16", 16.0),
+    ("32", 32.0),
+    ("64", 64.0),
+];
 
 /// Loop roll lengths of the MIDI/keyboard actions (beats).
 pub const ROLL_SIZES: [f64; 5] = [1.0 / 16.0, 1.0 / 8.0, 0.25, 0.5, 1.0];
@@ -154,6 +175,16 @@ pub enum Action {
     ChannelFx(u8),
     /// Next channel effect.
     ChannelFxNext,
+    /// Effect unit (0-based) on/off for deck (0-based).
+    FxAssign(u8, u8),
+    /// Slot `k` (0..3) of an effect unit: CrateDeck has one effect per unit,
+    /// the three slots stand for Echo, Reverb and Flanger. Switches the
+    /// unit to that effect and on; again switches it off.
+    FxEffect(u8, u8),
+    /// Next effect of a unit.
+    FxNext(u8),
+    /// Library sidebar: previous (−1) / next (+1) source.
+    SidebarStep(i8),
 }
 
 const DECK_ACTIONS: [DeckAction; 61] = [
@@ -271,6 +302,8 @@ impl DeckAction {
             DeckAction::Stutter => "stutter".into(),
             DeckAction::ToStart => "to_start".into(),
             DeckAction::SyncMaster => "sync_master".into(),
+            DeckAction::HotCueClear(i) => format!("hotcue{}_clear", i + 1),
+            DeckAction::BeatLoop(i) => format!("beatloop_{}", BEATLOOP_SIZES[i as usize % 12].0),
             DeckAction::Roll(i) => format!(
                 "roll_{}",
                 crate::ui::deck::beats_label(ROLL_SIZES[i as usize % 5]).replace('/', "_")
@@ -330,6 +363,8 @@ impl DeckAction {
             DeckAction::Stutter => tr("Stutter (Play ab Cue)").into(),
             DeckAction::ToStart => tr("Zum Anfang des Tracks").into(),
             DeckAction::SyncMaster => tr("Sync-Master").into(),
+            DeckAction::HotCueClear(i) => format!("Hot Cue {} löschen", i + 1),
+            DeckAction::BeatLoop(i) => format!("Loop {} Beats", BEATLOOP_SIZES[i as usize % 12].0),
             DeckAction::Roll(i) => format!(
                 "Roll {}",
                 crate::ui::deck::beats_label(ROLL_SIZES[i as usize % 5])
@@ -358,6 +393,32 @@ pub fn deck_letter(d: usize) -> char {
 }
 
 impl Action {
+    /// Actions that exist for MIDI targets and scripts but are not listed in
+    /// the keyboard settings (many of them, rarely wanted on a key).
+    pub fn extra() -> Vec<Action> {
+        let mut v = Vec::new();
+        for d in 0..core_audio::NUM_DECKS {
+            for i in 0..8u8 {
+                v.push(Action::Deck(d, DeckAction::HotCueClear(i)));
+            }
+            for i in 0..BEATLOOP_SIZES.len() as u8 {
+                v.push(Action::Deck(d, DeckAction::BeatLoop(i)));
+            }
+        }
+        for u in 0..2u8 {
+            for d in 0..core_audio::NUM_DECKS as u8 {
+                v.push(Action::FxAssign(u, d));
+            }
+            for k in 0..3u8 {
+                v.push(Action::FxEffect(u, k));
+            }
+            v.push(Action::FxNext(u));
+        }
+        v.push(Action::SidebarStep(-1));
+        v.push(Action::SidebarStep(1));
+        v
+    }
+
     /// All actions in display order.
     pub fn all() -> Vec<Action> {
         let mut v = Vec::new();
@@ -412,6 +473,16 @@ impl Action {
             Action::ToggleRecord => "master.record".into(),
             Action::Sandbox => "sandbox".into(),
             Action::FxToggle(u) => format!("fx{}.on", u + 1),
+            Action::FxAssign(u, d) => format!("fx{}.assign_deck{}", u + 1, d + 1),
+            Action::FxEffect(u, k) => format!("fx{}.effect{}", u + 1, k + 1),
+            Action::FxNext(u) => format!("fx{}.next_effect", u + 1),
+            Action::SidebarStep(s) => {
+                if s < 0 {
+                    "library.sidebar_prev".into()
+                } else {
+                    "library.sidebar_next".into()
+                }
+            }
             Action::SamplerSlot(k) => format!("sampler.slot{}", k + 1),
             Action::SamplerStopAll => "sampler.stop_all".into(),
             Action::SamplerPage => "sampler.page".into(),
@@ -448,6 +519,21 @@ impl Action {
             Action::ToggleRecord => tr("Aufnahme starten/stoppen").into(),
             Action::Sandbox => tr("Sandbox ein/aus").into(),
             Action::FxToggle(u) => tf!("FX {} ein/aus", "FX {} on/off", u + 1),
+            Action::FxAssign(u, d) => tf!(
+                "FX {} auf Deck {}",
+                "FX {} on deck {}",
+                u + 1,
+                deck_letter(d as usize)
+            ),
+            Action::FxEffect(u, k) => tf!("FX {} Effekt {}", "FX {} effect {}", u + 1, k + 1),
+            Action::FxNext(u) => tf!("FX {}: nächster Effekt", "FX {}: next effect", u + 1),
+            Action::SidebarStep(s) => {
+                if s < 0 {
+                    tr("Seitenleiste: vorherige Quelle").into()
+                } else {
+                    tr("Seitenleiste: nächste Quelle").into()
+                }
+            }
             Action::SamplerSlot(k) => format!("Sampler {}", k + 1),
             Action::SamplerStopAll => tr("Sampler: alle stoppen").into(),
             Action::SamplerPage => tr("Sampler: Seite umschalten").into(),
@@ -469,7 +555,10 @@ impl Action {
 
     /// Parse an id.
     pub fn from_id(id: &str) -> Option<Action> {
-        Action::all().into_iter().find(|a| a.id() == id)
+        Action::all()
+            .into_iter()
+            .chain(Action::extra())
+            .find(|a| a.id() == id)
     }
 
     /// Does the action react to the release as well?

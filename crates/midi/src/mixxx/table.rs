@@ -126,6 +126,9 @@ pub const CHANNEL_CONTROLS: &[(&str, &str, Kind)] = &[
     ("jog", "jog_bend", Kind::Relative),
     ("reloop_exit", "reloop", Kind::Button),
     ("beatsync", "sync", Kind::Button),
+    ("reverseroll", "censor", Kind::Button),
+    ("beatloop_activate", "autoloop", Kind::Button),
+    ("start_stop", "to_start", Kind::Button),
 ];
 
 /// Mixxx values a script may only *read* (CrateDeck has the state, but no
@@ -154,12 +157,15 @@ pub const CHANNEL_READS: &[&str] = &[
     "volume",
     "pregain",
     "playposition",
+    "beat_active",
+    "bpm",
+    "file_bpm",
 ];
 
 /// Is `group key` something CrateDeck can tell a script (value reads)?
 pub fn readable(group: &str, key: &str) -> bool {
     if channel_no(group).is_some() {
-        if CHANNEL_READS.contains(&key) {
+        if CHANNEL_READS.contains(&key) || loop_size(key, "beatloop_", "_enabled").is_some() {
             return true;
         }
         return key
@@ -170,6 +176,13 @@ pub fn readable(group: &str, key: &str) -> bool {
             && (key.ends_with("_enabled")
                 || key.ends_with("_status")
                 || key.ends_with("_position"));
+    }
+    // Effect units: whether a slot is on, whether a deck is assigned.
+    if unit_no(group).is_some() && (key == "enabled" || group_enable_channel(key).is_some()) {
+        return true;
+    }
+    if unit_effect_no(group).is_some() && key == "enabled" {
+        return true;
     }
     if sampler_no(group).is_some() {
         return matches!(key, "play" | "play_indicator" | "track_loaded");
@@ -200,10 +213,76 @@ pub const CHANNEL_OUTPUTS: &[(&str, &str, bool)] = &[
     ("VuMeter", "vu", true),
 ];
 
+/// Loop sizes with Mixxx's names (`beatloop_0.5_toggle`): the `BeatLoop`
+/// actions of CrateDeck.
+pub const LOOP_NAMES: [&str; 12] = [
+    "0.03125", "0.0625", "0.125", "0.25", "0.5", "1", "2", "4", "8", "16", "32", "64",
+];
+
+/// Loop rolls: Mixxx size → the `Roll` action of CrateDeck.
+pub const ROLL_NAMES: [(&str, &str); 5] = [
+    ("0.0625", "roll_1_16"),
+    ("0.125", "roll_1_8"),
+    ("0.25", "roll_1_4"),
+    ("0.5", "roll_1_2"),
+    ("1", "roll_1"),
+];
+
+/// Effect slots of a Mixxx effect unit: CrateDeck has one effect per unit.
+/// Slot 1 is Echo, slot 2 Reverb, slot 3 Flanger; "enabled" of a slot
+/// switches the unit to that effect and on, or off again.
+pub const EFFECT_SLOTS: [&str; 3] = ["Echo", "Reverb", "Flanger"];
+
+/// `[EffectRack1_EffectUnit2_Effect3]` → (2, 3).
+fn unit_effect_no(group: &str) -> Option<(usize, usize)> {
+    let r = group
+        .strip_prefix("[EffectRack1_EffectUnit")?
+        .strip_suffix(']')?;
+    let (u, k) = r.split_once("_Effect")?;
+    let (u, k): (usize, usize) = (u.parse().ok()?, k.parse().ok()?);
+    ((1..=2).contains(&u) && (1..=3).contains(&k)).then_some((u, k))
+}
+
+/// `group_[Channel3]_enable` → 3.
+fn group_enable_channel(key: &str) -> Option<usize> {
+    let n: usize = key
+        .strip_prefix("group_[Channel")?
+        .strip_suffix("]_enable")?
+        .parse()
+        .ok()?;
+    (1..=4).contains(&n).then_some(n)
+}
+
+/// `beatloop_0.5_toggle` → "0.5" (`suffix` = "toggle", "activate", "enabled").
+fn loop_size<'a>(key: &'a str, prefix: &str, suffix: &str) -> Option<&'a str> {
+    let s = key.strip_prefix(prefix)?.strip_suffix(suffix)?;
+    LOOP_NAMES.contains(&s).then_some(s)
+}
+
 /// Translate a control (`None` = CrateDeck has no counterpart).
 pub fn control(group: &str, key: &str) -> Option<Tr> {
     let tr = |target: String, kind| Some(Tr { target, kind });
     if let Some(n) = channel_no(group) {
+        if let Some(k) = key
+            .strip_prefix("hotcue_")
+            .and_then(|r| r.strip_suffix("_clear"))
+            .and_then(|k| k.parse::<usize>().ok())
+            .filter(|k| (1..=8).contains(k))
+        {
+            return tr(format!("deck{n}.hotcue{k}_clear"), Kind::Button);
+        }
+        if let Some(s) = loop_size(key, "beatloop_", "_toggle")
+            .or_else(|| loop_size(key, "beatloop_", "_activate"))
+        {
+            return tr(format!("deck{n}.beatloop_{s}"), Kind::Button);
+        }
+        if let Some((_, roll)) = key
+            .strip_prefix("beatlooproll_")
+            .and_then(|r| r.strip_suffix("_activate"))
+            .and_then(|s| ROLL_NAMES.iter().find(|(n, _)| *n == s))
+        {
+            return tr(format!("deck{n}.{roll}"), Kind::Button);
+        }
         if let Some(k) = key
             .strip_prefix("hotcue_")
             .and_then(|r| r.strip_suffix("_activate"))
@@ -239,9 +318,20 @@ pub fn control(group: &str, key: &str) -> Option<Tr> {
         });
     }
     if let Some(n) = unit_no(group) {
+        if let Some(m) = group_enable_channel(key) {
+            return tr(format!("fx{n}.assign_deck{m}"), Kind::Button);
+        }
         return match key {
             "mix" | "super1" => tr(format!("fx{n}.wet"), Kind::Absolute),
             "enabled" => tr(format!("fx{n}.on"), Kind::Button),
+            _ => None,
+        };
+    }
+    if let Some((n, k)) = unit_effect_no(group) {
+        return match key {
+            "enabled" => tr(format!("fx{n}.effect{k}"), Kind::Button),
+            "effect_selector" => tr(format!("fx{n}.next_effect"), Kind::Button),
+            "meta" => tr(format!("fx{n}.param"), Kind::Absolute),
             _ => None,
         };
     }
@@ -259,6 +349,8 @@ pub fn control(group: &str, key: &str) -> Option<Tr> {
         ("[Library]", "MoveVertical") | ("[Playlist]", "SelectTrackKnob") => {
             tr("library.browse".into(), Kind::Relative)
         }
+        ("[Playlist]", "SelectPrevPlaylist") => tr("library.sidebar_prev".into(), Kind::Button),
+        ("[Playlist]", "SelectNextPlaylist") => tr("library.sidebar_next".into(), Kind::Button),
         ("[Library]", "MoveUp") | ("[Playlist]", "SelectPrevTrack") => {
             tr("library.up".into(), Kind::Button)
         }
@@ -335,6 +427,33 @@ pub fn reverse_control(target: &str) -> Option<(String, &'static str)> {
             ];
             return (1..=8).contains(&k).then(|| (g, KEYS[k - 1]));
         }
+        if let Some(k) = rest
+            .strip_prefix("hotcue")
+            .and_then(|r| r.strip_suffix("_clear"))
+            .and_then(|k| k.parse::<usize>().ok())
+            .filter(|k| (1..=8).contains(k))
+        {
+            const KEYS: [&str; 8] = [
+                "hotcue_1_clear",
+                "hotcue_2_clear",
+                "hotcue_3_clear",
+                "hotcue_4_clear",
+                "hotcue_5_clear",
+                "hotcue_6_clear",
+                "hotcue_7_clear",
+                "hotcue_8_clear",
+            ];
+            return Some((g, KEYS[k - 1]));
+        }
+        if let Some(s) = rest.strip_prefix("beatloop_") {
+            return LOOP_KEYS_TOGGLE
+                .iter()
+                .find(|(n, _)| *n == s)
+                .map(|(_, k)| (g, *k));
+        }
+        if let Some((n, _)) = ROLL_NAMES.iter().find(|(_, r)| *r == rest) {
+            return ROLL_KEYS.iter().find(|(s, _)| s == n).map(|(_, k)| (g, *k));
+        }
         if let Some((m, _, _)) = CHANNEL_CONTROLS.iter().find(|(_, s, _)| *s == rest) {
             return Some((g, m));
         }
@@ -356,6 +475,38 @@ pub fn reverse_control(target: &str) -> Option<(String, &'static str)> {
         };
         return Some((grp, key));
     }
+    if let Some((u, what)) = target
+        .strip_prefix("fx")
+        .and_then(|r| r.split_once('.'))
+        .and_then(|(u, w)| Some((u.parse::<usize>().ok().filter(|u| (1..=2).contains(u))?, w)))
+    {
+        const ASSIGN_KEYS: [&str; 4] = [
+            "group_[Channel1]_enable",
+            "group_[Channel2]_enable",
+            "group_[Channel3]_enable",
+            "group_[Channel4]_enable",
+        ];
+        if let Some(m) = what
+            .strip_prefix("assign_deck")
+            .and_then(|m| m.parse::<usize>().ok())
+            .filter(|m| (1..=4).contains(m))
+        {
+            return Some((format!("[EffectRack1_EffectUnit{u}]"), ASSIGN_KEYS[m - 1]));
+        }
+        if let Some(k) = what
+            .strip_prefix("effect")
+            .and_then(|k| k.parse::<usize>().ok())
+            .filter(|k| (1..=3).contains(k))
+        {
+            return Some((format!("[EffectRack1_EffectUnit{u}_Effect{k}]"), "enabled"));
+        }
+        if what == "next_effect" {
+            return Some((
+                format!("[EffectRack1_EffectUnit{u}_Effect1]"),
+                "effect_selector",
+            ));
+        }
+    }
     match target {
         "mixer.crossfader" => Some(("[Master]".into(), "crossfader")),
         "mixer.cue_mix" => Some(("[Master]".into(), "headMix")),
@@ -368,11 +519,38 @@ pub fn reverse_control(target: &str) -> Option<(String, &'static str)> {
         "fx2.wet" => Some(("[EffectRack1_EffectUnit2]".into(), "mix")),
         "fx1.on" => Some(("[EffectRack1_EffectUnit1]".into(), "enabled")),
         "fx2.on" => Some(("[EffectRack1_EffectUnit2]".into(), "enabled")),
+        "library.sidebar_prev" => Some(("[Playlist]".into(), "SelectPrevPlaylist")),
+        "library.sidebar_next" => Some(("[Playlist]".into(), "SelectNextPlaylist")),
         "fx1.param" => Some(("[EffectRack1_EffectUnit1_Effect1]".into(), "meta")),
         "fx2.param" => Some(("[EffectRack1_EffectUnit2_Effect1]".into(), "meta")),
         _ => None,
     }
 }
+
+/// `'static` names of the toggle keys (the reverse direction hands out
+/// `&'static str`).
+const LOOP_KEYS_TOGGLE: [(&str, &str); 12] = [
+    ("0.03125", "beatloop_0.03125_toggle"),
+    ("0.0625", "beatloop_0.0625_toggle"),
+    ("0.125", "beatloop_0.125_toggle"),
+    ("0.25", "beatloop_0.25_toggle"),
+    ("0.5", "beatloop_0.5_toggle"),
+    ("1", "beatloop_1_toggle"),
+    ("2", "beatloop_2_toggle"),
+    ("4", "beatloop_4_toggle"),
+    ("8", "beatloop_8_toggle"),
+    ("16", "beatloop_16_toggle"),
+    ("32", "beatloop_32_toggle"),
+    ("64", "beatloop_64_toggle"),
+];
+
+const ROLL_KEYS: [(&str, &str); 5] = [
+    ("0.0625", "beatlooproll_0.0625_activate"),
+    ("0.125", "beatlooproll_0.125_activate"),
+    ("0.25", "beatlooproll_0.25_activate"),
+    ("0.5", "beatlooproll_0.5_activate"),
+    ("1", "beatlooproll_1_activate"),
+];
 
 /// The Mixxx group and control of a CrateDeck LED state.
 pub fn reverse_output(state: &str) -> Option<(String, &'static str)> {
@@ -497,6 +675,97 @@ mod tests {
                 t.replace("deck1.", "side1.").replace("deck2.", "side2.")
             );
         }
+    }
+
+    #[test]
+    fn hot_cue_clear_loops_rolls_effects_and_sidebar_translate_both_ways() {
+        let c = |g: &str, k: &str| control(g, k).map(|t| (t.target, t.kind));
+        for n in 1..=4 {
+            let g = format!("[Channel{n}]");
+            for k in 1..=8 {
+                assert_eq!(
+                    c(&g, &format!("hotcue_{k}_clear")),
+                    Some((format!("deck{n}.hotcue{k}_clear"), Kind::Button))
+                );
+            }
+            for s in LOOP_NAMES {
+                for suffix in ["toggle", "activate"] {
+                    assert_eq!(
+                        c(&g, &format!("beatloop_{s}_{suffix}")).map(|x| x.0),
+                        Some(format!("deck{n}.beatloop_{s}")),
+                        "{s} {suffix}"
+                    );
+                }
+                assert!(readable(&g, &format!("beatloop_{s}_enabled")), "{s}");
+                // Back: the target gives the toggle key.
+                let (rg, rk) = reverse_control(&format!("deck{n}.beatloop_{s}")).unwrap();
+                assert_eq!(
+                    (rg.as_str(), rk),
+                    (g.as_str(), format!("beatloop_{s}_toggle").as_str())
+                );
+            }
+            for (s, roll) in ROLL_NAMES {
+                assert_eq!(
+                    c(&g, &format!("beatlooproll_{s}_activate")).map(|x| x.0),
+                    Some(format!("deck{n}.{roll}"))
+                );
+                let (_, rk) = reverse_control(&format!("deck{n}.{roll}")).unwrap();
+                assert_eq!(rk, format!("beatlooproll_{s}_activate"));
+            }
+            assert_eq!(c(&g, "beatloop_3_toggle"), None, "no such size");
+            assert!(readable(&g, "beat_active"));
+        }
+        for u in 1..=2 {
+            let ug = format!("[EffectRack1_EffectUnit{u}]");
+            for m in 1..=4 {
+                let key = format!("group_[Channel{m}]_enable");
+                assert_eq!(
+                    c(&ug, &key),
+                    Some((format!("fx{u}.assign_deck{m}"), Kind::Button))
+                );
+                assert!(readable(&ug, &key));
+                let (rg, rk) = reverse_control(&format!("fx{u}.assign_deck{m}")).unwrap();
+                assert_eq!((rg, rk.to_string()), (ug.clone(), key));
+            }
+            for k in 1..=3 {
+                let eg = format!("[EffectRack1_EffectUnit{u}_Effect{k}]");
+                assert_eq!(
+                    c(&eg, "enabled"),
+                    Some((format!("fx{u}.effect{k}"), Kind::Button))
+                );
+                assert!(readable(&eg, "enabled"));
+                let (rg, rk) = reverse_control(&format!("fx{u}.effect{k}")).unwrap();
+                assert_eq!((rg, rk), (eg.clone(), "enabled"));
+                assert_eq!(
+                    c(&eg, "effect_selector").map(|x| x.0),
+                    Some(format!("fx{u}.next_effect"))
+                );
+            }
+            assert_eq!(c(&ug, "mix").map(|x| x.0), Some(format!("fx{u}.wet")));
+            assert_eq!(c(&ug, "super1").map(|x| x.0), Some(format!("fx{u}.wet")));
+            let (rg, rk) = reverse_control(&format!("fx{u}.next_effect")).unwrap();
+            assert_eq!(
+                control(&rg, rk).map(|x| x.target),
+                Some(format!("fx{u}.next_effect"))
+            );
+        }
+        assert_eq!(c("[EffectRack1_EffectUnit3]", "mix"), None);
+        assert_eq!(
+            c("[Playlist]", "SelectPrevPlaylist").map(|x| x.0),
+            Some("library.sidebar_prev".into())
+        );
+        assert_eq!(
+            c("[Playlist]", "SelectNextPlaylist").map(|x| x.0),
+            Some("library.sidebar_next".into())
+        );
+        for t in ["library.sidebar_prev", "library.sidebar_next"] {
+            let (g, k) = reverse_control(t).unwrap();
+            assert_eq!(control(&g, k).map(|x| x.target), Some(t.to_string()));
+        }
+        assert!(
+            readable("[Channel1]", "loop_start_position")
+                && readable("[Channel2]", "loop_end_position")
+        );
     }
 
     #[test]

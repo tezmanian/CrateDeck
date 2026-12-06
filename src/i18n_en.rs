@@ -880,4 +880,6 @@ pub const EN: &[(&str, &str)] = &[
     ("nur neue und geänderte", "only new and changed"),
     ("Alle sichtbaren wählen", "Select all visible"),
     ("Bitte warten …", "Please wait …"),
+    ("Seitenleiste: vorherige Quelle", "Sidebar: previous source"),
+    ("Seitenleiste: nächste Quelle", "Sidebar: next source"),
 ];

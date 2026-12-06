@@ -54,6 +54,8 @@ pub fn mixxx_get(sh: &Shared, group: &str, key: &str) -> Option<f64> {
             "pregain" => f64::from(trim_gain_to_knob(p.gain.get())) * 2.0,
             "rate" => f64::from(p.pitch.get()),
             "rateRange" => f64::from(p.pitch_range.get()),
+            "bpm" => st.bpm.get() * st.tempo.get(),
+            "file_bpm" => st.bpm.get(),
             "duration" => st.duration.get(),
             "track_loaded" => b(st.duration.get() > 0.0),
             "playposition" => {
@@ -68,8 +70,33 @@ pub fn mixxx_get(sh: &Shared, group: &str, key: &str) -> Option<f64> {
                 f64::from(st.peak[0].get().max(st.peak[1].get()).clamp(0.0, 1.0))
             }
             "quantize" => b(sh.mixer.quantize.get()),
-            // CrateDeck publishes no loop positions: Mixxx's "no loop" value.
-            "loop_start_position" | "loop_end_position" => -1.0,
+            // Loop positions in samples (both channels), −1 without a loop.
+            "loop_start_position" | "loop_end_position" => {
+                let s = if key == "loop_start_position" {
+                    st.loop_in.get()
+                } else {
+                    st.loop_out.get()
+                };
+                if s < 0.0 {
+                    -1.0
+                } else {
+                    (s * f64::from(sh.master.sample_rate.get()) * 2.0).round()
+                }
+            }
+            // A light that flashes at the start of every beat.
+            "beat_active" => b(st.playing.get() && st.beat_phase.get() < 0.2),
+            k if k.starts_with("beatloop_") && k.ends_with("_enabled") => {
+                let size: f64 = k
+                    .strip_prefix("beatloop_")?
+                    .strip_suffix("_enabled")?
+                    .parse()
+                    .ok()?;
+                let (bpm, len) = (st.bpm.get(), st.loop_out.get() - st.loop_in.get());
+                b(st.loop_active.get()
+                    && bpm > 0.0
+                    && len > 0.0
+                    && (len * bpm / 60.0 - size).abs() < size * 0.02 + 1e-3)
+            }
             k => {
                 let n: usize = k
                     .strip_prefix("hotcue_")?
@@ -123,6 +150,45 @@ pub fn mixxx_get(sh: &Shared, group: &str, key: &str) -> Option<f64> {
             "track_loaded" => Some(b(s.loaded.get())),
             _ => None,
         };
+    }
+    // Effect units (CrateDeck: two units with one effect each, see
+    // `table::EFFECT_SLOTS`).
+    if let Some(u) = group
+        .strip_prefix("[EffectRack1_EffectUnit")
+        .and_then(|r| r.split(['_', ']']).next())
+        .and_then(|u| u.parse::<usize>().ok())
+        .filter(|u| (1..=core_audio::NUM_FX_UNITS).contains(u))
+    {
+        let f = &sh.fx[u - 1];
+        if let Some(m) = key
+            .strip_prefix("group_[Channel")
+            .and_then(|r| r.strip_suffix("]_enable"))
+            .and_then(|m| m.parse::<usize>().ok())
+            .filter(|m| (1..=4).contains(m))
+        {
+            return Some(b(f.assign.get() & (1 << (m - 1)) != 0));
+        }
+        if key == "enabled" {
+            // Unit: `[EffectRack1_EffectUnitN]`; slot: `…_EffectK`.
+            return Some(
+                match group
+                    .rsplit_once("_Effect")
+                    .filter(|(_, k)| k.starts_with(|c: char| c.is_ascii_digit()))
+                {
+                    Some((_, k)) => {
+                        let slot: u32 = k.strip_suffix(']')?.parse().ok()?;
+                        let kind = [
+                            core_audio::fx::FxKind::Echo,
+                            core_audio::fx::FxKind::Reverb,
+                            core_audio::fx::FxKind::Flanger,
+                        ]
+                        .get((slot as usize).checked_sub(1)?)?;
+                        b(f.enabled.get() && f.kind.get() == *kind as u32)
+                    }
+                    None => b(f.enabled.get()),
+                },
+            );
+        }
     }
     match (group, key) {
         ("[App]", "num_samplers") => Some(core_audio::params::SAMPLER_SLOTS as f64),
@@ -315,6 +381,81 @@ impl Backend for AppBackend {
 mod tests {
     use super::*;
 
+    /// Every target the translation table hands out is a target the app
+    /// knows (and does something with).
+    #[test]
+    fn every_target_of_the_table_exists_in_the_app() {
+        use midi::mixxx::table;
+        let mut targets = Vec::new();
+        for n in 1..=4 {
+            let g = format!("[Channel{n}]");
+            for (k, _, _) in table::CHANNEL_CONTROLS {
+                targets.push(table::control(&g, k).unwrap().target);
+            }
+            for k in 1..=8 {
+                targets.push(
+                    table::control(&g, &format!("hotcue_{k}_clear"))
+                        .unwrap()
+                        .target,
+                );
+            }
+            for s in table::LOOP_NAMES {
+                targets.push(
+                    table::control(&g, &format!("beatloop_{s}_toggle"))
+                        .unwrap()
+                        .target,
+                );
+            }
+            for (s, _) in table::ROLL_NAMES {
+                targets.push(
+                    table::control(&g, &format!("beatlooproll_{s}_activate"))
+                        .unwrap()
+                        .target,
+                );
+            }
+        }
+        for u in 1..=2 {
+            for m in 1..=4 {
+                targets.push(
+                    table::control(
+                        &format!("[EffectRack1_EffectUnit{u}]"),
+                        &format!("group_[Channel{m}]_enable"),
+                    )
+                    .unwrap()
+                    .target,
+                );
+            }
+            for k in 1..=3 {
+                targets.push(
+                    table::control(&format!("[EffectRack1_EffectUnit{u}_Effect{k}]"), "enabled")
+                        .unwrap()
+                        .target,
+                );
+            }
+            targets.push(
+                table::control(
+                    &format!("[EffectRack1_EffectUnit{u}_Effect1]"),
+                    "effect_selector",
+                )
+                .unwrap()
+                .target,
+            );
+        }
+        targets.push(
+            table::control("[Playlist]", "SelectNextPlaylist")
+                .unwrap()
+                .target,
+        );
+        targets.push(
+            table::control("[Playlist]", "SelectPrevPlaylist")
+                .unwrap()
+                .target,
+        );
+        for t in targets {
+            assert!(parse(&t).is_some(), "{t} is not a target of the app");
+        }
+    }
+
     #[test]
     fn scripts_read_the_published_status_in_mixxx_ranges() {
         let sh = Shared::new();
@@ -347,6 +488,36 @@ mod tests {
         assert_eq!(g("[Channel1]", "quantize"), Some(1.0));
         assert_eq!(g("[App]", "num_samplers"), Some(16.0));
         assert_eq!(g("[Channel1]", "loop_start_position"), Some(-1.0));
+        // A 4-beat loop at 120 BPM from 10 s: 2 s long, 96 000 samples at 48 kHz × 2.
+        sh.master.sample_rate.set(48_000);
+        sh.deck_status[0].bpm.set(120.0);
+        sh.deck_status[0].loop_in.set(10.0);
+        sh.deck_status[0].loop_out.set(12.0);
+        sh.deck_status[0].loop_active.set(true);
+        assert_eq!(g("[Channel1]", "loop_start_position"), Some(960_000.0));
+        assert_eq!(g("[Channel1]", "loop_end_position"), Some(1_152_000.0));
+        assert_eq!(g("[Channel1]", "beatloop_4_enabled"), Some(1.0));
+        assert_eq!(g("[Channel1]", "beatloop_8_enabled"), Some(0.0));
+        assert_eq!(g("[Channel1]", "beatloop_0.5_enabled"), Some(0.0));
+        sh.deck_status[0].beat_phase.set(0.1);
+        assert_eq!(g("[Channel1]", "beat_active"), Some(1.0));
+        sh.deck_status[0].beat_phase.set(0.6);
+        assert_eq!(g("[Channel1]", "beat_active"), Some(0.0));
+        // Effect units: assignment and slots.
+        sh.fx[1].assign.set(0b0100);
+        assert_eq!(
+            g("[EffectRack1_EffectUnit2]", "group_[Channel3]_enable"),
+            Some(1.0)
+        );
+        assert_eq!(
+            g("[EffectRack1_EffectUnit2]", "group_[Channel1]_enable"),
+            Some(0.0)
+        );
+        sh.fx[0].enabled.set(true);
+        sh.fx[0].kind.set(core_audio::fx::FxKind::Reverb as u32);
+        assert_eq!(g("[EffectRack1_EffectUnit1]", "enabled"), Some(1.0));
+        assert_eq!(g("[EffectRack1_EffectUnit1_Effect2]", "enabled"), Some(1.0));
+        assert_eq!(g("[EffectRack1_EffectUnit1_Effect1]", "enabled"), Some(0.0));
         assert_eq!(g("[Channel1]", "nonsense"), None);
         assert_eq!(g("[Library]", "x"), None);
         // Every state the table calls readable has a value.

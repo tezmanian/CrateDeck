@@ -234,6 +234,31 @@ pub fn export(m: &Mapping) -> Export {
                     }
                 }
             }
+            if shift_b.is_none() {
+                if let (Some(n), Ok(k)) = (deck_number(&b.target), p.parse::<usize>()) {
+                    let sizes = ["1", "2", "4", "8"];
+                    if pm == "loop" && (1..=4).contains(&k) {
+                        xml_control(
+                            *st,
+                            *no,
+                            &format!("[Channel{n}]"),
+                            &format!("beatloop_{}_toggle", sizes[k - 1]),
+                            "<normal/>",
+                        );
+                        continue;
+                    }
+                    if pm == "sampler" && (1..=16).contains(&k) {
+                        xml_control(
+                            *st,
+                            *no,
+                            &format!("[Sampler{k}]"),
+                            "cue_gotoandplay",
+                            "<normal/>",
+                        );
+                        continue;
+                    }
+                }
+            }
             losses.push(format!("{} ({pm}-Pad)", b.target));
             continue;
         }

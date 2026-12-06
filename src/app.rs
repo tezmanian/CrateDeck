@@ -1242,6 +1242,11 @@ impl CrateDeckApp {
                     self.load_track(d, id, ctx);
                 }
             }
+            Action::SidebarStep(s) => {
+                if pressed {
+                    crate::ui::sidebar::step(self, i32::from(s));
+                }
+            }
             Action::LibUp | Action::LibDown => {
                 let v = &self.browser.view;
                 if v.is_empty() {

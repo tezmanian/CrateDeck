@@ -189,6 +189,12 @@ side switch or when the value was changed on screen. Off per binding with
 | `*.jump_fwd`, `*.jump_back`, `*.bend_up`, `*.bend_down` | Button | jump, bend |
 | `*.slip`, `*.reverse`, `*.censor`, `*.brake`, `*.spinback` | Button | performance |
 | `*.stutter`, `*.to_start`, `*.sync_master` | Button | play from the cue point, back to the start, make this deck the sync master |
+| `*.hotcue1_clear` … `*.hotcue8_clear` | Button | delete the hot cue |
+| `*.beatloop_0.5`, `*.beatloop_4` … (1/32 … 64) | Button | auto-loop of that many beats (toggles) |
+| `fxN.assign_deckM` | Button | effect unit N on/off for deck M |
+| `fxN.effect1` … `fxN.effect3` | Button | CrateDeck has one effect per unit: slot 1 = Echo, 2 = Reverb, 3 = Flanger; switches the unit to it and on, again off |
+| `fxN.next_effect` | Button | next effect of the unit |
+| `library.sidebar_prev`, `library.sidebar_next` | Button | previous / next source of the library sidebar |
 | `*.jog_touch` | Button | jog touch on = scratch |
 | `*.load` | Button | load the selected track (also `load_to_side1/2`) |
 | `sideN.pad_1` … `sideN.pad_8` | Button | pad as the pad mode of the side says |

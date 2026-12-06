@@ -49,10 +49,10 @@
     1318  90 4D 7F  # 4 BEAT/EXIT deck 1
     1328  90 4D 00  # 4 BEAT/EXIT deck 1
     1378  90 3F 7F  # SHIFT deck 1
-    1388  90 3F 00  # SHIFT deck 1
     1438  90 0E 7F  # PLAY/PAUSE +SHIFT deck 1
     1448  90 0E 00  # PLAY/PAUSE +SHIFT deck 1
     1498  90 48 7F  # CUE +SHIFT deck 1
     1508  90 48 00  # CUE +SHIFT deck 1
     1558  B0 29 41  # JOG platter +SHIFT deck 1
     1568  B0 29 3F  # JOG platter +SHIFT deck 1
+    1578  90 3F 00  # SHIFT deck 1

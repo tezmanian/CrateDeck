@@ -24,16 +24,26 @@ Probelauf fehlerfrei war **und** alle vom Skript genutzten Steuerungen übersetz
 Die Aufnahmen `tests/midi/starlight-reference.rec` und `tests/midi/ddj-flx4-reference.rec` (aus der Referenz-CSV)
 laufen durch das native Mapping und durch das Mixxx-Mapping (XML-Einträge plus Skript über die Host-Seite).
 
-**Starlight:** gleiche Aktionen bei Play, Cue, Sync, PFL, Pitch (14-Bit), Jog (Scratch an/aus, Ticks, Bend),
-Lautstärke, Filter, Bass, Shift + Play/Cue/Sync (Stutter, zum Anfang, Sync-Master); gleiche LED-Bytes für Play, Cue,
-Sync, PFL. Unterschiede: Shift lässt die Cue/Master-LEDs im Skript leuchten; Shift + Jog scratcht schneller (Mixxx)
-statt `jog_seek`; Shift + Bass ist `super1` = Wet (Mixxx hat nur eine Steuerung); Hot-Cue- und Sampler-Pads heißen
-anders (`hotcue1` statt `pad_1`, `sampler.slot5` statt `pad_5`); Loop-, FX- und Shift-Pads fehlen in der Übersetzung
-(`beatloop_N_toggle`, Effekt-Schalter, `hotcue_X_clear`).
+Beide Seiten werden vor dem Vergleich auf die ausgeführte Aktion abgebildet (ein Pad heißt „Hot Cue 1 von Deck A“,
+„Loop 4 Beats“, „Sampler-Slot 5“, egal ob `pad_1` im Hot-Cue-Modus oder `hotcue1`).
 
-**DDJ-FLX4:** 40 von 56 Nachrichten gleich. Unterschiede: BEAT SYNC (das Skript setzt den Zustand mit einem Druck),
-Pads (`hotcue1` statt `pad_1`; Sampler braucht einen geladenen Sampler), 4 BEAT/EXIT (das Skript verlässt eine
-Schleife), Shift + Play/Cue wirken im Skript nur bei gehaltenem Skript-Shift, Shift + Jog biegt statt zu spulen.
+**Starlight:** 36 von 46 Nachrichten sind gleich, darunter Play, Cue, Sync, PFL, Pitch (14-Bit), Jog (Scratch,
+Ticks, Bend), Lautstärke, Filter, Bass, Shift + Play/Cue/Sync, **Hot-Cue-Pads, Hot Cue löschen (Shift + Pad), Loop-Pads
+(`beatloop_1/2/4/8`) und Sampler-Pads**; gleiche LED-Bytes für Play, Cue, Sync, PFL. Die 10 verbleibenden Unterschiede:
+- Shift lässt die Cue/Master-LEDs im Mixxx-Skript leuchten (4 Nachrichten): die Mixxx-Lösung hat dort Lichter, das
+  native Mapping nicht.
+- Shift + Jog: Mixxx scratcht schneller, das native Mapping spult (`jog_seek`).
+- Shift + Bass: Mixxx hat für Shift + Filter und Shift + Bass nur eine Steuerung (`super1` = Wet), das native Mapping
+  trennt Wet und Parameter.
+- FX-Pads (4 Nachrichten): das native Mapping nutzt die Performance-Pads von CrateDeck (Slip, Reverse, Censor, Brake),
+  das Mixxx-Mapping schaltet Effekt 1–3 der Einheit und wählt Effekte.
+
+**DDJ-FLX4:** 50 von 56 Nachrichten gleich. Shift + Play ist hier wie in Mixxx ein Reverse-Roll (`censor`), 4 BEAT/EXIT
+wie in Mixxx `reloop`; beides war im ersten Entwurf des nativen Mappings anders (Stutter, Auto-Loop) und wurde nach
+dem am Gerät getesteten Mixxx-Mapping korrigiert. Die 6 verbleibenden Unterschiede:
+- BEAT SYNC (2): das Skript setzt den Zustand mit einem Druck, wenn die Nachricht kommt.
+- Sampler-Pad (2): das Skript spielt nur einen geladenen Sampler; im Test ist keiner geladen.
+- Shift + Jog (2): das native Mapping spult, das Skript biegt, solange das Rad nicht berührt wird.
 
 ## Probelauf über alle Mixxx-MIDI-Mappings
 
@@ -43,17 +53,16 @@ Schleife), Shift + Play/Cue wirken im Skript nur bei gehaltenem Skript-Shift, Sh
 * alle **144** XML-Dateien lassen sich lesen (19 613 Einträge: 3 847 nativ übersetzt, 11 593 hängen an Skripten);
 * **116 von 144 (80,6 %)** laufen ohne Skriptfehler durch den Probelauf (Skripte laden, `init()`, jede
   `script-binding`-Funktion einmal, Zeitgeber, `shutdown()`);
-* bei **27 dieser 116** sind außerdem alle vom Skript genutzten Steuerungen bekannt – nur diese zählen in der
+* bei **32 dieser 116** sind außerdem alle vom Skript genutzten Steuerungen bekannt – nur diese zählen in der
   Abdeckung vollständig als unterstützt.
 
 Die 28 übrigen scheitern an Skripten, die Mixxx-Objekte erwarten, die noch fehlen, an einzelnen Handlern, die nur mit
 echten Zuständen laufen, und an drei Skripten, die länger als die Zeitgrenze brauchen (Vestax Spin, Hercules DJ
 Console Mk2, Reloop Beatpad). Ein Fehler beendet nie CrateDeck.
 
-**Am häufigsten fehlende Steuerungen** (Mappings, die sie nutzen): Effekt-Racks (`group_[ChannelN]_enable`,
-`…_EffectM enabled`, 18–24), `beatloop_N_enabled` (18–21), `beat_active` (20), `[Playlist] SelectPrevPlaylist` (19).
-Nachgerüstet wurden `reloop_exit`, `beatsync`, `SelectTrackKnob`, `SelectNext/PrevTrack` und die lesbaren Zustände
-`playposition`, `rateRange`, `vu_meter`/`VuMeter`, `quantize`, `num_samplers`, Sampler-`track_loaded`.
+**Am häufigsten fehlende Steuerungen** (Mappings, die sie nutzen): Kanal-Kill-Tasten (`filterLow/Mid/HighKill`, 14–16), `flanger`, `fwd`/`back` (Vorspulen, 15–16), `[EffectRack1_EffectUnitN] focused_effect`/`show_focus` (14–16), `[Main] vu_meter_left/right` (14), `[SamplerN] LoadSelectedTrack` (13–14), `rate_dir` (14), `track_samples` (13), `[App] num_decks` (12).
+Nachgerüstet wurden zuletzt `hotcue_X_clear`, `beatloop_N_toggle/activate/enabled` (alle Größen von 1/32 bis 64), `beatlooproll_N_activate`, die FX-Zuordnung `group_[ChannelM]_enable`, die Effekt-Plätze `…_EffectK enabled`/`effect_selector`/`meta`, `SelectPrev/NextPlaylist`, `beat_active`, `bpm`/`file_bpm`, Loop-Positionen in Samples, `reverseroll`, `start_stop`, `beatloop_activate`. CrateDeck hat je FX-Einheit einen Effekt: Platz 1 = Echo, Platz 2 = Hall, Platz 3 = Flanger (Schalter wählt den Effekt und schaltet ein, nochmal aus). `ToggleSelectedSidebarItem` hat kein Gegenstück (Auf-/Zuklappen der Seitenleiste ist reine Oberfläche).
+Vorher:  27 von 116; die früheren Lücken (Effekt-Racks, `beatloop_N_enabled`, `beat_active`, `SelectPrevPlaylist`) sind geschlossen, es blieben die Steuerungen oben.
 Als nicht nachgebaute `engine.*`-Funktion ist im ganzen Satz keine aufgefallen.
 
 ## Getestete Geräte

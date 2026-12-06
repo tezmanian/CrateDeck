@@ -541,3 +541,16 @@ fn list_menu(app: &mut CrateDeckApp, ui: &mut egui::Ui, l: &library::TrackList) 
         ui.close_menu();
     }
 }
+
+/// Library sidebar by keys, MIDI or scripts: the previous (−1) or next (+1)
+/// source in the order Collection, History, then the lists.
+pub fn step(app: &mut CrateDeckApp, dir: i32) {
+    let mut order = vec![Source::Collection, Source::History];
+    order.extend(app.library.lists().iter().map(|l| Source::List(l.id)));
+    let cur = order
+        .iter()
+        .position(|s| *s == app.browser.source)
+        .unwrap_or(0) as i32;
+    let next = (cur + dir.signum()).clamp(0, order.len() as i32 - 1) as usize;
+    select(app, order[next]);
+}

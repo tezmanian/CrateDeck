@@ -3,7 +3,7 @@
 control,direction,channel,kind,number,target
 PLAY/PAUSE deck 1,in,1,Note,11,side1.play
 PLAY/PAUSE deck 1 LED,out,1,Note,11,side1.play
-PLAY/PAUSE +SHIFT deck 1,in,1,Note,14,side1.stutter
+PLAY/PAUSE +SHIFT deck 1,in,1,Note,14,side1.censor
 CUE deck 1,in,1,Note,12,side1.cue
 CUE deck 1 LED,out,1,Note,12,side1.cue
 CUE +SHIFT deck 1,in,1,Note,72,side1.to_start
@@ -22,7 +22,7 @@ IN deck 1,in,1,Note,16,side1.loop_in
 IN deck 1 LED,out,1,Note,16,side1.loop_active
 OUT deck 1,in,1,Note,17,side1.loop_out
 OUT deck 1 LED,out,1,Note,17,side1.loop_active
-4 BEAT/EXIT deck 1,in,1,Note,77,side1.autoloop
+4 BEAT/EXIT deck 1,in,1,Note,77,side1.reloop
 CUE/LOOP CALL left deck 1,in,1,Note,81,side1.jump_back
 CUE/LOOP CALL right deck 1,in,1,Note,83,side1.jump_fwd
 CUE/LOOP CALL left +SHIFT deck 1,in,1,Note,62,side1.loop_halve
@@ -195,7 +195,7 @@ PAD 8 KEY SHIFT +SHIFT deck 1,in,9,Note,119,side1.pad_8
 PAD 8 KEY SHIFT deck 1 LED,out,8,Note,119,side1.pad_key_8
 PLAY/PAUSE deck 2,in,2,Note,11,side2.play
 PLAY/PAUSE deck 2 LED,out,2,Note,11,side2.play
-PLAY/PAUSE +SHIFT deck 2,in,2,Note,14,side2.stutter
+PLAY/PAUSE +SHIFT deck 2,in,2,Note,14,side2.censor
 CUE deck 2,in,2,Note,12,side2.cue
 CUE deck 2 LED,out,2,Note,12,side2.cue
 CUE +SHIFT deck 2,in,2,Note,72,side2.to_start
@@ -214,7 +214,7 @@ IN deck 2,in,2,Note,16,side2.loop_in
 IN deck 2 LED,out,2,Note,16,side2.loop_active
 OUT deck 2,in,2,Note,17,side2.loop_out
 OUT deck 2 LED,out,2,Note,17,side2.loop_active
-4 BEAT/EXIT deck 2,in,2,Note,77,side2.autoloop
+4 BEAT/EXIT deck 2,in,2,Note,77,side2.reloop
 CUE/LOOP CALL left deck 2,in,2,Note,81,side2.jump_back
 CUE/LOOP CALL right deck 2,in,2,Note,83,side2.jump_fwd
 CUE/LOOP CALL left +SHIFT deck 2,in,2,Note,62,side2.loop_halve

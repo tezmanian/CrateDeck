@@ -86,10 +86,44 @@ pub fn is_safe(rel: &Path) -> bool {
 /// Unpack the files of `res/controllers` of a Mixxx source archive into
 /// `dest` (as `dest/<file>`). Everything else in the archive is ignored.
 /// Returns the number of files written.
+/// Largest single file, all files together, and number of files.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// Bytes per file.
+    pub file: u64,
+    /// Bytes in total.
+    pub total: u64,
+    /// Number of files.
+    pub files: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            file: 4 * 1024 * 1024,
+            total: 64 * 1024 * 1024,
+            files: 5000,
+        }
+    }
+}
+
+/// Read at most `max` bytes: `None` if the source has more (the size in an
+/// archive is only what it *claims*).
+pub fn read_limited(r: &mut impl Read, max: u64) -> std::io::Result<Option<Vec<u8>>> {
+    let mut data = Vec::new();
+    r.take(max + 1).read_to_end(&mut data)?;
+    Ok((data.len() as u64 <= max).then_some(data))
+}
+
 pub fn extract_controllers(zip_path: &Path, dest: &Path) -> Result<usize, String> {
+    extract_with_limits(zip_path, dest, Limits::default())
+}
+
+/// [`extract_controllers`] with chosen limits.
+pub fn extract_with_limits(zip_path: &Path, dest: &Path, limits: Limits) -> Result<usize, String> {
     let file = std::fs::File::open(zip_path).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
-    let mut n = 0;
+    let (mut n, mut total) = (0usize, 0u64);
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
         if entry.is_dir() {
@@ -113,7 +147,7 @@ pub fn extract_controllers(zip_path: &Path, dest: &Path) -> Result<usize, String
         }
         // Only small text files that mappings are made of.
         let ext = rel.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if !matches!(ext, "xml" | "js") || entry.size() > 4 * 1024 * 1024 {
+        if !matches!(ext, "xml" | "js") || entry.size() > limits.file {
             continue;
         }
         let out = dest.join(rel);
@@ -123,8 +157,14 @@ pub fn extract_controllers(zip_path: &Path, dest: &Path) -> Result<usize, String
         if let Some(p) = out.parent() {
             std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
         }
-        let mut data = Vec::new();
-        entry.read_to_end(&mut data).map_err(|e| e.to_string())?;
+        // Read with a real limit, not the size the archive says.
+        let Some(data) = read_limited(&mut entry, limits.file).map_err(|e| e.to_string())? else {
+            continue;
+        };
+        total += data.len() as u64;
+        if n >= limits.files || total > limits.total {
+            return Err("Das Archiv ist größer als erlaubt".to_string());
+        }
         std::fs::write(&out, data).map_err(|e| e.to_string())?;
         n += 1;
     }
@@ -298,6 +338,110 @@ mod tests {
         assert!(!out.join("readme.md").exists() && !out.join("main.cpp").exists());
         assert!(!d.join("evil.js").exists() && !d.join("outside.js").exists());
         assert!(!d.parent().unwrap().join("evil.js").exists());
+    }
+
+    #[test]
+    fn reading_is_limited_by_what_arrives_not_by_what_the_archive_claims() {
+        // More data than the limit: refused.
+        let mut big = std::io::repeat(b'a').take(10_000);
+        assert!(read_limited(&mut big, 4096).unwrap().is_none());
+        let mut ok = std::io::repeat(b'a').take(4096);
+        assert_eq!(read_limited(&mut ok, 4096).unwrap().unwrap().len(), 4096);
+
+        // An archive whose entry claims 10 bytes but holds 100: the claimed
+        // size is patched into the headers (stored, so the content stays).
+        let d = tmp("lie");
+        let z = d.join("lie.zip");
+        let f = std::fs::File::create(&z).unwrap();
+        let mut w = zip::ZipWriter::new(f);
+        let o = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        w.start_file("mixxx/res/controllers/Lie.midi.xml", o)
+            .unwrap();
+        w.write_all(&[b'a'; 100]).unwrap();
+        w.finish().unwrap();
+        let mut bytes = std::fs::read(&z).unwrap();
+        let (from, to) = ([100u8, 0, 0, 0], [10u8, 0, 0, 0]);
+        let mut patched = 0;
+        for i in 0..bytes.len() - 4 {
+            if bytes[i..i + 4] == from {
+                bytes[i..i + 4].copy_from_slice(&to);
+                patched += 1;
+            }
+        }
+        assert!(patched >= 2, "local header and central directory");
+        std::fs::write(&z, &bytes).unwrap();
+        let out = d.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        // Never more than the limit ends up on disk; a lying archive is an error or empty.
+        let r = extract_with_limits(
+            &z,
+            &out,
+            Limits {
+                file: 50,
+                total: 1000,
+                files: 10,
+            },
+        );
+        let size = std::fs::metadata(out.join("Lie.midi.xml"))
+            .map(|m| m.len())
+            .unwrap_or(0);
+        assert!(size <= 50, "{size} bytes written, result {r:?}");
+    }
+
+    #[test]
+    fn total_size_and_number_of_files_are_limited() {
+        let d = tmp("limits");
+        let z = d.join("a.zip");
+        let body = "x".repeat(600);
+        make_zip(
+            &z,
+            &[
+                ("m/res/controllers/A.js", &body),
+                ("m/res/controllers/B.js", &body),
+                ("m/res/controllers/C.js", &body),
+            ],
+        );
+        let out = d.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let few = Limits {
+            file: 1000,
+            total: 1000,
+            files: 10,
+        };
+        assert!(
+            extract_with_limits(&z, &out, few).is_err(),
+            "total 1800 > 1000"
+        );
+        let many = Limits {
+            file: 1000,
+            total: 10_000,
+            files: 2,
+        };
+        assert!(extract_with_limits(&z, &out, many).is_err(), "3 files > 2");
+        let fine = Limits {
+            file: 1000,
+            total: 10_000,
+            files: 10,
+        };
+        assert_eq!(extract_with_limits(&z, &out, fine).unwrap(), 3);
+        // A single file over its limit is skipped, the others are unpacked.
+        let out2 = d.join("out2");
+        std::fs::create_dir_all(&out2).unwrap();
+        make_zip(
+            &z,
+            &[
+                ("m/res/controllers/Small.js", "ok"),
+                ("m/res/controllers/Big.js", &"y".repeat(5000)),
+            ],
+        );
+        let tight = Limits {
+            file: 1000,
+            total: 10_000,
+            files: 10,
+        };
+        assert_eq!(extract_with_limits(&z, &out2, tight).unwrap(), 1);
+        assert!(out2.join("Small.js").is_file() && !out2.join("Big.js").exists());
     }
 
     #[test]

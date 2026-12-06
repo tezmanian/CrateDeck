@@ -671,13 +671,42 @@ mod tests {
         };
         let mut hits = Vec::new();
         r.handle(&ev, |e, h| {
-            hits.push((e.binding.target.clone(), e.binding.mode, h))
+            hits.push((
+                e.binding.target.clone(),
+                e.binding.mode,
+                h,
+                e.binding.pad_mode.clone(),
+            ))
         });
         let mut out = Vec::new();
-        for (target, mode, h) in hits {
+        for (target, mode, h, pad_mode) in hits {
             let t = target
                 .replace("side1.", "deck1.")
                 .replace("side2.", "deck2.");
+            // A pad is named by what it does in the mode the device is in:
+            // "hot cue 1 of deck A", "loop of 4 beats", "sampler slot 5".
+            if let (Some(pm), Some(k)) = (
+                pad_mode.as_deref(),
+                t.rsplit('.')
+                    .next()
+                    .and_then(|x| x.strip_prefix("pad_"))
+                    .and_then(|k| k.parse::<usize>().ok()),
+            ) {
+                let deck = t.split('.').next().unwrap_or("deck1");
+                let name = match pm {
+                    "hotcue" if h.layer == midi::Layer::Shift => {
+                        Some(format!("{deck}.hotcue{k}_clear"))
+                    }
+                    "hotcue" => Some(format!("{deck}.hotcue{k}")),
+                    "loop" if k <= 4 => Some(format!("{deck}.beatloop_{}", [1, 2, 4, 8][k - 1])),
+                    "sampler" => Some(format!("sampler.slot{k}")),
+                    _ => None,
+                };
+                if let Some(n) = name {
+                    out.push(Ev::Button(n, h.pressed));
+                    continue;
+                }
+            }
             let deck = t
                 .strip_prefix("deck")
                 .and_then(|r| r.chars().next())
@@ -780,21 +809,19 @@ mod tests {
             ),
             // Mixxx has one control (super1) for Shift+Filter and Shift+Bass.
             (30, "shift+bass: native fx2.param, Mixxx super1 = fx2.wet"),
-            // Pads: the same action under another name.
-            (32, "hot cue pad: pad_1 in hot cue mode = hotcue1"),
-            (33, "hot cue pad: pad_1 in hot cue mode = hotcue1"),
-            (38, "sampler pad 5 = sampler slot 5"),
-            (39, "sampler pad 5 = sampler slot 5"),
-            // Not in the translation table of the Mixxx mapping (beatloop_N_toggle,
-            // effect enable, hot cue clear): the native mapping has them as pads.
-            (34, "loop pad (beatloop_N_toggle not translated)"),
-            (35, "loop pad (beatloop_N_toggle not translated)"),
-            (36, "FX pad (effect enable not translated)"),
-            (37, "FX pad (effect enable not translated)"),
-            (41, "shift hot cue pad = hotcue_X_clear (not translated)"),
-            (42, "shift hot cue pad = hotcue_X_clear (not translated)"),
-            (43, "shift FX pad (effect selector not translated)"),
-            (44, "shift FX pad (effect selector not translated)"),
+            // The FX pads of the device: the native mapping uses CrateDeck's own
+            // performance pads (slip, reverse, censor, brake), the Mixxx mapping
+            // switches effects 1-3 of the unit and selects effects.
+            (36, "FX pad: native performance pad, Mixxx effect switch"),
+            (37, "FX pad: native performance pad, Mixxx effect switch"),
+            (
+                43,
+                "Shift FX pad: native performance pad, Mixxx effect selector",
+            ),
+            (
+                44,
+                "Shift FX pad: native performance pad, Mixxx effect selector",
+            ),
         ]
         .into_iter()
         .collect();
@@ -807,7 +834,10 @@ mod tests {
             }
         }
         // The same number of messages are identical as there are unexplained ones: all.
-        assert!(a.iter().zip(&b).filter(|(x, y)| x == y).count() >= 26);
+        assert_eq!(
+            a.iter().zip(&b).filter(|(x, y)| x != y).count(),
+            allowed.len()
+        );
         // LEDs: the lamp states of deck 1 give the same bytes as the native mapping.
         let native = midi::Mapping::parse(
             &std::fs::read_to_string(format!("{MAPPINGS}hercules-djcontrol-starlight.toml"))
@@ -855,23 +885,15 @@ mod tests {
             both("pioneer-ddj-flx4.toml", "Pioneer-DDJ-FLX4.midi.xml", rec);
         assert_eq!(a.len(), b.len());
         assert_eq!(a.len(), 56);
+        // (56 messages: the Shift button is held around the Shift variants.)
+        // What is left is solved on purpose differently in Mixxx's script.
         let allowed: HashMap<usize, &str> = [
-            (4, "BEAT SYNC: the script sets the state (one press and release when the message arrives)"),
+            (4, "BEAT SYNC: the script sets the state, one press and release when the message arrives"),
             (5, "BEAT SYNC: nothing more to do on the release message"),
-            (36, "hot cue pad 1 = hotcue1"),
-            (37, "hot cue pad 1 = hotcue1"),
-            (38, "hot cue pad 2 = hotcue2"),
-            (39, "hot cue pad 2 = hotcue2"),
-            (40, "sampler pad: the script first needs a loaded sampler (none in the test)"),
-            (41, "sampler pad: the script first needs a loaded sampler (none in the test)"),
-            (46, "4 BEAT/EXIT: native autoloop, the script exits a loop (reloop) when one is on"),
-            (47, "4 BEAT/EXIT: native autoloop, the script exits a loop (reloop) when one is on"),
-            (50, "Shift + Play: the script only acts while its own Shift state is held"),
-            (51, "Shift + Play: the script only acts while its own Shift state is held"),
-            (52, "Shift + Cue: the script only acts while its own Shift state is held"),
-            (53, "Shift + Cue: the script only acts while its own Shift state is held"),
-            (54, "Shift + jog: native fast winding (jog_seek), the script bends"),
-            (55, "Shift + jog: native fast winding (jog_seek), the script bends"),
+            (40, "sampler pad: the script plays only a loaded sampler, there is none in the test"),
+            (41, "sampler pad: the script plays only a loaded sampler, there is none in the test"),
+            (53, "Shift + jog: native fast winding, the script bends while the wheel is not touched"),
+            (54, "Shift + jog: native fast winding, the script bends while the wheel is not touched"),
         ]
         .into_iter()
         .collect();
@@ -885,7 +907,10 @@ mod tests {
                 );
             }
         }
-        assert!(a.iter().zip(&b).filter(|(x, y)| x == y).count() >= 38);
+        assert_eq!(
+            a.iter().zip(&b).filter(|(x, y)| x != y).count(),
+            allowed.len()
+        );
         // The keep-alive SysEx goes out regularly from the script's timer.
         probe.0.borrow_mut().ev.clear();
         let t0 = Instant::now();
@@ -965,8 +990,6 @@ mod tests {
         // Differences, each with its reason.
         let allowed: HashMap<usize, &str> = [
             (27, "Shift + jog: scratchTick x4 instead of jog_seek"),
-            (32, "hot cue pad is hotcue1 in Mixxx"),
-            (33, "hot cue pad is hotcue1 in Mixxx"),
             (
                 34,
                 "loop pad: no counterpart in Mixxx XML (listed in the losses)",
@@ -977,8 +1000,6 @@ mod tests {
             ),
             (36, "FX pad: no counterpart (listed in the losses)"),
             (37, "FX pad: no counterpart (listed in the losses)"),
-            (38, "sampler pad: no counterpart (listed in the losses)"),
-            (39, "sampler pad: no counterpart (listed in the losses)"),
             (
                 41,
                 "Shift + hot cue pad: Mixxx has no shifted hot cue pad here (activates)",

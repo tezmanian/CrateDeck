@@ -60,6 +60,15 @@ and the project follows [Semantic Versioning](https://semver.org/).
   under GPL-2.0-or-later, the new crate `mixxx-script` (QuickJS with time and
   memory limits, not connected yet), mapping format 2 (channels 1..16 in
   files), `invert`. See `docs/controllers/mixxx-kompatibilitaet.md`.
+- **Mixxx translation table closed (end of phase 4b):** hot cue delete, loops of
+  every size (`beatloop_N`), loop rolls, effect unit assignment and effect
+  slots, effect selector, sidebar stepping, beat light, loop positions, `bpm`.
+  New MIDI targets for them (see `docs/mappings.md`). The comparison of native
+  and Mixxx mappings now maps both sides to the action they perform and keeps
+  only reasoned differences (Starlight 10 of 46, DDJ-FLX4 6 of 56). DDJ-FLX4:
+  Shift + Play is a reverse roll and 4 BEAT/EXIT re-enters/exits the loop, as in
+  the Mixxx mapping tested on the device. Unpacking a Mixxx release is limited by
+  what really arrives (4 MiB per file, 64 MiB and 5000 files in total).
 - **Mixxx scripts run (third part of phase 4b):** imported Mixxx mappings with
   scripts now run on their own thread (values from the published status, the
   same targets as native MIDI mappings, scratch, soft takeover, LEDs at most
