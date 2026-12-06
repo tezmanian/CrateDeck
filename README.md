@@ -316,7 +316,8 @@ faders, pad modes, coloured LEDs and controls the device handles itself.
 
 | Bundled mapping | Status |
 |---|---|
-| Hercules DJControl Starlight | recognised; controls are set up once with *Settings → MIDI → Guided learning* (numbers come from the device, see [docs/controllers/hercules-djcontrol-starlight.md](docs/controllers/hercules-djcontrol-starlight.md)) |
+| Hercules DJControl Starlight | works after plugging in, no learning needed: all controls and LEDs from the Hercules support reference, the device's own pad modes shown on screen, base lighting *device / level / off*. Not yet checked on a real device ([reference](docs/controllers/hercules-djcontrol-starlight.md)) |
+| Pioneer DDJ-FLX4 | from the official AlphaTheta MIDI list: deck, mixer, jog, pads, LEDs. **Unverified, feedback welcome** ([sources](docs/controllers/herstellerquellen.md)) |
 
 Any other controller works with MIDI learn or an own mapping file;
 *Settings → MIDI → Monitor* shows what the device sends. Format, targets,

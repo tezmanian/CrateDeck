@@ -49,6 +49,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **Hercules DJControl Starlight:** bundled mapping (recognition, control
   list for guided learning, built-in sound card offered after asking),
   `docs/controllers/hercules-djcontrol-starlight.md`, `docs/mappings.md`.
+  Now filled with all controls and LEDs from the Hercules support's
+  reference (no learning needed, not yet checked on a device).
+- **Pioneer DDJ-FLX4:** bundled mapping from the official AlphaTheta MIDI
+  list (unverified, feedback welcome), checked against a table of the list
+  in the tests.
+- **Mapping format:** `pad_mode` and `follow_device_pad_mode` (the pad mode on
+  screen follows the mode set on the device), `on_connect`, `on_disconnect`
+  and `keep_alive` (raw messages, also SysEx), `base_light` outputs with the
+  setting *device / level / off*, `verified`, LED states `pad_<mode>_<k>`,
+  targets `jog_seek`, `stutter`, `to_start`, `sync_master`.
 - **Preview:** shows "No headphone output set" instead of playing silently.
 
 - **Library backups:** once a day at start a consistent copy of the library

@@ -267,16 +267,29 @@ ohne Tags, eine 0-Byte-Datei und eine absichtlich beschädigte Datei.
 
 ## 9a. Controller einstecken (Hercules DJControl Starlight)
 
+Das Mapping ist aus der Referenz des Hercules-Supports gebaut und noch **nicht am Gerät
+geprüft** (`verified = false`). Mit dem MIDI-Monitor abgleichen; was abweicht, melden.
 Unter Windows, macOS und Linux jeweils:
 
 - [ ] **Einstecken bei laufendem CrateDeck:** nach höchstens 2 s Statuszeile
-  „Hercules DJControl Starlight erkannt …“; Einstellungen → MIDI zeigt Gerät und Mapping.
-- [ ] **Geführt anlernen** einmal komplett: jede Taste, jeder Regler, beide Jogräder;
-  jede Lampe blinkt beim Prüfen. Danach „Speichern und verwenden“.
+  „Hercules DJControl Starlight erkannt – Mapping geladen“; Einstellungen → MIDI zeigt Gerät,
+  Mapping und den Hinweis „noch nicht am Gerät geprüft“. Ohne Anlernen funktionieren die Regler.
+- [ ] **Werte abfragen:** Fader und Regler irgendwo lassen, einstecken – CrateDeck kennt die
+  Stellungen sofort (Soft Takeover greift nicht bei den ersten Bewegungen ins Leere).
 - [ ] **Jedes Bedienelement einmal** (Tabelle in docs/controllers/hercules-djcontrol-starlight.md):
-  Play, Cue, Sync, Shift+Sync (Keylock), PFL, Lautstärke, Pitch, Bass, Filter, Crossfader,
-  Jog oben (Scratch) und am Rand (Bend), Pad-Modi, Pads 1–4 in jedem Modus, Shift+Pad
-  löscht den Hot Cue, Browser-Encoder, Load.
+  Play, Cue, Sync, Lautstärke, Pitch (14-Bit, Richtung prüfen), Bass, Filter, Crossfader,
+  PFL; Jog oben (Scratch), Jog am Rand (Bend); Shift + Play (Stutter), Shift + Cue (zum
+  Anfang), Shift + Sync (Sync-Master), Shift + Jog (Spulen), Shift + Filter/Bass (FX 1/2).
+- [ ] **Pad-Modi am Gerät:** Hot Cue, Loop, FX, Sampler wählen und Pads drücken – die Pad-Anzeige
+  im Deck springt auf den Modus; Shift + Hot-Cue-Pad entfernt den Cue; Sampler Deck B = Slots 5–8.
+- [ ] **Master- und Kopfhörer-Regler:** mit dem MIDI-Monitor die CC-Nummern ablesen und als
+  `ignore`-Zuordnung in eine eigene Kopie des Mappings eintragen (und melden).
+- [ ] **Zu prüfen laut Referenz:** Status der Sync-Leader-LED (0x93/0x94 oder 0x94/0x95),
+  Beschriftung von Kanal 3 („Volume Deck A“ meint Deck B), ob andere LED-Werte andere Farben
+  geben (Hot Cue 0x7E).
+- [ ] **Beleuchtung** (Einstellungen → MIDI): *Gerät* = eigene Lichtshow; *Pegel* = Sockel zeigt
+  den Pegel des Decks, Lichtshow aus; *aus* = dunkel. Beim Beenden/Trennen ist die Lichtshow
+  des Geräts wieder an.
 - [ ] **LEDs:** Play/Cue/Sync/PFL folgen dem Zustand, Play blinkt in der Pause; Pads
   leuchten im Hot-Cue-Modus nur auf gesetzten Cues. Beim Beenden gehen alle aus.
 - [ ] **Soft Takeover:** Lautstärke am Bildschirm ändern – der Fader am Gerät wirkt erst,
@@ -290,6 +303,26 @@ Unter Windows, macOS und Linux jeweils:
 - [ ] **MIDI-Monitor:** „Aufnahme speichern …“ beim einmaligen Bedienen aller Elemente;
   Datei als `tests/midi/hercules-djcontrol-starlight.rec` beisteuern.
 - [ ] **Altes Mapping** (`midi/mapping.toml` aus 0.5) lädt und funktioniert unverändert.
+
+## 9b. Controller: Pioneer DDJ-FLX4 (ungeprüft)
+
+Mapping aus der offiziellen AlphaTheta-Liste (Link in docs/controllers/herstellerquellen.md),
+`verified = false`, in den Einstellungen mit dem Hinweis „Rückmeldung erwünscht“. Wer das
+Gerät hat: bitte durchgehen und die Aufnahme des MIDI-Monitors beisteuern.
+
+- [ ] **Einstecken:** Gerät erkannt, Mapping geladen, Hinweis „noch nicht am Gerät geprüft“.
+- [ ] **Deck:** Play, Cue, Beat Sync (kurz: Sync, lang: aus, Shift: Master), IN/OUT, 4 BEAT,
+  Cue/Loop Call (Beat Jump; Shift: Loop halbieren/verdoppeln), Jog (Vinyl an/aus am
+  Gerät: Scratch oder Bend, Rand: Bend, Shift: Spulen), Tempo-Fader (**Richtung prüfen**).
+- [ ] **Mixer:** Trim, EQ, CFX (Filter), Kanalfader, Crossfader, CUE; Master-, Kopfhörer-
+  und Mix-Regler bleiben ohne Wirkung in CrateDeck.
+- [ ] **Pads:** Hot Cue, Pad FX 1, Beat Jump, Sampler, Beat Loop und Key Shift (die beiden
+  letzten über Shift + Modus-Taste am Gerät) – die Pad-Anzeige folgt dem Modus; Pad-Lichter
+  und Modus-Tasten leuchten.
+- [ ] **Browse/Load:** Drehen, Load links/rechts; Kanal-Pegelanzeige am Gerät.
+- [ ] **Nicht belegt** (siehe Kommentar in `mappings/pioneer-ddj-flx4.toml`): Beat-FX-Bereich,
+  Keyboard- und Pad-FX-2-Modus, Mic, Smart CFX/Fader. Keep-Alive-SysEx: nur melden, falls
+  das Gerät nach einiger Zeit nicht mehr antwortet.
 
 ## 10. DVS (Timecode)
 

@@ -1,0 +1,3294 @@
+# Pioneer DJ DDJ-FLX4 – CrateDeck mapping
+#
+# Status: made from the official "List of MIDI messages" of AlphaTheta (Ver 1.0,
+# link in docs/controllers/herstellerquellen.md), NOT yet checked on a real
+# device (`verified = false`). Feedback welcome: open an issue "Controller
+# mapping" and attach the monitor recording (Settings → MIDI → Monitor).
+#
+# Only channel/note/CC numbers are used (facts), no text of the list. The
+# test `ddj_flx4_matches_the_reference_table` checks every line of this file
+# against tests/data/ddj-flx4-reference.csv.
+#
+# What is mapped: deck buttons (play, cue, sync, loops, jog, tempo), the
+# eight performance pads of the pad modes hot cue, pad FX 1, beat jump,
+# sampler, beat loop and key shift (the device has its own pad modes,
+# channels 8/9; with Shift 10/11), the mixer (trim, EQ, filter, channel
+# fader, crossfader, headphone cue), browse and load, and the LEDs.
+#
+# Not mapped yet (ungeprüft / unverified or no counterpart in CrateDeck):
+# beat FX section, keyboard and pad FX 2 modes, mic level, smart CFX, smart
+# fader, channel fader start, Shift variants of IN/OUT/4 BEAT, load with
+# Shift. The Master and headphone knobs control the sound card of the device
+# and are `ignore`.
+# ungeprüft: direction of the tempo slider (if tempo goes the wrong way,
+# the slider is read the other way round on the device) and the Shift
+# variants named "cue/loop call" in the list.
+# ungeprüft: the keep-alive SysEx that other programs send at intervals is
+# not part of the official list and is not sent here; if the device stops
+# answering after a while, please report it so it can be added with a
+# checked message (`keep_alive` in the mapping).
+
+name = "Pioneer DDJ-FLX4"
+devices = ["DDJ-FLX4"]
+author = "CrateDeck"
+version = "0.9 (official list Ver 1.0, unverified on the device)"
+source = "AlphaTheta 'DDJ-FLX4 List of MIDI messages' Ver 1.0 (https://downloads.support.alphatheta.com/software_info/dj-controllers/DDJ-FLX4/DDJ-FLX4_MIDI_message_List_E1.pdf) – numbers only. Not yet verified on a device."
+verified = false
+follow_device_pad_mode = true
+
+[jog]
+# ungeprüft: steps per turn are not in the list; adjust in Settings → MIDI → Jog.
+ticks_per_rev = 512.0
+secs_per_rev = 1.8
+
+[audio]
+# ungeprüft: channel layout of the built-in sound card (master 1/2,
+# headphones 3/4); CrateDeck only offers this after asking.
+device = "DDJ-FLX4"
+master = [1, 2]
+headphones = [3, 4]
+verified = false
+
+[[bindings]]
+target = "side1.play"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 11
+
+[[bindings]]
+target = "side1.stutter"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 14
+
+[[bindings]]
+target = "side1.cue"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 12
+
+[[bindings]]
+target = "side1.to_start"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 72
+
+[[bindings]]
+target = "shift.left"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 63
+
+[[bindings]]
+target = "side1.sync"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 88
+
+[[bindings]]
+target = "side1.sync"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 92
+
+[[bindings]]
+target = "side1.sync_master"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 96
+
+[[bindings]]
+target = "side1.jog_touch"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 54
+
+[[bindings]]
+target = "side1.jog_touch"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 103
+
+[[bindings]]
+target = "side1.jog"
+mode = "Relative"
+encoding = "Offset64"
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 34
+
+[[bindings]]
+target = "side1.jog_bend"
+mode = "Relative"
+encoding = "Offset64"
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 35
+
+[[bindings]]
+target = "side1.jog_seek"
+mode = "Relative"
+encoding = "Offset64"
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 41
+
+[[bindings]]
+target = "side1.jog_bend"
+mode = "Relative"
+encoding = "Offset64"
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 33
+
+[[bindings]]
+target = "side1.loop_in"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 16
+
+[[bindings]]
+target = "side1.loop_out"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 17
+
+[[bindings]]
+target = "side1.autoloop"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 77
+
+[[bindings]]
+target = "side1.jump_back"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 81
+
+[[bindings]]
+target = "side1.jump_fwd"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 83
+
+[[bindings]]
+target = "side1.loop_halve"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 62
+
+[[bindings]]
+target = "side1.loop_double"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 61
+
+[[bindings]]
+target = "side1.pitch"
+mode = "Absolute"
+cc_lsb = 32
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 0
+
+[[bindings]]
+target = "side1.gain"
+mode = "Absolute"
+cc_lsb = 36
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 4
+
+[[bindings]]
+target = "side1.eq_high"
+mode = "Absolute"
+cc_lsb = 39
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 7
+
+[[bindings]]
+target = "side1.eq_mid"
+mode = "Absolute"
+cc_lsb = 43
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 11
+
+[[bindings]]
+target = "side1.eq_low"
+mode = "Absolute"
+cc_lsb = 47
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 15
+
+[[bindings]]
+target = "side1.volume"
+mode = "Absolute"
+cc_lsb = 51
+[bindings.key]
+kind = "Cc"
+channel = 0
+number = 19
+
+[[bindings]]
+target = "side1.pfl"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 84
+
+[[bindings]]
+target = "side1.pad_mode.hotcue"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 27
+
+[[bindings]]
+target = "side1.pad_mode.fx"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 30
+
+[[bindings]]
+target = "side1.pad_mode.jump"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 32
+
+[[bindings]]
+target = "side1.pad_mode.sampler"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 34
+
+[[bindings]]
+target = "side1.pad_mode.loop"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 109
+
+[[bindings]]
+target = "side1.pad_mode.key"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 0
+number = 111
+
+[[bindings]]
+target = "side1.load"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 70
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 0
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 0
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 1
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 1
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 2
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 2
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 3
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 3
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 4
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 4
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 5
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 5
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 6
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 6
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 7
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 7
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 16
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 16
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 17
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 17
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 18
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 18
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 19
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 19
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 20
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 20
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 21
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 21
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 22
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 22
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 23
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 23
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 32
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 32
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 33
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 33
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 34
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 34
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 35
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 35
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 36
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 36
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 37
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 37
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 38
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 38
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 39
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 39
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 48
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 48
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 49
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 49
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 50
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 50
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 51
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 51
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 52
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 52
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 53
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 53
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 54
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 54
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 55
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 55
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 96
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 96
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 97
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 97
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 98
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 98
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 99
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 99
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 100
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 100
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 101
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 101
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 102
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 102
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 103
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 103
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 112
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 112
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 113
+
+[[bindings]]
+target = "side1.pad_2"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 113
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 114
+
+[[bindings]]
+target = "side1.pad_3"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 114
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 115
+
+[[bindings]]
+target = "side1.pad_4"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 115
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 116
+
+[[bindings]]
+target = "side1.pad_5"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 116
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 117
+
+[[bindings]]
+target = "side1.pad_6"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 117
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 118
+
+[[bindings]]
+target = "side1.pad_7"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 118
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 7
+number = 119
+
+[[bindings]]
+target = "side1.pad_8"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 9
+number = 119
+
+[[bindings]]
+target = "side2.play"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 11
+
+[[bindings]]
+target = "side2.stutter"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 14
+
+[[bindings]]
+target = "side2.cue"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 12
+
+[[bindings]]
+target = "side2.to_start"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 72
+
+[[bindings]]
+target = "shift.right"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 63
+
+[[bindings]]
+target = "side2.sync"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 88
+
+[[bindings]]
+target = "side2.sync"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 92
+
+[[bindings]]
+target = "side2.sync_master"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 96
+
+[[bindings]]
+target = "side2.jog_touch"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 54
+
+[[bindings]]
+target = "side2.jog_touch"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 103
+
+[[bindings]]
+target = "side2.jog"
+mode = "Relative"
+encoding = "Offset64"
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 34
+
+[[bindings]]
+target = "side2.jog_bend"
+mode = "Relative"
+encoding = "Offset64"
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 35
+
+[[bindings]]
+target = "side2.jog_seek"
+mode = "Relative"
+encoding = "Offset64"
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 41
+
+[[bindings]]
+target = "side2.jog_bend"
+mode = "Relative"
+encoding = "Offset64"
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 33
+
+[[bindings]]
+target = "side2.loop_in"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 16
+
+[[bindings]]
+target = "side2.loop_out"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 17
+
+[[bindings]]
+target = "side2.autoloop"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 77
+
+[[bindings]]
+target = "side2.jump_back"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 81
+
+[[bindings]]
+target = "side2.jump_fwd"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 83
+
+[[bindings]]
+target = "side2.loop_halve"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 62
+
+[[bindings]]
+target = "side2.loop_double"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 61
+
+[[bindings]]
+target = "side2.pitch"
+mode = "Absolute"
+cc_lsb = 32
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 0
+
+[[bindings]]
+target = "side2.gain"
+mode = "Absolute"
+cc_lsb = 36
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 4
+
+[[bindings]]
+target = "side2.eq_high"
+mode = "Absolute"
+cc_lsb = 39
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 7
+
+[[bindings]]
+target = "side2.eq_mid"
+mode = "Absolute"
+cc_lsb = 43
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 11
+
+[[bindings]]
+target = "side2.eq_low"
+mode = "Absolute"
+cc_lsb = 47
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 15
+
+[[bindings]]
+target = "side2.volume"
+mode = "Absolute"
+cc_lsb = 51
+[bindings.key]
+kind = "Cc"
+channel = 1
+number = 19
+
+[[bindings]]
+target = "side2.pfl"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 84
+
+[[bindings]]
+target = "side2.pad_mode.hotcue"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 27
+
+[[bindings]]
+target = "side2.pad_mode.fx"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 30
+
+[[bindings]]
+target = "side2.pad_mode.jump"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 32
+
+[[bindings]]
+target = "side2.pad_mode.sampler"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 34
+
+[[bindings]]
+target = "side2.pad_mode.loop"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 109
+
+[[bindings]]
+target = "side2.pad_mode.key"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 1
+number = 111
+
+[[bindings]]
+target = "side2.load"
+mode = "Button"
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 71
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 0
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 0
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 1
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 1
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 2
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 2
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 3
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 3
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 4
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 4
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 5
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 5
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 6
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 6
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 7
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "hotcue"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 7
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 16
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 16
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 17
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 17
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 18
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 18
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 19
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 19
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 20
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 20
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 21
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 21
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 22
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 22
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 23
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "fx"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 23
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 32
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 32
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 33
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 33
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 34
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 34
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 35
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 35
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 36
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 36
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 37
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 37
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 38
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 38
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 39
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "jump"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 39
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 48
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 48
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 49
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 49
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 50
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 50
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 51
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 51
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 52
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 52
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 53
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 53
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 54
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 54
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 55
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "sampler"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 55
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 96
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 96
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 97
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 97
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 98
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 98
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 99
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 99
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 100
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 100
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 101
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 101
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 102
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 102
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 103
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "loop"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 103
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 112
+
+[[bindings]]
+target = "side2.pad_1"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 112
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 113
+
+[[bindings]]
+target = "side2.pad_2"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 113
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 114
+
+[[bindings]]
+target = "side2.pad_3"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 114
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 115
+
+[[bindings]]
+target = "side2.pad_4"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 115
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 116
+
+[[bindings]]
+target = "side2.pad_5"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 116
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 117
+
+[[bindings]]
+target = "side2.pad_6"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 117
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 118
+
+[[bindings]]
+target = "side2.pad_7"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 118
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 8
+number = 119
+
+[[bindings]]
+target = "side2.pad_8"
+mode = "Button"
+pad_mode = "key"
+[bindings.key]
+kind = "Note"
+channel = 10
+number = 119
+
+[[bindings]]
+target = "side1.filter"
+mode = "Absolute"
+cc_lsb = 55
+[bindings.key]
+kind = "Cc"
+channel = 6
+number = 23
+
+[[bindings]]
+target = "side2.filter"
+mode = "Absolute"
+cc_lsb = 56
+[bindings.key]
+kind = "Cc"
+channel = 6
+number = 24
+
+[[bindings]]
+target = "mixer.crossfader"
+mode = "Absolute"
+cc_lsb = 63
+[bindings.key]
+kind = "Cc"
+channel = 6
+number = 31
+
+[[bindings]]
+target = "library.browse"
+mode = "Relative"
+encoding = "TwosComplement"
+[bindings.key]
+kind = "Cc"
+channel = 6
+number = 64
+
+[[bindings]]
+target = "library.browse"
+mode = "Relative"
+encoding = "TwosComplement"
+[bindings.key]
+kind = "Cc"
+channel = 6
+number = 100
+
+[[bindings]]
+target = "mixer.master"
+mode = "Absolute"
+cc_lsb = 40
+ignore = true
+[bindings.key]
+kind = "Cc"
+channel = 6
+number = 8
+
+[[bindings]]
+target = "mixer.cue_mix"
+mode = "Absolute"
+cc_lsb = 44
+ignore = true
+[bindings.key]
+kind = "Cc"
+channel = 6
+number = 12
+
+[[bindings]]
+target = "mixer.cue_volume"
+mode = "Absolute"
+cc_lsb = 45
+ignore = true
+[bindings.key]
+kind = "Cc"
+channel = 6
+number = 13
+
+[[outputs]]
+state = "side1.play"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 11
+
+[[outputs]]
+state = "side1.cue"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 12
+
+[[outputs]]
+state = "side1.sync"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 88
+
+[[outputs]]
+state = "side1.loop_active"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 16
+
+[[outputs]]
+state = "side1.loop_active"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 17
+
+[[outputs]]
+state = "side1.pfl"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 84
+
+[[outputs]]
+state = "side1.vu"
+kind = "Value"
+min = 0
+max = 127
+[outputs.key]
+kind = "Cc"
+channel = 1
+number = 2
+
+[[outputs]]
+state = "side1.pad_mode.hotcue"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 27
+
+[[outputs]]
+state = "side1.pad_mode.fx"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 30
+
+[[outputs]]
+state = "side1.pad_mode.jump"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 32
+
+[[outputs]]
+state = "side1.pad_mode.sampler"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 34
+
+[[outputs]]
+state = "side1.pad_mode.loop"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 109
+
+[[outputs]]
+state = "side1.pad_mode.key"
+[outputs.key]
+kind = "Note"
+channel = 1
+number = 111
+
+[[outputs]]
+state = "side1.hotcue_1"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 0
+
+[[outputs]]
+state = "side1.hotcue_2"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 1
+
+[[outputs]]
+state = "side1.hotcue_3"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 2
+
+[[outputs]]
+state = "side1.hotcue_4"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 3
+
+[[outputs]]
+state = "side1.hotcue_5"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 4
+
+[[outputs]]
+state = "side1.hotcue_6"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 5
+
+[[outputs]]
+state = "side1.hotcue_7"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 6
+
+[[outputs]]
+state = "side1.hotcue_8"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 7
+
+[[outputs]]
+state = "side1.pad_fx_1"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 16
+
+[[outputs]]
+state = "side1.pad_fx_2"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 17
+
+[[outputs]]
+state = "side1.pad_fx_3"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 18
+
+[[outputs]]
+state = "side1.pad_fx_4"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 19
+
+[[outputs]]
+state = "side1.pad_fx_5"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 20
+
+[[outputs]]
+state = "side1.pad_fx_6"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 21
+
+[[outputs]]
+state = "side1.pad_fx_7"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 22
+
+[[outputs]]
+state = "side1.pad_fx_8"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 23
+
+[[outputs]]
+state = "side1.pad_jump_1"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 32
+
+[[outputs]]
+state = "side1.pad_jump_2"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 33
+
+[[outputs]]
+state = "side1.pad_jump_3"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 34
+
+[[outputs]]
+state = "side1.pad_jump_4"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 35
+
+[[outputs]]
+state = "side1.pad_jump_5"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 36
+
+[[outputs]]
+state = "side1.pad_jump_6"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 37
+
+[[outputs]]
+state = "side1.pad_jump_7"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 38
+
+[[outputs]]
+state = "side1.pad_jump_8"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 39
+
+[[outputs]]
+state = "side1.pad_sampler_1"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 48
+
+[[outputs]]
+state = "side1.pad_sampler_2"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 49
+
+[[outputs]]
+state = "side1.pad_sampler_3"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 50
+
+[[outputs]]
+state = "side1.pad_sampler_4"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 51
+
+[[outputs]]
+state = "side1.pad_sampler_5"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 52
+
+[[outputs]]
+state = "side1.pad_sampler_6"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 53
+
+[[outputs]]
+state = "side1.pad_sampler_7"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 54
+
+[[outputs]]
+state = "side1.pad_sampler_8"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 55
+
+[[outputs]]
+state = "side1.pad_loop_1"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 96
+
+[[outputs]]
+state = "side1.pad_loop_2"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 97
+
+[[outputs]]
+state = "side1.pad_loop_3"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 98
+
+[[outputs]]
+state = "side1.pad_loop_4"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 99
+
+[[outputs]]
+state = "side1.pad_loop_5"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 100
+
+[[outputs]]
+state = "side1.pad_loop_6"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 101
+
+[[outputs]]
+state = "side1.pad_loop_7"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 102
+
+[[outputs]]
+state = "side1.pad_loop_8"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 103
+
+[[outputs]]
+state = "side1.pad_key_1"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 112
+
+[[outputs]]
+state = "side1.pad_key_2"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 113
+
+[[outputs]]
+state = "side1.pad_key_3"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 114
+
+[[outputs]]
+state = "side1.pad_key_4"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 115
+
+[[outputs]]
+state = "side1.pad_key_5"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 116
+
+[[outputs]]
+state = "side1.pad_key_6"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 117
+
+[[outputs]]
+state = "side1.pad_key_7"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 118
+
+[[outputs]]
+state = "side1.pad_key_8"
+[outputs.key]
+kind = "Note"
+channel = 8
+number = 119
+
+[[outputs]]
+state = "side2.play"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 11
+
+[[outputs]]
+state = "side2.cue"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 12
+
+[[outputs]]
+state = "side2.sync"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 88
+
+[[outputs]]
+state = "side2.loop_active"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 16
+
+[[outputs]]
+state = "side2.loop_active"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 17
+
+[[outputs]]
+state = "side2.pfl"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 84
+
+[[outputs]]
+state = "side2.vu"
+kind = "Value"
+min = 0
+max = 127
+[outputs.key]
+kind = "Cc"
+channel = 2
+number = 2
+
+[[outputs]]
+state = "side2.pad_mode.hotcue"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 27
+
+[[outputs]]
+state = "side2.pad_mode.fx"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 30
+
+[[outputs]]
+state = "side2.pad_mode.jump"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 32
+
+[[outputs]]
+state = "side2.pad_mode.sampler"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 34
+
+[[outputs]]
+state = "side2.pad_mode.loop"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 109
+
+[[outputs]]
+state = "side2.pad_mode.key"
+[outputs.key]
+kind = "Note"
+channel = 2
+number = 111
+
+[[outputs]]
+state = "side2.hotcue_1"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 0
+
+[[outputs]]
+state = "side2.hotcue_2"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 1
+
+[[outputs]]
+state = "side2.hotcue_3"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 2
+
+[[outputs]]
+state = "side2.hotcue_4"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 3
+
+[[outputs]]
+state = "side2.hotcue_5"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 4
+
+[[outputs]]
+state = "side2.hotcue_6"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 5
+
+[[outputs]]
+state = "side2.hotcue_7"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 6
+
+[[outputs]]
+state = "side2.hotcue_8"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 7
+
+[[outputs]]
+state = "side2.pad_fx_1"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 16
+
+[[outputs]]
+state = "side2.pad_fx_2"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 17
+
+[[outputs]]
+state = "side2.pad_fx_3"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 18
+
+[[outputs]]
+state = "side2.pad_fx_4"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 19
+
+[[outputs]]
+state = "side2.pad_fx_5"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 20
+
+[[outputs]]
+state = "side2.pad_fx_6"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 21
+
+[[outputs]]
+state = "side2.pad_fx_7"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 22
+
+[[outputs]]
+state = "side2.pad_fx_8"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 23
+
+[[outputs]]
+state = "side2.pad_jump_1"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 32
+
+[[outputs]]
+state = "side2.pad_jump_2"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 33
+
+[[outputs]]
+state = "side2.pad_jump_3"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 34
+
+[[outputs]]
+state = "side2.pad_jump_4"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 35
+
+[[outputs]]
+state = "side2.pad_jump_5"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 36
+
+[[outputs]]
+state = "side2.pad_jump_6"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 37
+
+[[outputs]]
+state = "side2.pad_jump_7"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 38
+
+[[outputs]]
+state = "side2.pad_jump_8"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 39
+
+[[outputs]]
+state = "side2.pad_sampler_1"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 48
+
+[[outputs]]
+state = "side2.pad_sampler_2"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 49
+
+[[outputs]]
+state = "side2.pad_sampler_3"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 50
+
+[[outputs]]
+state = "side2.pad_sampler_4"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 51
+
+[[outputs]]
+state = "side2.pad_sampler_5"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 52
+
+[[outputs]]
+state = "side2.pad_sampler_6"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 53
+
+[[outputs]]
+state = "side2.pad_sampler_7"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 54
+
+[[outputs]]
+state = "side2.pad_sampler_8"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 55
+
+[[outputs]]
+state = "side2.pad_loop_1"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 96
+
+[[outputs]]
+state = "side2.pad_loop_2"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 97
+
+[[outputs]]
+state = "side2.pad_loop_3"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 98
+
+[[outputs]]
+state = "side2.pad_loop_4"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 99
+
+[[outputs]]
+state = "side2.pad_loop_5"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 100
+
+[[outputs]]
+state = "side2.pad_loop_6"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 101
+
+[[outputs]]
+state = "side2.pad_loop_7"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 102
+
+[[outputs]]
+state = "side2.pad_loop_8"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 103
+
+[[outputs]]
+state = "side2.pad_key_1"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 112
+
+[[outputs]]
+state = "side2.pad_key_2"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 113
+
+[[outputs]]
+state = "side2.pad_key_3"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 114
+
+[[outputs]]
+state = "side2.pad_key_4"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 115
+
+[[outputs]]
+state = "side2.pad_key_5"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 116
+
+[[outputs]]
+state = "side2.pad_key_6"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 117
+
+[[outputs]]
+state = "side2.pad_key_7"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 118
+
+[[outputs]]
+state = "side2.pad_key_8"
+[outputs.key]
+kind = "Note"
+channel = 9
+number = 119
+

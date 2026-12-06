@@ -211,4 +211,24 @@ Kanäle 1–16 wie in CrateDeck gezählt, also Status 0x90 = Kanal 1.
 | 8 | Note | 50 / 0x32 | 0x97 | `[Sampler7]` | `play_indicator` | 0x7F | – |
 | 8 | Note | 51 / 0x33 | 0x97 | `[Sampler8]` | `play_indicator` | 0x7F | – |
 
+## Umsetzung in CrateDeck (`mappings/hercules-djcontrol-starlight.toml`)
+
+Gebaut aus den Tabellen oben, `verified = false`. Abweichungen vom Vorschlag und offene Punkte:
+
+- **FX-Pads:** CrateDeck hat keine Effekt-Slots 1–3 pro Deck. Die FX-Pads schalten den FX-Pad-Modus
+  von CrateDeck (Slip, Reverse, Censor, Brake); die Shift-Pads (0x28–0x2A) sind dieselben Pads mit Shift.
+- **Shift + Filter / Bass** steuern Wet und Parameter der FX-Einheit des Decks (`fx1`/`fx2`).
+- **Shift + Play** = Stutter, **Shift + Cue** = zum Anfang, **Shift + Sync** = Sync-Master,
+  **Shift + Jog** = Spulen (×4, `jog_seek`).
+- **Sampler:** Deck A = Pad 1–4, Deck B = Pad 5–8 des Samplers (Seite wie im Sampler gewählt).
+- **Nicht belegt:** Vinyl-Taste (Scratch ist immer an), Shift + PFL (Cue/Master, Split),
+  Sync-Leader-LEDs (Status 0x93/0x94 laut Referenz unsicher), Master- und Kopfhörer-Regler
+  (Nummern fehlen in der Referenz; mit dem Monitor ermitteln und als `ignore` eintragen).
+- **Jog:** `ticks_per_rev = 248`, Werte 0x01 / 0x7F (Zweierkomplement).
+- **Beim Verbinden:** `B0 7F 7F` (alle Reglerwerte abfragen). Mit der Beleuchtung *Pegel* oder *aus*
+  zusätzlich `90 24 00` (Lichtshow aus) und beim Trennen `90 24 7F`; *Pegel* legt den VU des Decks
+  auf `91 23` / `92 23`.
+- **Test:** `tests/midi/starlight-reference.rec` enthält jede verwendete Nachricht der Referenz einmal und
+  den erwarteten Eintrag (`starlight_reference_drives_the_mapping`).
+
 Dazu kommen aus dem Skript: `91 03` Vinyl-LED, `91 0C`/`92 0C` unter Shift für Cue/Master bzw. Split, `91 23`/`92 23` Sockel-Beleuchtung, `90 24` Lichtshow des Geräts an/aus, `B0 7F 7F` Werte abfragen.

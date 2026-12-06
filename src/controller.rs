@@ -23,10 +23,16 @@ use crate::shortcuts::{Action, DeckAction};
 use crate::ui::deck::PadMode;
 
 /// Mappings that come with CrateDeck (file name, text).
-pub const BUNDLED: [(&str, &str); 1] = [(
-    "hercules-djcontrol-starlight.toml",
-    include_str!("../mappings/hercules-djcontrol-starlight.toml"),
-)];
+pub const BUNDLED: [(&str, &str); 2] = [
+    (
+        "hercules-djcontrol-starlight.toml",
+        include_str!("../mappings/hercules-djcontrol-starlight.toml"),
+    ),
+    (
+        "pioneer-ddj-flx4.toml",
+        include_str!("../mappings/pioneer-ddj-flx4.toml"),
+    ),
+];
 
 /// Where the active mapping comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -1086,6 +1092,87 @@ mod tests {
             0,
             "unset = off"
         );
+    }
+
+    /// Every line of the DDJ-FLX4 mapping is checked against the table typed
+    /// over from the maker's list (`tests/data/ddj-flx4-reference.csv`): the
+    /// numbers exist there, the target is the one named there, and no line of
+    /// the table with a target is missing from the mapping.
+    #[test]
+    fn ddj_flx4_matches_the_reference_table() {
+        use std::collections::HashMap;
+        let m = Mapping::parse(include_str!("../mappings/pioneer-ddj-flx4.toml")).unwrap();
+        assert!(m.matches_port("DDJ-FLX4 MIDI 1"));
+        assert!(!m.verified, "not gone through on the device yet");
+        assert!(m.follow_device_pad_mode);
+        // (direction, channel 1..16, kind, number) -> (control, target)
+        let mut table: HashMap<(String, u8, String, u8), (String, String)> = HashMap::new();
+        for line in include_str!("../tests/data/ddj-flx4-reference.csv")
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.starts_with("control,"))
+        {
+            let f: Vec<&str> = line.split(',').collect();
+            assert_eq!(f.len(), 6, "{line}");
+            let key = (
+                f[1].to_string(),
+                f[2].parse().unwrap(),
+                f[3].to_string(),
+                f[4].parse().unwrap(),
+            );
+            assert!(
+                table
+                    .insert(key, (f[0].to_string(), f[5].to_string()))
+                    .is_none(),
+                "twice in the table: {line}"
+            );
+        }
+        let kind = |k: midi::MidiKind| format!("{k:?}");
+        let mut used = std::collections::HashSet::new();
+        for b in &m.bindings {
+            let key = (
+                "in".to_string(),
+                b.key.channel + 1,
+                kind(b.key.kind),
+                b.key.number,
+            );
+            let (control, target) = table
+                .get(&key)
+                .unwrap_or_else(|| panic!("{} ({}) is not in the table", b.target, b.key));
+            assert_eq!(&b.target, target, "{control}");
+            used.insert(key);
+            if let Some(l) = b.cc_lsb {
+                // The low half of a 14-bit control is the MSB number + 32.
+                assert_eq!(l, b.key.number + 32, "{control}");
+            }
+        }
+        for o in &m.outputs {
+            let key = (
+                "out".to_string(),
+                o.key.channel,
+                kind(o.key.kind),
+                o.key.number,
+            );
+            let (control, target) = table
+                .get(&key)
+                .unwrap_or_else(|| panic!("LED {} ({}) is not in the table", o.state, o.key));
+            assert_eq!(&o.state, target, "{control}");
+            used.insert(key);
+        }
+        for (key, (control, _)) in &table {
+            assert!(
+                used.contains(key),
+                "{control} {key:?} is not in the mapping"
+            );
+        }
+        assert!(table.len() > 300, "{} lines", table.len());
+        // Shift buttons, 14-bit pitch, jog as the list says (offset 0x40).
+        let pitch = m.binding_for("side1.pitch").unwrap();
+        assert_eq!((pitch.key.number, pitch.cc_lsb), (0, Some(32)));
+        assert_eq!(
+            m.binding_for("side2.jog").unwrap().encoding,
+            midi::RelEncoding::Offset64
+        );
+        assert!(m.binding_for("mixer.master").unwrap().ignore);
     }
 
     /// The messages of the Starlight reference (`tests/midi/starlight-reference.rec`)

@@ -322,7 +322,8 @@ selbst regelt.
 
 | Mitgeliefertes Mapping | Stand |
 |---|---|
-| Hercules DJControl Starlight | wird erkannt; die Bedienelemente richtet *Einstellungen → MIDI → Geführt anlernen* einmalig ein (die Nummern kommen vom Gerät, siehe [docs/controllers/hercules-djcontrol-starlight.md](docs/controllers/hercules-djcontrol-starlight.md)) |
+| Hercules DJControl Starlight | läuft nach dem Einstecken ohne Anlernen: alle Bedienelemente und LEDs aus der Referenz des Hercules-Supports, die Pad-Modi des Geräts werden am Bildschirm angezeigt, Sockel-Beleuchtung *Gerät / Pegel / aus*. Noch nicht am echten Gerät geprüft ([Referenz](docs/controllers/hercules-djcontrol-starlight.md)) |
+| Pioneer DDJ-FLX4 | aus der offiziellen MIDI-Liste von AlphaTheta: Deck, Mixer, Jog, Pads, LEDs. **Ungeprüft, Rückmeldung erwünscht** ([Quellen](docs/controllers/herstellerquellen.md)) |
 
 Jeder andere Controller geht über MIDI-Learn oder eine eigene Mapping-Datei;
 *Einstellungen → MIDI → Monitor* zeigt, was das Gerät sendet. Format, Ziele,

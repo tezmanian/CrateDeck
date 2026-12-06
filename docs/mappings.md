@@ -4,7 +4,9 @@ A mapping tells CrateDeck what each knob, fader and button of a MIDI
 controller does and which lights it switches. Mappings are TOML files.
 
 * **Bundled:** `mappings/` in the repository and in every release package
-  (also built into the app). Currently: `hercules-djcontrol-starlight.toml`.
+  (also built into the app). Currently: `hercules-djcontrol-starlight.toml`,
+  `pioneer-ddj-flx4.toml` (both marked `verified = false` until someone went
+  through them with the device; the settings then ask for feedback).
 * **Own:** `<config>/CrateDeck/midi/devices/*.toml` – an own mapping for a
   device has priority over the bundled one (*Settings → MIDI → Edit as own
   copy*).
@@ -85,6 +87,51 @@ led = "side1.play"         # the light is checked after learning
 optional = false
 ```
 
+### Devices with their own Shift and pad modes
+
+Many controllers do Shift and the pad modes themselves: with Shift held the
+buttons send on other channels or notes, and every pad mode sends its own
+notes. Both are plain bindings, no Shift state is needed. The device's Shift
+button is still bound as `shift` (for the LEDs and so that pads know about
+Shift – Shift + hot cue pad removes the cue).
+
+```toml
+follow_device_pad_mode = true       # the pad display follows the device
+
+[[bindings]]
+target = "side1.pad_1"
+mode = "Button"
+pad_mode = "loop"                   # the device is in this pad mode when it sends this note
+[bindings.key]
+kind = "Note"
+channel = 6
+number = 16
+```
+
+With `follow_device_pad_mode` the pad mode of the deck on screen switches to
+the `pad_mode` of the pad pressed last, so screen and device show the same.
+
+### Raw messages and base lighting
+
+```toml
+[[on_connect]]                      # sent when the controller is connected
+data = "B0 7F 7F"                   # hex; SysEx F0 … F7 is allowed
+[[on_connect]]
+data = "90 24 00"
+light = ["Level", "Off"]            # only with this base lighting (Settings → MIDI)
+[[on_disconnect]]                   # sent when it is let go (quitting, other mapping)
+data = "90 24 7F"
+light = ["Level", "Off"]
+[keep_alive]                        # repeated while connected
+data = "F0 … F7"
+every_secs = 2.0
+```
+
+An output with `base_light = true` (e.g. the lit base of the Starlight, state
+`sideN.vu`, `kind = "Value"`) is only sent when the user chose *level*; with
+*off* it stays dark; with *device* the device's own light show is left alone.
+`verified = true` says the mapping was gone through with the real device.
+
 ### Shift
 
 A binding with the target `shift` is the Shift button (`shift.left` /
@@ -112,6 +159,7 @@ side switch or when the value was changed on screen. Off per binding with
 | `*.autoloop`, `*.loop_halve`, `*.loop_double`, `*.loop_in`, `*.loop_out`, `*.reloop` | Button | loops |
 | `*.jump_fwd`, `*.jump_back`, `*.bend_up`, `*.bend_down` | Button | jump, bend |
 | `*.slip`, `*.reverse`, `*.censor`, `*.brake`, `*.spinback` | Button | performance |
+| `*.stutter`, `*.to_start`, `*.sync_master` | Button | play from the cue point, back to the start, make this deck the sync master |
 | `*.jog_touch` | Button | jog touch on = scratch |
 | `*.load` | Button | load the selected track (also `load_to_side1/2`) |
 | `sideN.pad_1` … `sideN.pad_8` | Button | pad as the pad mode of the side says |
@@ -119,6 +167,7 @@ side switch or when the value was changed on screen. Off per binding with
 | `*.volume`, `*.gain`, `*.eq_high`, `*.eq_mid`, `*.eq_low`, `*.filter`, `*.pitch`, `*.key_shift` | Absolute | channel |
 | `*.stem_<vocals/drums/bass/melody>_volume` / `_filter` | Absolute | stems |
 | `*.jog` | Relative | touched: scratch; else pitch bend |
+| `*.jog_seek` | Relative | fast winding (four times the scratch speed, Shift + jog) |
 | `*.jog_bend` | Relative | jog edge: always pitch bend |
 | `mixer.crossfader`, `mixer.master`, `mixer.cue_mix`, `mixer.cue_volume` | Absolute | mixer |
 | `fx1.wet`, `fx1.param`, `fx2.*` | Absolute | effect units |
@@ -142,6 +191,7 @@ shown there).
 | `sideN.sync`, `sideN.pfl`, `sideN.loop_active`, `sideN.slip`, `sideN.keylock` | on/off |
 | `sideN.hotcue_1` … `_8` | hot cue set (`Color`: in its colour) |
 | `sideN.pad_1` … `_8` | the pad as the pad mode shows it (hot cue colour, loop, sampler slot, FX, stems) |
+| `sideN.pad_<mode>_<k>` | pad k as the mode `<mode>` (`hotcue`, `loop`, `fx`, `sampler`, `jump`, `key` …) shows it, whatever mode is on screen – one LED per mode and pad for devices with their own pad modes |
 | `sideN.pad_mode.<mode>` | this pad mode is selected |
 | `sideN.vu` | level (`Value`) |
 | `deck_is_c`, `deck_is_d` | the left/right side controls deck C/D |
