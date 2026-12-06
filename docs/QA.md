@@ -331,6 +331,52 @@ Gerät hat: bitte durchgehen und die Aufnahme des MIDI-Monitors beisteuern.
 - [ ] **Einen Timecode-Kanal auf „aus“ stellen und neu starten:** Die
   Einstellung bleibt erhalten.
 
+## 10a. Live-Eingang und Mikrofon
+
+Voraussetzung: Audio-Interface mit Eingängen. *Einstellungen → Timecode*: Gerät wählen,
+„Timecode lesen“ einschalten, Mikrofon-Eingang wählen. Siehe `docs/live-input.md`.
+
+- [ ] **Ohne Eingangsgerät:** Die Tasten LIVE und MIC sind abgeschaltet (grau), ein Klick auf
+  LIVE zeigt den Hinweis.
+- [ ] **Mikrofon + Talkover:** MIC und TALK einschalten, ins Mikrofon sprechen. Die Stimme
+  liegt auf dem Master (Pegelanzeige), die Musik wird um die eingestellte Absenkung leiser und
+  kommt nach dem Sprechen sanft zurück. Schwelle, Einsatz und Ausklingen verändern das hörbar.
+  „Mikrofon auch auf den Kopfhörer“ aus: die Stimme ist im Kopfhörer nicht zu hören.
+  Aufnahme und Senden enthalten die Stimme.
+- [ ] **Plattenspieler mit normaler Platte als Live-Deck:** Plattenspieler an einen Eingang
+  (Phono/Line beachten), LIVE am Deck. Das Signal ist hörbar, Pegel- und CLIP-Anzeige stimmen,
+  nach wenigen Sekunden erscheint das Tempo (Vergleich mit dem Pitch des Plattenspielers,
+  ±0,5 BPM), die vier Beat-Punkte laufen im Takt.
+- [ ] **Live-Deck als Sync-Master:** SYNC MASTER am Live-Deck, ein Track-Deck mit SYNC folgt
+  dem Tempo und liegt hörbar auf dem Beat (Pitch am Plattenspieler ändern: der Track folgt
+  nach einigen Sekunden). MIDI Clock bzw. Link übernehmen das Live-Tempo. Das Live-Deck selbst
+  folgt nie.
+- [ ] **Verzögerung:** Die angezeigte Verzögerung passt zum Höreindruck; „Monitor direkt“
+  verkürzt sie ohne Knacksen (sonst wieder ausschalten und notieren).
+- [ ] **Mischen:** EQ, Filter, Kanal-FX, PFL und Crossfader wirken auf das Live-Deck.
+
+## 10b. Timecode, absoluter Modus
+
+Voraussetzung: echte Control-Vinyl (Serato, Traktor MK1/MK2 oder MixVibes) – hier prüfen wir
+auch, ob die Formatwerte (Registerbreite, Startwert, Länge, Lage des Amplitudenschritts im
+Träger) zur echten Platte passen.
+
+- [ ] **Modus Absolut, Nadel an drei Stellen aufsetzen** (Anfang, Mitte, kurz vor dem Ende):
+  Das Deck springt auf die passende Trackposition (Anzeige „Position“ im Timecode-Tab ≈
+  Position auf der Platte), die Qualitätsanzeige wird nach etwa 0,1 s grün.
+- [ ] **Vorwärts, rückwärts, Scratchen:** Die Position bleibt synchron, kein Springen.
+- [ ] **Nadel heben und woanders aufsetzen:** Die Position wird neu gelesen und das Deck folgt.
+- [ ] **Umschalten Absolut → Relativ → Absolut während des Spielens:** Absolut → Relativ lässt
+  das Deck nicht springen; Relativ → Absolut springt erst, wenn eine gültige Position gelesen ist.
+- [ ] **Modus Intern:** Die Platte wird ignoriert, das Deck läuft normal.
+- [ ] **Plattenende:** Ab 30 s vor dem Ende erscheint „Plattenende in n s“ (rot), am Ende
+  schaltet das Deck selbst auf Relativ und meldet es.
+- [ ] **Staub/Kratzer, falsche Kabelung:** Kurze Störungen führen nicht zu Sprüngen; das
+  X/Y-Scope zeigt bei richtiger Kabelung einen runden Kreis.
+- [ ] **Alle drei Formate** (1 kHz, 2 kHz MK1/MK2, 1,3 kHz) mit der jeweils echten Platte;
+  Abweichungen (keine Position trotz gutem Signal) notieren – dann stimmen Startwert oder
+  Lage des Amplitudenschritts nicht und die Formatwerte in `timecode_abs.rs` brauchen Korrektur.
+
 ## 11. Aufnahme
 
 - [ ] **REC (Strg+R), 1 Minute mixen, stoppen:** Die WAV/FLAC-Datei spielt

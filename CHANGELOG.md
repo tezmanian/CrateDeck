@@ -8,6 +8,24 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Live input as a deck:** a turntable with a normal record, a CDJ or a synthesizer plays as
+  a deck (button LIVE): channel strip with EQ, filter, effects and PFL, LIVE header with the
+  tempo, beat dots and delay, rolling waveform, level meter with clip warning, input gain.
+  A beat tracker on its own thread (onset envelope, coarse search plus line fit; 124 BPM clicks
+  within 4 s to ±0.1 BPM, tempo changes followed) gives BPM and phase; the live deck can be the
+  **sync master** (nothing can make it follow). "Monitor direkt" shortens the buffering.
+  Greyed out without an input device. See `docs/live-input.md`.
+- **Microphone channel:** gain, two-band EQ, on/off (MIC), **talkover** (music lowered by a
+  set dB above a threshold, attack/release), clip warning, optionally not in the headphones;
+  goes to the master, so recording and broadcast contain it.
+- **Timecode, absolute mode:** own decoder for 1 kHz (Serato-compatible), 2 kHz (Traktor-compatible
+  MK1/MK2) and 1.3 kHz (MixVibes-compatible) control records: bits from the carrier amplitude,
+  LFSR lookup table built at start, position valid after four agreeing windows, bridging of
+  short disturbances, re-acquire after a needle lift. Modes Absolute / Relative / Internal per
+  deck (switching never jumps), record-end warning 30 s ahead with automatic switch to relative,
+  position/quality display and an X/Y scope. Tested with a signal generator (forwards, backwards,
+  noise, ±10 % speed, needle lift, bursts of noise); the format constants come from public
+  descriptions and are **not yet verified with real vinyl** (`docs/QA.md` 10b).
 - **Ableton Link:** tempo and phase shared with other Link apps in both directions (button
   LINK · n, Settings → Sync: quantum, share start/stop, Link as master). A deck without SYNC
   sets the session tempo and phase, a deck with SYNC follows it (phase-locked pitch fader);

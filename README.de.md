@@ -73,7 +73,8 @@ Manueller Testdurchlauf vor einem Release: [docs/QA.md](docs/QA.md).
 | 3 – Effekte & Controller | 2 FX-Einheiten (Filter, beat-synchrones Echo, Reverb, Flanger, Phaser, Bitcrusher), Sweep-Filter pro Kanal, MIDI-Learn + speicherbare Mappings (TOML), Aufnahme WAV/FLAC | ✅ |
 | 4 – Erweiterungen | Import Rekordbox-XML / Traktor-NML (inkl. Cues, Beatgrid, Playlists) | ✅ |
 | | Timecode-Vinyl (DVS), relativer Modus: 1 kHz / 2 kHz / 1,3 kHz Träger, 33/45 U/min, Scratchen, Rückwärts, Nadel-Lift-Erkennung (*Einstellungen → Timecode*, Taste VINYL pro Deck) | ✅ |
-| | Timecode absoluter Modus (Nadelposition = Trackposition) | offen |
+| | Timecode absoluter Modus (Nadelposition = Trackposition) für 1 kHz, 2 kHz MK1/MK2 und 1,3 kHz, Absolut/Relativ/Intern pro Deck, Plattenende-Warnung, X/Y-Scope – mit Signalgenerator getestet, **noch nicht mit echter Platte** (`docs/live-input.md`) | ✅ |
+| | Live-Eingang als Deck (Plattenspieler, CDJ, Synthesizer): Kanalzug, PFL, laufende Wellenform, Live-Beat-Tracker (BPM + Phase), kann den Sync führen; Mikrofonkanal mit EQ und Talkover (`docs/live-input.md`) | ✅ |
 | | Vier Decks (*Ansicht → Anzahl Decks*): Umschalter A/C und B/D pro Seite, 4-Kanal-Mixer C A B D mit Crossfader-Zuordnung, wählbarer Sync-Master, MIDI-Seitenumschaltung mit LED-Rückmeldung | ✅ |
 | | Sampler: 16 Slots (2 Seiten à 8 Pads), One-Shot/Gate/Loop, Sync-Loops (Signalsmith), quantisierter Start, eigener Mixer-Kanal; Bankverwaltung mit ZIP-Import/-Export, Sample-Ordner, Slot-Editor, Loop-Aufnahme von Master/Deck/Eingang | ✅ |
 | | Stem-Kanäle: Lautstärke, Filter und Effekte pro Stem, Pads für Acapella/Instrumental/Drums | ✅ |

@@ -75,7 +75,8 @@ Manual test run before a release: [docs/QA.md](docs/QA.md).
 | 3 – Effects & controllers | 2 FX units (filter, beat-synced echo, reverb, flanger, phaser, bitcrusher), sweep filter per channel, MIDI learn + saveable mappings (TOML), recording to WAV/FLAC | ✅ |
 | 4 – Extensions | Import of Rekordbox XML / Traktor NML (incl. cues, beatgrid, playlists) | ✅ |
 | | Timecode vinyl (DVS), relative mode: 1 kHz / 2 kHz / 1.3 kHz carrier, 33/45 rpm, scratching, reverse, needle-lift detection (*Settings → Timecode*, VINYL button per deck) | ✅ |
-| | Timecode absolute mode (needle position = track position) | open |
+| | Timecode absolute mode (needle position = track position) for 1 kHz, 2 kHz MK1/MK2 and 1.3 kHz records, Absolute/Relative/Internal per deck, record-end warning, X/Y scope – tested with a signal generator, **not yet with real vinyl** (`docs/live-input.md`) | ✅ |
+| | Live input as a deck (turntable, CDJ, synthesizer): channel strip, PFL, rolling waveform, live beat tracker (BPM + phase), can lead the sync; microphone channel with EQ and talkover (`docs/live-input.md`) | ✅ |
 | | Four decks (*View → Number of decks*): A/C and B/D switch per side, 4-channel mixer C A B D with crossfader assignment, selectable sync master, MIDI side switching with LED feedback | ✅ |
 | | Sampler: 16 slots (2 pages of 8 pads), one-shot/gate/loop, synced loops (Signalsmith), quantized starts, own mixer channel; bank manager with ZIP import/export, sample folders, slot editor, loop recording from master/deck/input | ✅ |
 | | Stem channels: volume, filter and effects per stem, acapella/instrumental/drums pads | ✅ |
