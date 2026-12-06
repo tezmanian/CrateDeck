@@ -33,7 +33,7 @@ name = "Hercules DJControl Starlight"
 devices = ["DJControl Starlight"]
 author = "CrateDeck"
 version = "1.0 (reference of the Hercules support, unverified on the device)"
-source = "MIDI messages from the Mixxx mapping 'Hercules DJControl Starlight' (Hercules Technical Support, DJ Phatso; GPL-2.0-or-later) – messages only, no code. Checked against the Hercules MIDI mappings for other programs. Not yet verified on a device."
+source = "MIDI messages from the Mixxx mapping 'Hercules DJControl Starlight' (Hercules Technical Support, DJ Phatso; GPL-2.0-or-later) – messages only, no code. Not yet verified on a device."
 verified = false
 follow_device_pad_mode = true
 
